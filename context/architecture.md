@@ -1,0 +1,379 @@
+# Architecture
+
+## Stack
+
+| Layer              | Tool                                               | Purpose                                                   |
+| ------------------ | -------------------------------------------------- | --------------------------------------------------------- |
+| Backend framework  | NestJS                                             | API server — modules, controllers, services               |
+| ORM                | Prisma                                             | Database access, migrations, schema                       |
+| Database           | PostgreSQL                                         | Primary datastore                                         |
+| Auth               | Passport (JWT strategy) + bcrypt + Guards          | Access + refresh token auth, permission guards            |
+| Validation         | class-validator / class-transformer                | DTO validation on every request                           |
+| Background jobs    | BullMQ + Redis                                     | CSV imports, task reminders, notification fan-out         |
+| Frontend framework | Next.js (App Router)                               | UI shell — pages, layouts, route protection               |
+| State management   | Redux Toolkit + RTK Query                          | Client state; RTK Query owns every server read/write      |
+| Styling            | Tailwind CSS v4 + shadcn/ui                        | UI components and styling                                 |
+| Charts             | recharts                                           | Dashboard and report charts                               |
+| Email              | nodemailer (SMTP, company-configured)              | Quotations, proforma, invoices, client reminders          |
+| PDF generation     | pdfkit (server-side)                               | Quotation and proforma PDFs                               |
+| Domain events      | @nestjs/event-emitter                              | Decouple modules (quote accepted → onboarding, first payment → deal won) |
+| Drag and drop      | @dnd-kit/core (approved when Deals board is built) | Kanban stage moves                                        |
+| File storage       | Local VPS disk (private) or S3-compatible          | Record attachments                                        |
+| Language           | TypeScript strict                                  | Throughout, both apps                                     |
+
+---
+
+## Repo Structure (monorepo)
+
+```
+/
+├── AGENTS.md
+├── context/
+│   ├── project-overview.md
+│   ├── architecture.md
+│   ├── db-schema.md
+│   ├── code-standards.md
+│   ├── ui-tokens.md
+│   ├── ui-rules.md
+│   ├── ui-registry.md
+│   ├── library-docs.md
+│   ├── build-plan.md
+│   └── progress-tracker.md
+│
+├── server/                                  → NestJS backend
+│   ├── prisma/{schema.prisma, migrations/, seed.ts}
+│   └── src/
+│       ├── main.ts, app.module.ts
+│       ├── common/{guards,decorators,filters,interceptors,constants.ts}
+│       ├── prisma/{prisma.module.ts, prisma.service.ts}
+│       ├── auth/            → login, refresh, logout, me, password change
+│       ├── users/           → users, teams
+│       ├── roles/           → company roles + permission matrix
+│       ├── leads/           → CRUD, duplicate check, conversion
+│       ├── contacts/
+│       ├── accounts/
+│       ├── deals/           → deals, stage moves, forecast
+│       ├── catalog/         → services, packages, prices
+│       ├── quotations/      → quotations, versions, PDF, send
+│       ├── proformas/       → proforma invoices, PDF, send
+│       ├── billing/         → engagements, billing cycles, payments, tax invoice records
+│       ├── client-services/ → client services, service cycles
+│       ├── reminders/       → rules, scheduler, dispatcher, channels
+│       ├── mail/            → SMTP transport + templates
+│       ├── integrations/    → AccountingProvider adapters (manual-tally in v1)
+│       ├── clients/         → read-only views of onboarded accounts (no own table)
+│       ├── pipelines/       → pipelines, stages
+│       ├── activities/      → calls, meetings, emails, notes timeline
+│       ├── tasks/           → tasks + reminder processor
+│       ├── attachments/
+│       ├── imports/         → CSV import jobs (BullMQ processor)
+│       ├── search/          → global search
+│       ├── notifications/
+│       ├── audit/           → audit log writer + reader
+│       ├── reports/
+│       ├── dashboard/
+│       └── package.json
+│
+└── client/                                  → Next.js frontend
+    ├── app/{(auth)/login, dashboard, leads, contacts, accounts, clients, deals, tasks, reports, settings, profile}
+    ├── components/{ui, layout, leads, contacts, accounts, clients, deals, activities, tasks, reports}
+    ├── store/{index.ts, api/*Api.ts, slices/{authSlice,uiSlice}.ts}
+    ├── lib/{utils.ts, constants.ts}
+    ├── types/index.ts
+    └── package.json
+
+```
+
+Paths use `server` and `client` everywhere; do not mix in other layouts.
+
+---
+
+## System Boundaries
+
+| Folder                 | Owns                                                                                                        |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `server/src/<module>/` | One NestJS module per domain concern. Controller = routing + DTO validation only. Service = business logic. |
+| `server/src/common/`   | Cross-cutting only — guards, decorators, filters, interceptors, constants. No domain logic.                 |
+| `server/src/prisma/`   | Prisma client wrapper. Every module injects `PrismaService`; nobody instantiates `PrismaClient`.            |
+| `client/app/`          | Pages and layouts only. Data comes from RTK Query hooks.                                                    |
+| `client/store/api/`    | One RTK Query slice per backend module, mirroring `server/src/<module>/` 1:1.                             |
+| `client/store/slices/` | Client-only state (auth session, UI toggles). Never server data.                                            |
+| `client/components/`   | UI only. No direct `fetch`/`axios`.                                                                         |
+
+---
+
+## Data Flow
+
+### Standard read/write
+
+```
+Component → RTK Query hook → NestJS route (JWT from authSlice / cookie)
+  → Controller validates DTO → Service applies permission scope + business rules
+  → PrismaService → Postgres → { success, data } envelope → RTK Query cache + tag invalidation
+```
+
+### Lead conversion
+
+```
+POST /leads/:id/convert { accountId? | newAccount, contactId? | newContact, createDeal?, deal? }
+  → Service loads lead (company + scope checked)
+  → Reject if status is already CONVERTED
+  → $transaction:
+      resolve/create Account → resolve/create Contact (linked to Account)
+      → optionally create Deal in the chosen pipeline's first open stage
+      → set lead.status = CONVERTED, convertedAt, convertedAccountId/ContactId/DealId
+      → re-point lead activities/tasks/notes visibility to the new records (links added, not rewritten)
+      → write AuditLog entry
+  → return created record ids
+```
+
+### Deal stage move
+
+```
+PATCH /deals/:id/stage { stageId, lostReason? }
+  → Service checks scope + stage belongs to the deal's pipeline
+  → $transaction: update deal.stageId, probability, closedAt (terminal stages)
+      → insert DealStageHistory (from, to, userId, at)
+      → if stage is LOST require lostReason; if WON set closedAt = now
+  → notify owner/manager if mover != owner
+  → RTK Query invalidates Deal, DealStageHistory, Dashboard tags
+```
+
+### Ownership reassignment
+
+```
+POST /records/reassign { entity, ids[], newOwnerId }
+  → Permission `ASSIGN` for the entity module + scope on every id
+  → New owner must be an active user inside the actor's scope
+  → $transaction update ownerId for all ids + one AuditLog row per record + notification to new owner
+```
+
+### CSV import
+
+```
+POST /imports (multipart, entity = LEADS | CONTACTS | ACCOUNTS)
+  → Store file privately, create ImportJob(PENDING), enqueue BullMQ job
+  → Processor: parse rows → validate → duplicate check → insert valid rows in batches
+      → store per-row errors on the job (capped) → status COMPLETED / FAILED
+  → Client polls the job via RTK Query until terminal status
+```
+
+### Quotation to payment to invoice
+
+```
+POST /deals/:id/quotations → items from catalog/packages, totals computed server-side (Decimal), VAT from Setting
+POST /quotations/:id/send → render PDF (pdfkit) → email via MailService → status SENT, sentAt, Activity logged
+PATCH /quotations/:id/status { ACCEPTED } → other versions of the deal can no longer be accepted; emits quotation.accepted
+POST /quotations/:id/proforma → ProformaInvoice from items, own number sequence; optional send
+POST /billing-cycles/:id/payments → Payment (amount ≤ outstanding, method, reference, proof) → cycle PARTIAL / PAID; emits payment.recorded
+POST /billing-cycles/:id/tax-invoices (multipart) → store PDF privately, record number/date/amount/VAT, source MANUAL_TALLY; optional send to client
+```
+
+### Onboarding (quotation accepted) and activation (first payment)
+
+```
+PATCH /quotations/:id/status { ACCEPTED } emits quotation.accepted
+  → deals listener moves the deal to the pipeline's Awaiting Payment stage (writes DealStageHistory)
+POST /deals/:id/onboard { billingMode, interval?, startDate, amount, services[], billingContactIds[] }
+  → requires an ACCEPTED quotation on the deal
+  → $transaction: create Engagement(PENDING), ClientServices, first BillingCycle
+  → emits engagement.created → reminders planner schedules PAYMENT_* events for that cycle
+POST /billing-cycles/:id/payments (first payment on a PENDING engagement)
+  → emits payment.recorded
+  → billing listener: Engagement → ACTIVE (activatedAt); emits engagement.activated
+  → accounts listener: Account → ACTIVE
+  → deals listener: deal → WON stage, closedAt = now, DealStageHistory row; emits deal.won
+  → client-services listener: generate ServiceCycles; reminders planner schedules SERVICE_* events
+```
+
+Won is reached through the first payment. A manual move to a WON stage is rejected while the deal has no recorded payment.
+
+### Recurring cycle generation
+
+```
+Repeatable job (daily) → for each ACTIVE recurring engagement keep N future BillingCycles / ServiceCycles generated
+  → idempotent on (engagementId, periodStart) and (clientServiceId, periodStart)
+  → emits billing-cycle.created / service-cycle.created
+```
+
+---
+
+## Client lifecycle model
+
+```
+Lead ─convert→ Account(PROSPECT) + Contact + Deal
+Deal ─1:N→ Quotation(versions) ─accepted→ ProformaInvoice?
+Deal ─quote accepted→ Awaiting Payment ─onboarding→ Engagement(PENDING) ─1:N→ BillingCycle ─1:N→ Payment
+First Payment → Engagement ACTIVE + Account ACTIVE + Deal WON
+                                        BillingCycle ─0..N→ TaxInvoice (Tally file)
+                                        BillingCycle ─0..N→ ProformaInvoice
+Engagement ─1:N→ ClientService ─1:N→ ServiceCycle
+Account.status: PROSPECT → ACTIVE (first payment activates its first engagement) → PAUSED / CHURNED
+```
+
+- **Account vs Client.** An `Account` is any outside company the firm deals with (prospects included); it is not a user login (`users` owns logins). A **client** is an Account that has been onboarded (status `ACTIVE`, `PAUSED` or `CHURNED`). There is no `Client` table: the `clients` module reads `Account` plus its engagements, billing cycles, services and documents.
+- `/accounts` = all companies, used by sales (prospects + clients). `/clients` = onboarded accounts only, used for delivery and billing.
+
+- **Billing cycle is the anchor for money.** One-time engagements have exactly one cycle; recurring engagements generate cycles ahead (rolling horizon, e.g. next 3 cycles) by a scheduled job. Payment reminders, proforma invoices, payments and tax invoices all hang off a cycle.
+- **Service cycle is the anchor for delivery.** Each `ClientService` has a frequency (monthly / quarterly / yearly / one-time) and generates dated cycles (e.g. quarterly VAT return due dates). Service reminders anchor on `ServiceCycle.dueDate`.
+- **Billing and service schedules are independent.** A client can pay quarterly for a service that has monthly deliverables.
+- Changing an engagement or service regenerates only future cycles that are unpaid and have no issued document.
+
+---
+
+## Reminder engine
+
+One generic engine handles every reminder in the product. Features add subjects and rules, not new schedulers.
+
+| Concept         | Meaning                                                                                                                                                                                     |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Subject         | What is reminded about: `LEAD_FOLLOW_UP`, `TASK_DUE`, `QUOTATION_EXPIRY`, `QUOTATION_NO_RESPONSE`, `PAYMENT_DUE`, `PAYMENT_OVERDUE`, `SERVICE_DUE`, `SERVICE_OVERDUE`, `DOCUMENT_REQUEST`   |
+| `ReminderRule`  | Admin-configured: subject, optional service/package filter, `offsetDays` (negative = before, positive = after due), time of day, channels (`IN_APP`, `EMAIL`), recipient roles, active flag |
+| Recipient roles | `CLIENT_BILLING_CONTACT`, `CLIENT_PRIMARY_CONTACT`, `OWNER`, `ASSIGNEE`, `REPORTING_MANAGER`, `ADMINS`                                                                                      |
+| `ReminderEvent` | A concrete scheduled reminder: rule, subject entity + id, recipient, `fireAt`, status (`PENDING`, `SENT`, `SKIPPED`, `FAILED`), `dedupeKey` unique                                          |
+| Resolver        | Per-subject class that knows how to find due entities, resolve recipients and render the message                                                                                            |
+| Channel         | `NotificationChannel` interface — `InAppChannel` and `EmailChannel` in v1; WhatsApp/SMS later without engine changes                                                                        |
+
+Flow:
+
+```
+Domain event or schedule changes an entity (cycle created, due date edited, lead follow-up set)
+  → ReminderPlanner builds ReminderEvents from matching active rules (idempotent via dedupeKey)
+Repeatable BullMQ job (every few minutes)
+  → loads PENDING events with fireAt <= now
+  → re-checks the subject is still relevant (not paid / completed / cancelled) → else SKIPPED
+  → resolves recipients → sends through each channel → marks SENT / FAILED (retry with backoff, capped)
+```
+
+Rules: reminders for a paid cycle or completed service cycle are skipped at send time, not only at planning time. Editing or deleting a rule affects only `PENDING` events. Client-facing emails use templates from `/settings/templates`; internal reminders use in-app notifications plus optional email.
+
+---
+
+## Extensibility rules
+
+New capabilities should be additive. The following seams are mandatory:
+
+1. **Catalog-driven services.** Services, packages and prices are data. A new service (e.g. Audit Support) is a catalog row with default frequency and reminder rules — no code change.
+2. **Reminder subjects are plug-ins.** A new reminder type = one subject enum value + one resolver class registered with the reminders module.
+3. **Domain events.** Modules communicate through events (`quotation.accepted`, `engagement.created`, `payment.recorded`, `engagement.activated`, `deal.won`, `billing-cycle.created`, `service-cycle.due-changed`) via `@nestjs/event-emitter`. Listeners live in the consuming module (e.g. reminders listens; deals never imports reminders).
+4. **Provider interfaces.** `AccountingProvider` (v1: `ManualTallyProvider` — stores uploaded invoice + metadata), `NotificationChannel`, and `StorageProvider` are interfaces injected by token so Tally API, WhatsApp or S3 can be added by implementing the interface.
+5. **Document types are data + renderer.** Quotation and proforma share a line-item shape and PDF renderer; a new document (credit note, receipt) reuses it.
+6. **Permissions are module rows.** Adding a module = one `PermissionModule` value + seeded permission rows; guards and UI gates are generic.
+7. **Settings via `Setting` JSON keys** for company-level options (VAT rate, currency, numbering formats, bank details, email sender) — no new tables for simple config.
+8. **Frontend mirrors backend modules 1:1** (`store/api/<module>Api.ts`) and composes only installed shadcn components.
+9. **Document numbering** uses a `NumberSequence` per type (quotation, proforma) with company-configurable prefix; never derived from row counts.
+
+---
+
+## Auth & Authorization
+
+- JWT access token (short-lived, ~15 min) + rotating refresh token (long-lived). Both are set as HTTP-only, `SameSite=Lax`, Secure-in-production cookies. The access token is also returned to Redux memory for API calls; neither is stored in browser storage.
+- Passwords are hashed with bcrypt. Refresh tokens are stored only as SHA-256 hashes in `RefreshSession` with expiry and revocation time.
+- Browser reloads call `/auth/me` first; an expired access cookie triggers one refresh rotation and a retry. The session ends only when refresh fails.
+- Password change requires the current password, rotates the active session and revokes the user's other sessions.
+- `JwtAuthGuard` is global; opt out per route with `@Public()`.
+- `PermissionGuard` + `@RequirePermission(module, action)` protects every module route. Super Admin keeps an immutable recovery bypass.
+- Every service method that lists or mutates owned records takes the current user and applies the permission row's scope:
+  - **Own** → `ownerId = user.id`
+  - **Team** → `ownerId IN (user.id + users in teams the user manages + users whose `reportingManagerId` is the user)`
+  - **Company** → company only
+- `@CurrentUser()` injects the authenticated user, company role, permission rows, company id and managed team ids.
+- Titles such as Manager or Director carry no hardcoded authority; the company role decides.
+- Frontend mirrors this with `PermissionGate` and permission-aware navigation — UX only, never the boundary.
+
+```typescript
+// leads.controller.ts
+@RequirePermission(PermissionModule.LEADS, 'view')
+@Get()
+findAll(@CurrentUser() user: AuthUser, @Query() query: ListLeadsDto) {
+  return this.leadsService.findAll(user, query);
+}
+```
+
+---
+
+## Prisma Schema (core models)
+
+See `db-schema.md` for the full model list and scoping rules. Summary:
+
+| Model                                                | Key points                                                                                        |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `Company`                                            | Anchors every company-owned model (single company in v1)                                          |
+| `User`                                               | Login identity, one required `companyRoleId`, optional `teamId`                                   |
+| `CompanyRole`                                        | Stable code, display name, built-in flag                                                          |
+| `RolePermission`                                     | One row per role/module: scope + view/create/edit/delete/import/export/assign/configure           |
+| `Team`                                               | Name, manager user; users belong to at most one team in v1                                        |
+| `Lead`                                               | Owner, source, status, duplicate keys, conversion links                                           |
+| `Account`                                            | Company being sold to; unique normalized domain per company when present                          |
+| `Contact`                                            | Person; optional primary `accountId`; normalized email/phone                                      |
+| `Pipeline` / `PipelineStage`                         | Ordered stages, probability, terminal type (OPEN / WON / LOST)                                    |
+| `Deal`                                               | Account, optional primary contact, pipeline, stage, amount `Decimal(14,2)`, expected/actual close |
+| `DealStageHistory`                                   | Append-only stage movement log                                                                    |
+| `Service` / `ServicePackage` / `ServicePackagePrice` | Catalog; packages bundle services and price per MONTHLY / QUARTERLY / YEARLY                      |
+| `Quotation` / `QuotationItem`                        | Versioned quote on a deal; statuses DRAFT/SENT/ACCEPTED/REJECTED/EXPIRED                          |
+| `ProformaInvoice` / `ProformaItem`                   | Optional pre-payment document from a quotation                                                    |
+| `Engagement`                                         | Client billing agreement: ONE_TIME or RECURRING + interval, start/end, amount                     |
+| `BillingCycle`                                       | One payable period of an engagement: due date, amount, status                                     |
+| `Payment`                                            | Manual payment record against a billing cycle (partials allowed), proof attachment                |
+| `TaxInvoice`                                         | Record + file of the invoice issued in Tally (number, date, amounts, source MANUAL_TALLY)         |
+| `ClientService` / `ServiceCycle`                     | Service sold to a client and its dated occurrences (e.g. VAT return Q1)                           |
+| `ReminderRule` / `ReminderEvent`                     | Configurable rules and generated, deduplicated reminder instances                                 |
+| `Activity`                                           | Type (CALL/MEETING/EMAIL/NOTE), subject, body, occurredAt, author, nullable links to core records |
+| `Task`                                               | Assignee, due date, status, optional linked record                                                |
+| `Attachment`                                         | Private storage key, filename, MIME, size, linked record                                          |
+| `Tag` / `EntityTag`                                  | Company tags applied to core records                                                              |
+| `Notification`                                       | Per-user, `(userId, dedupeKey)` unique                                                            |
+| `ImportJob`                                          | Entity, status, counts, capped row errors                                                         |
+| `AuditLog`                                           | Append-only: actor, action, entity, entityId, before/after JSON                                   |
+| `Setting`                                            | Company-scoped key/JSON (branding, currency, default lead owner, reminder window)                 |
+
+---
+
+## File Storage
+
+| What         | Path pattern                                                               | Access                                                                     |
+| ------------ | -------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Attachments  | `private-uploads/attachments/{companyId}/{entity}/{recordId}/{uuid}.{ext}` | Authenticated stream only; permission + scope checked on the parent record |
+| Import files | `private-uploads/imports/{companyId}/{importJobId}.csv`                    | Authenticated, Admin only; deleted after retention window                  |
+
+| Quotation / proforma PDFs | `private-uploads/documents/{companyId}/{type}/{id}/{uuid}.pdf` | Generated server-side; streamed after permission + scope check on the parent deal/cycle |
+| Tax invoices (from Tally) | `private-uploads/tax-invoices/{companyId}/{billingCycleId}/{uuid}.pdf` | Authenticated stream; staff by scope; client only via email send in v1 |
+| Payment proofs | `private-uploads/payments/{companyId}/{paymentId}/{uuid}.{ext}` | Authenticated stream by scope |
+
+Nothing under `private-uploads/` is exposed by a static route.
+
+---
+
+## Invariants
+
+Rules the AI agent must never violate:
+
+- Controllers contain no Prisma calls and no business logic.
+- Every service method that touches owned records takes the current user and applies company + permission scope — never return unscoped data and rely on the frontend to filter.
+- `PrismaService` is the only way modules touch the database.
+- Every `POST`/`PATCH`/`DELETE` has a `class-validator` DTO.
+- A record has exactly one owner; ownership changes go through the reassign flow and write `AuditLog`.
+- Lead conversion is one transaction and is idempotent: a `CONVERTED` lead cannot be converted again.
+- Duplicate detection normalizes email (lowercase/trim), phone (E.164-style digits) and domain (lowercase, no `www.`) before comparison; uniqueness on normalized values is enforced per company where the model declares it.
+- A deal reaches WON only through its first recorded payment; manual moves to WON are rejected while no payment exists.
+- A deal's stage must belong to the deal's pipeline. Every stage change writes `DealStageHistory`; LOST requires `lostReason`; terminal stages set `closedAt`, and reopening clears it and records history.
+- `DealStageHistory` and `AuditLog` are append-only — no update or delete paths.
+- Activities and tasks link to core records through typed nullable FKs, with a DB CHECK that at least one link is present (tasks may be standalone).
+- Records are archived (`archivedAt`) rather than hard-deleted unless the entity explicitly allows deletion; archived records are excluded from lists and reports by default.
+- Money uses `Decimal`, never floats. Forecast = sum(amount × stage probability) over open deals.
+- Attachments stream only after permission + scope checks on the parent record.
+- Reminder and notification fan-out is idempotent through `(userId, dedupeKey)`.
+- External calls (storage, queue, email) are wrapped in try/catch; one failure never crashes a whole request.
+- Frontend components never call `fetch`/`axios` directly; Redux slices never hold server data.
+- Every RTK Query mutation defines correct `invalidatesTags`.
+- No hardcoded hex values or raw Tailwind colors — use tokens from `ui-tokens.md`.
+- Totals on quotations, proformas, cycles and payments are computed server-side with `Decimal`; the client never submits totals.
+- A payment can never exceed the cycle's outstanding amount; cycle status is derived from payments, never set by hand.
+- A proforma invoice is never a tax invoice: it has its own sequence and carries the proforma label. `TaxInvoice` records only what was issued in Tally — the platform never invents tax invoice numbers.
+- A tax invoice can be attached manually at any time, independently of proforma or payment order, and always links to a billing cycle.
+- Only one quotation version per deal can be `ACCEPTED`; sent/accepted versions are immutable (revise = new version).
+- Reminder events are deduplicated by `dedupeKey` and re-validated at send time; paid or completed subjects never send.
+- Reminders to clients go only to contacts flagged as billing/primary contacts and use approved templates.
+- Recurring cycle generation is idempotent and never rewrites paid, invoiced or past cycles.
+- Modules communicate through domain events or provider interfaces; no module imports another module's repository or reaches into its tables.
+- UI uses only installed shadcn components; `components/ui/*` files are never edited unless the developer explicitly asks.
