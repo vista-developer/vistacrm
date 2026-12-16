@@ -1,0 +1,918 @@
+export type ApiEnvelope<T> =
+  | { success: true; data: T }
+  | {
+      success: false;
+      error: string;
+      fieldErrors?: Record<string, string[]>;
+    };
+
+export type ApiError = {
+  status: number;
+  message: string;
+  fieldErrors?: Record<string, string[]>;
+  retryAfterSeconds?: number;
+};
+
+export type SystemRole =
+  | "SUPER_ADMIN"
+  | "ADMIN"
+  | "MANAGER"
+  | "SALES"
+  | "SERVICE_STAFF";
+
+export type PermissionModule =
+  | "LEADS"
+  | "CONTACTS"
+  | "ACCOUNTS"
+  | "DEALS"
+  | "QUOTATIONS"
+  | "PROFORMAS"
+  | "BILLING"
+  | "CLIENT_SERVICES"
+  | "CATALOG"
+  | "REMINDERS"
+  | "ACTIVITIES"
+  | "TASKS"
+  | "REPORTS"
+  | "USERS"
+  | "ROLES"
+  | "SETTINGS"
+  | "IMPORTS";
+
+export type PermissionScope = "OWN" | "TEAM" | "COMPANY";
+
+export type PermissionFlags = {
+  view: boolean;
+  create: boolean;
+  edit: boolean;
+  delete: boolean;
+  import: boolean;
+  export: boolean;
+  assign: boolean;
+  send: boolean;
+  configure: boolean;
+};
+
+export type PermissionEntry = PermissionFlags & { scope: PermissionScope };
+
+export type PermissionMatrix = Record<PermissionModule, PermissionEntry>;
+
+export type MeResponse = {
+  user: {
+    id: string;
+    email: string;
+    name: string;
+    teamId: string | null;
+    reportingManagerId: string | null;
+  };
+  company: { id: string; name: string; timezone: string };
+  role: {
+    id: string;
+    code: string;
+    name: string;
+    systemRole: SystemRole | null;
+  };
+  isSuperAdmin: boolean;
+  permissions: PermissionMatrix;
+};
+
+export type LoginResponse = {
+  accessToken: string;
+  accessTokenExpiresAt: string;
+  me: MeResponse;
+};
+
+export type ForgotPasswordRequest = { email: string };
+
+export type ResetPasswordRequest = { token: string; newPassword: string };
+
+export type RefreshResponse = {
+  accessToken: string;
+  accessTokenExpiresAt: string;
+};
+
+export type PermissionAction = keyof PermissionFlags;
+
+export type RolePermissionEntry = PermissionEntry & { module: PermissionModule };
+
+export type RoleSummary = {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  systemRole: SystemRole | null;
+  isSystem: boolean;
+  isDefault: boolean;
+  userCount: number;
+  updatedAt: string;
+  editable: boolean;
+  deletable: boolean;
+  lockReason: string | null;
+};
+
+export type RoleDetail = RoleSummary & {
+  permissions: RolePermissionEntry[];
+};
+
+export type Paginated<T> = {
+  items: T[];
+  total: number;
+  page: number;
+  limit: number;
+};
+
+export type SaveRoleRequest = {
+  name: string;
+  description?: string;
+  permissions: RolePermissionEntry[];
+};
+
+export type ListRolesParams = {
+  page?: number;
+  limit?: number;
+  search?: string;
+  sort?: "name" | "-name";
+};
+
+export type UserStatus = "ACTIVE" | "INVITED" | "INACTIVE";
+
+export type UserRef = { id: string; name: string; isActive: boolean };
+
+export type UserSummary = {
+  id: string;
+  name: string;
+  email: string;
+  status: UserStatus;
+  role: { id: string; name: string; systemRole: SystemRole | null };
+  team: { id: string; name: string } | null;
+  reportingManager: UserRef | null;
+  createdAt: string;
+  actions: {
+    editDetails: boolean;
+    editAssignment: boolean;
+    changeStatus: boolean;
+    resendInvite: boolean;
+  };
+  lockReason: string | null;
+};
+
+export type UserDetail = UserSummary & {
+  managedTeams: { id: string; name: string }[];
+  directReportCount: number;
+  updatedAt: string;
+};
+
+export type RoleOption = {
+  id: string;
+  name: string;
+  systemRole: SystemRole | null;
+  isDefault: boolean;
+};
+
+export type UserOption = { id: string; name: string; email: string };
+
+export type TeamSummary = {
+  id: string;
+  name: string;
+  manager: UserRef;
+  memberCount: number;
+  updatedAt: string;
+  actions: { edit: boolean; delete: boolean };
+};
+
+export type TeamDetail = TeamSummary & {
+  members: (UserRef & { email: string; roleName: string; manageable?: boolean })[];
+};
+
+export type UserStatusFilter = UserStatus | "ALL";
+
+export type ListUsersParams = {
+  page?: number;
+  limit?: number;
+  search?: string;
+  roleId?: string;
+  teamId?: string;
+  noTeam?: boolean;
+  status?: UserStatusFilter;
+  sort?: "name" | "-name" | "email" | "-email" | "createdAt" | "-createdAt";
+};
+
+export type ListUserOptionsParams = { search?: string; limit?: number };
+
+export type CreateUserRequest = {
+  name: string;
+  email: string;
+  companyRoleId: string;
+  teamId?: string;
+  reportingManagerId?: string;
+};
+
+export type CreateUserResponse = { user: UserDetail; inviteEmailSent: boolean };
+
+export type UpdateUserRequest = { name?: string; email?: string };
+
+export type UpdateUserAssignmentRequest = {
+  companyRoleId?: string;
+  teamId?: string | null;
+  reportingManagerId?: string | null;
+};
+
+export type ListTeamsParams = {
+  page?: number;
+  limit?: number;
+  search?: string;
+  sort?: "name" | "-name";
+};
+
+export type CreateTeamRequest = {
+  name: string;
+  managerId: string;
+  memberIds?: string[];
+};
+
+export type UpdateTeamRequest = { name?: string; managerId?: string };
+
+export type AccountStatus = "PROSPECT" | "ACTIVE" | "PAUSED" | "CHURNED";
+
+export type TagColor = "blue" | "violet" | "teal" | "amber" | "rose" | "green";
+
+export type TagRef = { id: string; name: string; color: TagColor | null };
+
+// Lead sources and tag management (feature 09). Mirrors section 4 of plans/09-lead-sources-tags.md.
+export type LeadSource = {
+  id: string;
+  name: string;
+  isActive: boolean;
+  /** A built-in source (its key is not returned). It can be renamed but not deleted. */
+  builtIn: boolean;
+  actions: { delete: boolean };
+};
+
+// Deal stages (feature 12). Mirrors section 4 of plans/12-pipelines-stages.md.
+export type PipelineStageType = "OPEN" | "WON" | "LOST";
+
+export type PipelineStage = {
+  id: string;
+  name: string;
+  type: PipelineStageType;
+  systemKey: "AWAITING_PAYMENT" | null;
+  probability: number;
+  /** move and remove are false on the fixed stages; editProbability is false on Won and Lost. */
+  actions: { move: boolean; editProbability: boolean; remove: boolean };
+};
+
+/** Stages in display order: movable ones, Awaiting Payment, Won, Lost. The first is where new deals start. */
+export type Pipeline = { id: string; name: string; stages: PipelineStage[] };
+export type CreateStageRequest = { name: string; probability: number };
+export type UpdateStageRequest = { name?: string; probability?: number };
+
+export type ManagedTag = TagRef & {
+  /** Records the caller can see, archived ones included. Null: the caller may not view that module. */
+  usage: {
+    companies: number | null;
+    contacts: number | null;
+    leads: number | null;
+    deals: number | null;
+  };
+  /** False unless the caller can see every company and every contact. */
+  actions: { merge: boolean; delete: boolean };
+};
+
+export type TagSort = "name" | "-name";
+export type ListTagsParams = {
+  page?: number;
+  limit?: number;
+  search?: string;
+  sort?: TagSort;
+};
+export type CreateLeadSourceRequest = { name: string };
+export type UpdateLeadSourceRequest = { name?: string; isActive?: boolean };
+export type CreateTagRequest = { name: string; color?: TagColor };
+export type UpdateTagRequest = { name?: string; color?: TagColor | null };
+
+export type AccountRef = {
+  id: string;
+  name: string;
+  status: AccountStatus;
+  archived: boolean;
+};
+
+export type AccountSummary = {
+  id: string;
+  name: string;
+  website: string | null;
+  domain: string | null;
+  status: AccountStatus;
+  industry: string | null;
+  size: string | null;
+  city: string | null;
+  country: string | null;
+  owner: UserRef;
+  tags: TagRef[];
+  archivedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  actions: {
+    edit: boolean;
+    archive: boolean;
+    unarchive: boolean;
+    reassign: boolean;
+  };
+};
+
+export type AccountDetail = AccountSummary & {
+  trn: string | null;
+  tradeLicenseNumber: string | null;
+  phone: string | null;
+  addressLine1: string | null;
+  addressLine2: string | null;
+  region: string | null;
+  postalCode: string | null;
+  createdBy: UserRef;
+  parent: AccountRef | null;
+  parentHidden: boolean;
+  children: AccountRef[];
+};
+
+export type DuplicateReason = "NAME" | "DOMAIN" | "TRN";
+
+export type AccountDuplicates = {
+  matches: (AccountRef & {
+    domain: string | null;
+    owner: UserRef;
+    reasons: DuplicateReason[];
+  })[];
+  hiddenCount: number;
+};
+
+export type AccountOption = { id: string; name: string; domain: string | null };
+export type OwnerOption = { id: string; name: string; isActive: boolean };
+export type TagOption = TagRef;
+
+export type AccountSort =
+  | "name"
+  | "-name"
+  | "updatedAt"
+  | "-updatedAt"
+  | "createdAt"
+  | "-createdAt";
+
+export type ListAccountsParams = {
+  page?: number;
+  limit?: number;
+  search?: string;
+  /** Comma-separated lists: any of the values matches. At most 50 each. */
+  statuses?: string;
+  ownerIds?: string;
+  tagIds?: string;
+  industries?: string;
+  archived?: boolean;
+  sort?: AccountSort;
+};
+
+export type CheckAccountDuplicatesParams = {
+  name?: string;
+  website?: string;
+  trn?: string;
+  excludeId?: string;
+};
+
+export type ListAccountOptionsParams = {
+  search?: string;
+  excludeId?: string;
+  limit?: number;
+};
+
+export type ListOwnerOptionsParams = {
+  module: PermissionModule;
+  search?: string;
+  limit?: number;
+};
+
+export type ListTagOptionsParams = { search?: string; limit?: number };
+
+/** Optional strings are omitted when unchanged; on update `null` clears the field. */
+export type AccountFields = {
+  name: string;
+  website: string | null;
+  trn: string | null;
+  tradeLicenseNumber: string | null;
+  industry: string | null;
+  size: string | null;
+  phone: string | null;
+  addressLine1: string | null;
+  addressLine2: string | null;
+  city: string | null;
+  region: string | null;
+  postalCode: string | null;
+  country: string | null;
+  parentAccountId: string | null;
+  /** Existing tags and new names together are the complete list; both absent leaves tags unchanged. */
+  tagIds: string[];
+  tagNames: string[];
+};
+
+export type CreateAccountRequest = Partial<Omit<AccountFields, "name">> & { name: string };
+export type UpdateAccountRequest = Partial<AccountFields>;
+
+export type ContactSummary = {
+  id: string;
+  firstName: string;
+  lastName: string | null;
+  /** "First Last", built on the server. */
+  name: string;
+  jobTitle: string | null;
+  email: string | null;
+  /** E.164. */
+  phone: string | null;
+  /** Null when there is no company or it is not visible to the user. */
+  account: AccountRef | null;
+  /** Linked to a company the user cannot see. */
+  accountHidden: boolean;
+  isPrimary: boolean;
+  isBillingContact: boolean;
+  owner: UserRef;
+  tags: TagRef[];
+  archivedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  actions: {
+    edit: boolean;
+    archive: boolean;
+    unarchive: boolean;
+    reassign: boolean;
+  };
+};
+
+export type ContactDetail = ContactSummary & { createdBy: UserRef };
+
+export type ContactDuplicateReason = "EMAIL" | "PHONE" | "NAME";
+
+export type ContactDuplicates = {
+  matches: {
+    id: string;
+    name: string;
+    archived: boolean;
+    account: AccountRef | null;
+    owner: UserRef;
+    reasons: ContactDuplicateReason[];
+  }[];
+  hiddenCount: number;
+};
+
+export type ContactSort =
+  | "name"
+  | "-name"
+  | "updatedAt"
+  | "-updatedAt"
+  | "createdAt"
+  | "-createdAt"
+  | "role";
+
+export type ContactRole = "PRIMARY" | "BILLING";
+
+export type ListContactsParams = {
+  page?: number;
+  limit?: number;
+  search?: string;
+  /** Comma-separated lists: any of the values matches. At most 50 each. */
+  ownerIds?: string;
+  tagIds?: string;
+  accountIds?: string;
+  /** Also match contacts with no company (OR with `accountIds`). */
+  noAccount?: boolean;
+  /** Comma-separated `ContactRole` values. */
+  roles?: string;
+  archived?: boolean;
+  sort?: ContactSort;
+};
+
+export type CheckContactDuplicatesParams = {
+  email?: string;
+  phone?: string;
+  firstName?: string;
+  lastName?: string;
+  accountId?: string;
+  excludeId?: string;
+};
+
+/** On update, `undefined` leaves a field unchanged and `null` clears it. */
+export type ContactFields = {
+  firstName: string;
+  lastName: string | null;
+  jobTitle: string | null;
+  email: string | null;
+  phone: string | null;
+  accountId: string | null;
+  isPrimary: boolean;
+  isBillingContact: boolean;
+  /** Existing tags and new names together are the complete list; both absent leaves tags unchanged. */
+  tagIds: string[];
+  tagNames: string[];
+};
+
+export type CreateContactRequest = Partial<Omit<ContactFields, "firstName">> & {
+  firstName: string;
+};
+export type UpdateContactRequest = Partial<ContactFields>;
+
+// Ownership and reassignment (feature 08). Mirrors section 4 of plans/08-ownership-reassignment.md.
+
+/** Values are PermissionModule values. */
+export type ReassignEntity = "ACCOUNTS" | "CONTACTS" | "LEADS" | "DEALS";
+
+export type SkipReason = "NOT_FOUND" | "OWNER_CHANGED" | "SAME_OWNER";
+
+export type ReassignResult = {
+  moved: number;
+  /** 0 unless `withContacts`. */
+  contactsMoved: number;
+  skipped: { id: string; reason: SkipReason }[];
+};
+
+export type HandOverResult = { moved: number; remaining: number };
+
+export type OwnedSummary = {
+  /** Archived records are included. */
+  items: { entity: ReassignEntity; count: number; canMove: boolean }[];
+  /** False when the user may own records the caller cannot see. */
+  complete: boolean;
+};
+
+export type AssigneeOption = {
+  id: string;
+  name: string;
+  roleName: string;
+  invited: boolean;
+};
+
+export type ReassignRecordsRequest = {
+  entity: ReassignEntity;
+  /** `ownerId` is the owner the user saw on screen. */
+  records: { id: string; ownerId: string }[];
+  newOwnerId: string;
+  withContacts?: boolean;
+};
+
+export type HandOverRequest = {
+  entity: ReassignEntity;
+  fromUserId: string;
+  newOwnerId: string;
+};
+
+export type OwnedSummaryParams = { ownerId: string };
+
+export type ListAssigneeOptionsParams = {
+  /** Comma-separated `ReassignEntity` values. */
+  modules: string;
+  search?: string;
+  excludeId?: string;
+  limit?: number;
+};
+
+export type HistoryValue = string | boolean | string[] | null;
+
+/**
+ * Display-ready raw values. `fromHidden` / `toHidden`: that side names a company the reader
+ * cannot see (or that no longer exists); the value is then null.
+ */
+export type HistoryChange = {
+  field: string;
+  from: HistoryValue;
+  to: HistoryValue;
+  fromHidden?: true;
+  toHidden?: true;
+};
+
+export type HistoryAction =
+  | "CREATED"
+  | "UPDATED"
+  | "ARCHIVED"
+  | "UNARCHIVED"
+  | "REASSIGNED"
+  | "NOTE_EDITED"
+  | "CONVERTED"
+  | "NOTE_DELETED"
+  | "FILE_ADDED"
+  | "FILE_DELETED";
+
+export type HistoryItem = {
+  id: string;
+  action: HistoryAction;
+  at: string;
+  actor: UserRef | null;
+  /** UPDATED only, else empty. */
+  changes: HistoryChange[];
+  /** REASSIGNED only. */
+  fromOwner: UserRef | null;
+  toOwner: UserRef | null;
+  via: "DIRECT" | "COMPANY" | "HANDOVER" | null;
+  /** FILE_ADDED and FILE_DELETED only (leads). */
+  fileName?: string | null;
+};
+
+export type HistoryParams = { id: string; page?: number; limit?: number };
+
+// Leads (feature 10). Mirrors section 4.1 of plans/10-leads.md.
+export type LeadStatus =
+  | "NEW"
+  | "ATC"
+  | "CONTACTED"
+  | "QUALIFIED"
+  | "UNQUALIFIED"
+  | "CONVERTED";
+
+export type LeadUnqualifiedReason =
+  | "NOT_INTERESTED"
+  | "NO_BUDGET"
+  | "SERVICE_NOT_OFFERED"
+  | "CHOSE_ANOTHER_FIRM"
+  | "UNREACHABLE"
+  | "DUPLICATE"
+  | "INVALID_DETAILS"
+  | "OTHER";
+
+export type LeadSourceOption = { id: string; name: string; isActive: boolean };
+
+export type LeadListItem = {
+  id: string;
+  name: string;
+  companyName: string | null;
+  jobTitle: string | null;
+  email: string | null;
+  phone: string | null;
+  status: LeadStatus;
+  source: LeadSourceOption | null;
+  owner: UserRef;
+  tags: TagRef[];
+  archivedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  actions: {
+    edit: boolean;
+    reassign: boolean;
+    archive: boolean;
+    unarchive: boolean;
+  };
+};
+
+export type LeadIntakeAnswer = { question: string; answer: string };
+
+export type ConversionRef = { id: string; name: string };
+
+export type LeadDetail = LeadListItem & {
+  conversion: {
+    at: string;
+    account: ConversionRef | null;
+    contact: ConversionRef | null;
+    /** Null when there is none or the reader cannot see it. */
+    deal: ConversionRef | null;
+  } | null;
+  requirement: string | null;
+  /** As stored; empty when none. */
+  intakeAnswers: LeadIntakeAnswer[];
+  /** Usable number for tel: and WhatsApp; null when the stored phone is not usable. */
+  phoneE164: string | null;
+  unqualifiedReason: LeadUnqualifiedReason | null;
+  unqualifiedNote: string | null;
+  /** Null: added automatically. */
+  createdBy: UserRef | null;
+  actions: LeadListItem["actions"] & { addNote: boolean; addFile: boolean };
+};
+
+export type LeadNote = {
+  id: string;
+  body: string;
+  author: UserRef;
+  createdAt: string;
+  editedAt: string | null;
+  actions: { edit: boolean; delete: boolean };
+};
+
+export type LeadAttachment = {
+  id: string;
+  fileName: string;
+  contentType: string;
+  byteSize: number;
+  uploadedBy: UserRef;
+  createdAt: string;
+  /** PDF, JPG, PNG, WebP. */
+  previewable: boolean;
+  actions: { delete: boolean };
+};
+
+export type LeadDuplicateReason = "EMAIL" | "PHONE" | "COMPANY_NAME" | "DOMAIN";
+
+export type LeadDuplicates = {
+  matches: {
+    entity: "LEAD" | "CONTACT" | "ACCOUNT";
+    id: string;
+    name: string;
+    /** Company name (lead, contact) or domain (company). */
+    detail: string | null;
+    /** Leads only. */
+    leadStatus: LeadStatus | null;
+    archived: boolean;
+    owner: UserRef;
+    reasons: LeadDuplicateReason[];
+  }[];
+  hiddenCount: number;
+};
+
+export type LeadSort =
+  | "name"
+  | "-name"
+  | "createdAt"
+  | "-createdAt"
+  | "updatedAt"
+  | "-updatedAt";
+
+export type ListLeadsParams = {
+  page?: number;
+  limit?: number;
+  search?: string;
+  /** Comma-separated lists: any of the values matches. At most 50 each. */
+  ownerIds?: string;
+  tagIds?: string;
+  sourceIds?: string;
+  statuses?: string;
+  archived?: boolean;
+  sort?: LeadSort;
+};
+
+export type CheckLeadDuplicatesParams = {
+  email?: string;
+  phone?: string;
+  companyName?: string;
+  excludeId?: string;
+};
+
+export type ListLeadSourceOptionsParams = { includeInactive?: boolean };
+
+/** On update, `undefined` leaves a field unchanged and `null` clears it. */
+export type LeadFields = {
+  name: string;
+  sourceId: string;
+  email: string | null;
+  phone: string | null;
+  companyName: string | null;
+  jobTitle: string | null;
+  requirement: string | null;
+  /** Existing tags and new names together are the complete list; both absent leaves tags unchanged. */
+  tagIds: string[];
+  tagNames: string[];
+};
+
+export type CreateLeadRequest = Partial<
+  Omit<LeadFields, "name" | "sourceId">
+> & {
+  name: string;
+  sourceId: string;
+  /** Only with `LEADS.assign`; absent means the person adding the lead. */
+  ownerId?: string;
+};
+
+export type UpdateLeadRequest = Partial<LeadFields> & {
+  /** Never `CONVERTED`. */
+  status?: Exclude<LeadStatus, "CONVERTED">;
+  unqualifiedReason?: LeadUnqualifiedReason;
+  unqualifiedNote?: string | null;
+};
+
+export type ListLeadNotesParams = {
+  leadId: string;
+  page?: number;
+  limit?: number;
+};
+
+export type UploadLeadAttachmentRequest = { leadId: string; file: File };
+
+// Deals (feature 13). Mirrors section 4 of plans/13-deals.md.
+export type BillingInterval = "ONE_TIME" | "MONTHLY" | "QUARTERLY" | "YEARLY";
+
+export type DealLostReason =
+  | "PRICE_TOO_HIGH"
+  | "CHOSE_ANOTHER_FIRM"
+  | "NO_RESPONSE"
+  | "NOT_NEEDED_NOW"
+  | "SERVICE_NOT_OFFERED"
+  | "OTHER";
+
+export type StageRef = {
+  id: string;
+  name: string;
+  type: PipelineStageType;
+  systemKey: "AWAITING_PAYMENT" | null;
+};
+
+export type DealListItem = {
+  id: string;
+  title: string;
+  /** Decimal string, the price of one period. Never a number. */
+  amount: string | null;
+  currency: string;
+  billingInterval: BillingInterval;
+  /** YYYY-MM-DD. */
+  expectedCloseDate: string | null;
+  stage: StageRef;
+  /** Null: a company the reader cannot see. */
+  account: AccountRef | null;
+  contact: { id: string; name: string; archived: boolean } | null;
+  /** Has a contact the reader cannot see. */
+  contactHidden: boolean;
+  lostReason: DealLostReason | null;
+  lostNote: string | null;
+  closedAt: string | null;
+  owner: UserRef;
+  tags: TagRef[];
+  archivedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  actions: {
+    edit: boolean;
+    move: boolean;
+    reassign: boolean;
+    archive: boolean;
+    unarchive: boolean;
+  };
+};
+
+export type DealDetail = DealListItem & { createdBy: UserRef };
+
+export type DealBoard = {
+  columns: { stage: StageRef; items: DealListItem[]; total: number }[];
+};
+
+export type DealStageMove = {
+  id: string;
+  from: StageRef | null;
+  to: StageRef;
+  by: UserRef;
+  at: string;
+};
+
+export type DealSort =
+  | "title"
+  | "-title"
+  | "expectedCloseDate"
+  | "-expectedCloseDate"
+  | "createdAt"
+  | "-createdAt"
+  | "updatedAt"
+  | "-updatedAt";
+
+export type ListDealsParams = {
+  page?: number;
+  limit?: number;
+  search?: string;
+  /** Comma-separated lists: any of the values matches. At most 50 each. */
+  stageIds?: string;
+  ownerIds?: string;
+  accountIds?: string;
+  tagIds?: string;
+  archived?: boolean;
+  sort?: DealSort;
+};
+
+export type DealBoardParams = Omit<ListDealsParams, "page">;
+
+/** On update, `undefined` leaves a field unchanged and `null` clears it. */
+export type DealFields = {
+  title: string;
+  /** Decimal string, "12500" or "12500.50". */
+  amount: string | null;
+  currency: string;
+  billingInterval: BillingInterval;
+  expectedCloseDate: string | null;
+};
+
+export type CreateDealRequest = Partial<Omit<DealFields, "title">> & {
+  title: string;
+  accountId: string;
+  primaryContactId?: string | null;
+  /** Only with `DEALS.assign`; absent means the person adding the deal. */
+  ownerId?: string;
+  tagIds?: string[];
+  tagNames?: string[];
+};
+
+export type UpdateDealRequest = Partial<DealFields> & {
+  accountId?: string;
+  primaryContactId?: string | null;
+  tagIds?: string[];
+  tagNames?: string[];
+};
+
+/** What lead conversion sends to create the deal in the same step. */
+export type NewDealRequest = Partial<Omit<DealFields, "title">> & {
+  title: string;
+};
+
+export type MoveDealStageRequest = {
+  stageId: string;
+  lostReason?: DealLostReason;
+  lostNote?: string | null;
+};
+
+export type CurrencyOptions = { default: string; active: string[] };
+export type CurrencySettings = CurrencyOptions & { available: string[] };

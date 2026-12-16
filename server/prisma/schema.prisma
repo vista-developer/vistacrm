@@ -1,0 +1,744 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "cjs"
+  importFileExtension = ""
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum SystemRole {
+  SUPER_ADMIN
+  ADMIN
+  MANAGER
+  SALES
+  SERVICE_STAFF
+}
+
+enum PermissionModule {
+  LEADS
+  CONTACTS
+  ACCOUNTS
+  DEALS
+  QUOTATIONS
+  PROFORMAS
+  BILLING
+  CLIENT_SERVICES
+  CATALOG
+  REMINDERS
+  ACTIVITIES
+  TASKS
+  REPORTS
+  USERS
+  ROLES
+  SETTINGS
+  IMPORTS
+}
+
+enum PermissionScope {
+  OWN
+  TEAM
+  COMPANY
+}
+
+model Company {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  timezone  String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  roles               CompanyRole[]
+  rolePermissions     RolePermission[]
+  users               User[]
+  teams               Team[]
+  refreshSessions     RefreshSession[]
+  passwordResetTokens PasswordResetToken[]
+  accounts            Account[]
+  contacts            Contact[]
+  tags                Tag[]
+  entityTags          EntityTag[]
+  auditLogs           AuditLog[]
+  leadSources         LeadSource[]
+  leads               Lead[]
+  activities          Activity[]
+  attachments         Attachment[]
+  pipelines           Pipeline[]
+  pipelineStages      PipelineStage[]
+  deals               Deal[]
+  dealStageHistory    DealStageHistory[]
+  settings            Setting[]
+}
+
+model CompanyRole {
+  id          String      @id @default(uuid()) @db.Uuid
+  companyId   String      @db.Uuid
+  code        String
+  name        String
+  description String?
+  systemRole  SystemRole?
+  isSystem    Boolean     @default(false)
+  isDefault   Boolean     @default(false)
+  createdAt   DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime    @updatedAt @db.Timestamptz(3)
+
+  company     Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  permissions RolePermission[]
+  users       User[]
+
+  @@unique([companyId, code])
+  @@unique([companyId, name])
+  @@unique([companyId, systemRole])
+  @@index([companyId, isSystem])
+}
+
+model RolePermission {
+  id           String           @id @default(uuid()) @db.Uuid
+  companyId    String           @db.Uuid
+  roleId       String           @db.Uuid
+  module       PermissionModule
+  scope        PermissionScope  @default(OWN)
+  canView      Boolean          @default(false)
+  canCreate    Boolean          @default(false)
+  canEdit      Boolean          @default(false)
+  canDelete    Boolean          @default(false)
+  canImport    Boolean          @default(false)
+  canExport    Boolean          @default(false)
+  canAssign    Boolean          @default(false)
+  canSend      Boolean          @default(false)
+  canConfigure Boolean          @default(false)
+  createdAt    DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime         @updatedAt @db.Timestamptz(3)
+
+  company Company     @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  role    CompanyRole @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, module])
+  @@index([companyId, module])
+  @@index([roleId])
+}
+
+model User {
+  id                 String    @id @default(uuid()) @db.Uuid
+  companyId          String    @db.Uuid
+  companyRoleId      String    @db.Uuid
+  teamId             String?   @db.Uuid
+  reportingManagerId String?   @db.Uuid
+  email              String    @unique
+  name               String
+  passwordHash       String
+  isActive           Boolean   @default(true)
+  passwordSetAt      DateTime? @db.Timestamptz(3)
+  createdAt          DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
+
+  company             Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  companyRole         CompanyRole          @relation(fields: [companyRoleId], references: [id], onDelete: Restrict)
+  team                Team?                @relation("TeamMembers", fields: [teamId], references: [id], onDelete: SetNull)
+  reportingManager    User?                @relation("UserReportingManager", fields: [reportingManagerId], references: [id], onDelete: Restrict)
+  directReports       User[]               @relation("UserReportingManager")
+  managedTeams        Team[]               @relation("TeamManager")
+  refreshSessions     RefreshSession[]
+  passwordResetTokens PasswordResetToken[]
+  ownedAccounts       Account[]            @relation("AccountOwner")
+  createdAccounts     Account[]            @relation("AccountCreator")
+  ownedContacts       Contact[]            @relation("ContactOwner")
+  createdContacts     Contact[]            @relation("ContactCreator")
+  createdTags         Tag[]                @relation("TagCreator")
+  auditActions        AuditLog[]           @relation("AuditActor")
+  createdLeadSources  LeadSource[]         @relation("LeadSourceCreator")
+  ownedLeads          Lead[]               @relation("LeadOwner")
+  createdLeads        Lead[]               @relation("LeadCreator")
+  activities          Activity[]           @relation("ActivityAuthor")
+  uploadedAttachments Attachment[]         @relation("AttachmentUploader")
+  ownedDeals          Deal[]               @relation("DealOwner")
+  createdDeals        Deal[]               @relation("DealCreator")
+  dealStageChanges    DealStageHistory[]   @relation("DealStageChanger")
+
+  @@index([companyId, isActive])
+  @@index([companyRoleId])
+  @@index([teamId])
+  @@index([reportingManagerId])
+}
+
+model Team {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @db.Uuid
+  name      String
+  managerId String   @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  manager User    @relation("TeamManager", fields: [managerId], references: [id], onDelete: Restrict)
+  members User[]  @relation("TeamMembers")
+
+  @@unique([companyId, name])
+  @@index([managerId])
+}
+
+model RefreshSession {
+  id           String    @id @default(uuid()) @db.Uuid
+  companyId    String    @db.Uuid
+  userId       String    @db.Uuid
+  tokenHash    String    @unique
+  expiresAt    DateTime  @db.Timestamptz(3)
+  revokedAt    DateTime? @db.Timestamptz(3)
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+  // Set when this session is rotated into a new one (reuse detection).
+  replacedById String?   @unique @db.Uuid
+
+  company    Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  user       User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  replacedBy RefreshSession? @relation("RefreshSessionRotation", fields: [replacedById], references: [id], onDelete: SetNull)
+  replaces   RefreshSession? @relation("RefreshSessionRotation")
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+  @@index([companyId])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  companyId String    @db.Uuid
+  userId    String    @db.Uuid
+  // SHA-256 hex of the raw token. The raw token is never stored.
+  tokenHash String    @unique
+  expiresAt DateTime  @db.Timestamptz(3)
+  usedAt    DateTime? @db.Timestamptz(3)
+  revokedAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([expiresAt])
+  @@index([companyId])
+}
+
+enum AccountStatus {
+  PROSPECT
+  ACTIVE
+  PAUSED
+  CHURNED
+}
+
+model Account {
+  id                 String        @id @default(uuid()) @db.Uuid
+  companyId          String        @db.Uuid
+  ownerId            String        @db.Uuid
+  createdById        String        @db.Uuid
+  parentAccountId    String?       @db.Uuid
+  name               String
+  // Lowercase, legal suffix stripped (see normalizeCompanyName).
+  normalizedName     String
+  // As entered, trimmed.
+  website            String?
+  // Null for free-mail domains and when no website is given.
+  normalizedDomain   String?
+  status             AccountStatus @default(PROSPECT)
+  // 15 digits, separators stripped. Not unique (VAT groups share one TRN).
+  trn                String?
+  tradeLicenseNumber String?
+  // Plain strings (not enums) so the lists can move to settings later.
+  industry           String?
+  size               String?
+  // Stored as E.164 for new writes; older rows may hold free text.
+  phone              String?
+  addressLine1       String?
+  addressLine2       String?
+  city               String?
+  region             String?
+  postalCode         String?
+  // ISO 3166-1 alpha-2.
+  country            String?       @db.Char(2)
+  archivedAt         DateTime?     @db.Timestamptz(3)
+  createdAt          DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime      @updatedAt @db.Timestamptz(3)
+
+  company        Company      @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  owner          User         @relation("AccountOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  createdBy      User         @relation("AccountCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  parent         Account?     @relation("AccountParent", fields: [parentAccountId], references: [id], onDelete: Restrict)
+  children       Account[]    @relation("AccountParent")
+  contacts       Contact[]
+  tags           EntityTag[]
+  convertedLeads Lead[]       @relation("ConvertedAccount")
+  activities     Activity[]
+  attachments    Attachment[]
+  deals          Deal[]
+
+  // Postgres treats NULLs as distinct, so no partial index is needed.
+  @@unique([companyId, normalizedDomain])
+  @@index([companyId, ownerId])
+  @@index([companyId, archivedAt])
+  @@index([companyId, normalizedName])
+  @@index([companyId, trn])
+  @@index([companyId, status])
+  @@index([parentAccountId])
+}
+
+model Tag {
+  id             String   @id @default(uuid()) @db.Uuid
+  companyId      String   @db.Uuid
+  // Display name, trimmed, spaces collapsed.
+  name           String
+  // Lowercase of name.
+  normalizedName String
+  // Palette key: blue, violet, teal, amber, rose or green. Null means no colour.
+  color          String?
+  createdById    String?  @db.Uuid
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @db.Timestamptz(3)
+
+  company   Company     @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  createdBy User?       @relation("TagCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  entities  EntityTag[]
+
+  @@unique([companyId, normalizedName])
+}
+
+model EntityTag {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @db.Uuid
+  tagId     String   @db.Uuid
+  accountId String?  @db.Uuid
+  contactId String?  @db.Uuid
+  leadId    String?  @db.Uuid
+  dealId    String?  @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  company Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  tag     Tag      @relation(fields: [tagId], references: [id], onDelete: Cascade)
+  account Account? @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  contact Contact? @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  lead    Lead?    @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  deal    Deal?    @relation(fields: [dealId], references: [id], onDelete: Cascade)
+
+  @@unique([tagId, accountId])
+  @@unique([tagId, contactId])
+  @@unique([tagId, leadId])
+  @@unique([tagId, dealId])
+  @@index([accountId])
+  @@index([contactId])
+  @@index([leadId])
+  @@index([dealId])
+  @@index([companyId])
+}
+
+model Contact {
+  id               String    @id @default(uuid()) @db.Uuid
+  companyId        String    @db.Uuid
+  ownerId          String    @db.Uuid
+  createdById      String    @db.Uuid
+  // The outside company this person works for.
+  accountId        String?   @db.Uuid
+  firstName        String
+  lastName         String?
+  jobTitle         String?
+  // As entered, trimmed.
+  email            String?
+  // Lowercase of email.
+  normalizedEmail  String?
+  // E.164, same value as normalizedPhone for contacts.
+  phone            String?
+  normalizedPhone  String?
+  isPrimary        Boolean   @default(false)
+  isBillingContact Boolean   @default(false)
+  archivedAt       DateTime? @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @db.Timestamptz(3)
+
+  company        Company      @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  owner          User         @relation("ContactOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  createdBy      User         @relation("ContactCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  account        Account?     @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  tags           EntityTag[]
+  convertedLeads Lead[]       @relation("ConvertedContact")
+  activities     Activity[]
+  attachments    Attachment[]
+  deals          Deal[]
+
+  // Postgres treats NULLs as distinct, so no partial index is needed.
+  @@unique([companyId, normalizedEmail])
+  @@index([companyId, ownerId])
+  @@index([companyId, archivedAt])
+  @@index([companyId, normalizedPhone])
+  @@index([companyId, firstName, lastName])
+  @@index([accountId])
+}
+
+enum AuditEntity {
+  ACCOUNT
+  CONTACT
+  USER
+  TEAM
+  ROLE
+  LEAD_SOURCE
+  TAG
+  LEAD
+  PIPELINE_STAGE
+  DEAL
+  SETTING
+}
+
+// Sources that code must be able to find whatever they are renamed to.
+enum LeadSourceKey {
+  META_LEAD_ADS
+}
+
+model LeadSource {
+  id             String         @id @default(uuid()) @db.Uuid
+  companyId      String         @db.Uuid
+  // Display name, trimmed, spaces collapsed.
+  name           String
+  // Lowercase of name.
+  normalizedName String
+  // Set only on built-in sources. They can be renamed but not deleted.
+  systemKey      LeadSourceKey?
+  // Order in pickers. Ties sort by name, so no unique index is needed.
+  position       Int
+  // Inactive: hidden when a person picks a source; old leads keep it.
+  isActive       Boolean        @default(true)
+  createdById    String?        @db.Uuid
+  createdAt      DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @db.Timestamptz(3)
+
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  createdBy User?   @relation("LeadSourceCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  leads     Lead[]
+
+  @@unique([companyId, normalizedName])
+  @@unique([companyId, systemKey])
+  @@index([companyId, position])
+}
+
+enum LeadStatus {
+  NEW
+  ATC // Attempted to contact
+  CONTACTED
+  QUALIFIED
+  UNQUALIFIED
+  CONVERTED // set only by the conversion flow (11)
+}
+
+enum LeadUnqualifiedReason {
+  NOT_INTERESTED
+  NO_BUDGET
+  SERVICE_NOT_OFFERED
+  CHOSE_ANOTHER_FIRM
+  UNREACHABLE
+  DUPLICATE
+  INVALID_DETAILS
+  OTHER
+}
+
+model Lead {
+  id                    String                 @id @default(uuid()) @db.Uuid
+  companyId             String                 @db.Uuid
+  ownerId               String                 @db.Uuid
+  // Null only for a lead that arrived automatically (then intakeKey is set).
+  createdById           String?                @db.Uuid
+  // Null only for an automatic lead with no known source.
+  sourceId              String?                @db.Uuid
+  name                  String
+  companyName           String?
+  normalizedCompanyName String?
+  jobTitle              String?
+  // As entered or received. May be unusable on an automatic lead.
+  email                 String?
+  normalizedEmail       String?
+  phone                 String?
+  normalizedPhone       String?
+  // From the email; null for free-mail addresses.
+  normalizedDomain      String?
+  requirement           String?
+  // Online form answers in form order: [{ question, answer }], as received.
+  intakeAnswers         Json?
+  status                LeadStatus             @default(NEW)
+  unqualifiedReason     LeadUnqualifiedReason?
+  unqualifiedNote       String?
+  // Stable id of an automatic delivery, so a repeat creates no second lead.
+  intakeKey             String?
+  convertedAt           DateTime?              @db.Timestamptz(3)
+  convertedAccountId    String?                @db.Uuid
+  convertedContactId    String?                @db.Uuid
+  convertedDealId       String?                @unique @db.Uuid
+  archivedAt            DateTime?              @db.Timestamptz(3)
+  createdAt             DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime               @updatedAt @db.Timestamptz(3)
+
+  company          Company      @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  owner            User         @relation("LeadOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  createdBy        User?        @relation("LeadCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  source           LeadSource?  @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+  tags             EntityTag[]
+  activities       Activity[]
+  attachments      Attachment[]
+  convertedAccount Account?     @relation("ConvertedAccount", fields: [convertedAccountId], references: [id], onDelete: Restrict)
+  convertedContact Contact?     @relation("ConvertedContact", fields: [convertedContactId], references: [id], onDelete: Restrict)
+  convertedDeal    Deal?        @relation("ConvertedDeal", fields: [convertedDealId], references: [id], onDelete: Restrict)
+
+  // Postgres treats NULLs as distinct, so no partial index is needed.
+  @@unique([companyId, intakeKey])
+  @@index([companyId, convertedAccountId, convertedAt])
+  @@index([companyId, convertedContactId, convertedAt])
+  @@index([companyId, ownerId])
+  @@index([companyId, archivedAt])
+  @@index([companyId, createdAt])
+  @@index([companyId, status])
+  @@index([companyId, normalizedEmail])
+  @@index([companyId, normalizedPhone])
+  @@index([companyId, normalizedDomain])
+  @@index([companyId, normalizedCompanyName])
+  @@index([sourceId])
+}
+
+enum ActivityType {
+  CALL
+  MEETING
+  EMAIL
+  NOTE
+}
+
+// Currently writes lead notes and keeps both conversion links.
+model Activity {
+  id         String       @id @default(uuid()) @db.Uuid
+  companyId  String       @db.Uuid
+  type       ActivityType
+  subject    String?
+  body       String?
+  occurredAt DateTime     @default(now()) @db.Timestamptz(3)
+  authorId   String       @db.Uuid
+  leadId     String?      @db.Uuid
+  accountId  String?      @db.Uuid
+  contactId  String?      @db.Uuid
+  // Set when the author changes the text.
+  editedAt   DateTime?    @db.Timestamptz(3)
+  createdAt  DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime     @updatedAt @db.Timestamptz(3)
+
+  company Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  author  User     @relation("ActivityAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  lead    Lead?    @relation(fields: [leadId], references: [id], onDelete: Restrict)
+  account Account? @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  contact Contact? @relation(fields: [contactId], references: [id], onDelete: Restrict)
+
+  @@index([accountId, occurredAt])
+  @@index([contactId, occurredAt])
+  @@index([leadId, occurredAt])
+  @@index([companyId, occurredAt])
+  @@index([authorId])
+}
+
+model Attachment {
+  id           String   @id @default(uuid()) @db.Uuid
+  companyId    String   @db.Uuid
+  // Path inside private storage. Never returned by the API.
+  storageKey   String   @unique
+  fileName     String
+  contentType  String
+  byteSize     Int
+  uploadedById String   @db.Uuid
+  leadId       String?  @db.Uuid
+  accountId    String?  @db.Uuid
+  contactId    String?  @db.Uuid
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+
+  company    Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  uploadedBy User     @relation("AttachmentUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+  lead       Lead?    @relation(fields: [leadId], references: [id], onDelete: Restrict)
+  account    Account? @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  contact    Contact? @relation(fields: [contactId], references: [id], onDelete: Restrict)
+
+  @@index([accountId, createdAt])
+  @@index([contactId, createdAt])
+  @@index([leadId, createdAt])
+  @@index([companyId])
+  @@index([uploadedById])
+}
+
+// Append-only: a database trigger rejects UPDATE, DELETE and TRUNCATE.
+model AuditLog {
+  id        String      @id @default(uuid()) @db.Uuid
+  companyId String      @db.Uuid
+  // Null when nobody was signed in (password reset request) or a system job did it.
+  actorId   String?     @db.Uuid
+  // "<entity>.<verb>", for example "account.reassigned". Listed in audit.types.ts.
+  action    String
+  entity    AuditEntity
+  // No foreign key: roles and teams can be deleted and their history must remain.
+  entityId  String      @db.Uuid
+  before    Json?
+  after     Json?
+  createdAt DateTime    @default(now()) @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  actor   User?   @relation("AuditActor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([companyId, entity, entityId, createdAt])
+  @@index([companyId, createdAt])
+  @@index([actorId])
+}
+
+// Declaration order is the display order: open stages, then Won, then Lost.
+enum PipelineStageType {
+  OPEN
+  WON
+  LOST
+}
+
+// Stages that code must be able to find whatever they are renamed to.
+enum PipelineStageKey {
+  AWAITING_PAYMENT
+}
+
+model Pipeline {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @db.Uuid
+  name      String
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  company Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  stages  PipelineStage[]
+  deals   Deal[]
+
+  @@index([companyId])
+}
+
+model PipelineStage {
+  id             String            @id @default(uuid()) @db.Uuid
+  companyId      String            @db.Uuid
+  pipelineId     String            @db.Uuid
+  // Display name, trimmed, spaces collapsed.
+  name           String
+  // Lowercase of name.
+  normalizedName String
+  type           PipelineStageType @default(OPEN)
+  // Set only on the stage an accepted quotation moves a deal to.
+  systemKey      PipelineStageKey?
+  // Order inside its group. Gaps are normal.
+  position       Int
+  // Whole percent. Won is always 100, Lost always 0.
+  probability    Int
+  // Removed stages stay in the table, because deal history will point at them.
+  archivedAt     DateTime?         @db.Timestamptz(3)
+  createdAt      DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime          @updatedAt @db.Timestamptz(3)
+
+  company     Company            @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  pipeline    Pipeline           @relation(fields: [pipelineId], references: [id], onDelete: Restrict)
+  deals       Deal[]
+  historyFrom DealStageHistory[] @relation("DealStageFrom")
+  historyTo   DealStageHistory[] @relation("DealStageTo")
+
+  @@unique([id, pipelineId])
+  @@unique([pipelineId, position])
+  @@unique([pipelineId, systemKey])
+  @@index([companyId])
+}
+
+// Shared: services, packages, quotations and engagements use it later.
+enum BillingInterval {
+  ONE_TIME
+  MONTHLY
+  QUARTERLY
+  YEARLY
+}
+
+enum DealLostReason {
+  PRICE_TOO_HIGH
+  CHOSE_ANOTHER_FIRM
+  NO_RESPONSE
+  NOT_NEEDED_NOW
+  SERVICE_NOT_OFFERED
+  OTHER
+}
+
+model Deal {
+  id                String          @id @default(uuid()) @db.Uuid
+  companyId         String          @db.Uuid
+  ownerId           String          @db.Uuid
+  createdById       String          @db.Uuid
+  title             String
+  accountId         String          @db.Uuid
+  primaryContactId  String?         @db.Uuid
+  pipelineId        String          @db.Uuid
+  stageId           String          @db.Uuid
+  // Price of ONE billing period. Null: not known yet.
+  amount            Decimal?        @db.Decimal(14, 2)
+  // No default here: the service fills it from the CURRENCY setting.
+  currency          String          @db.Char(3)
+  billingInterval   BillingInterval @default(ONE_TIME)
+  expectedCloseDate DateTime?       @db.Date
+  // Set while the stage is Won or Lost.
+  closedAt          DateTime?       @db.Timestamptz(3)
+  lostReason        DealLostReason?
+  lostNote          String?
+  archivedAt        DateTime?       @db.Timestamptz(3)
+  createdAt         DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime        @updatedAt @db.Timestamptz(3)
+
+  company        Company            @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  owner          User               @relation("DealOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  createdBy      User               @relation("DealCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  account        Account            @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  primaryContact Contact?           @relation(fields: [primaryContactId], references: [id], onDelete: Restrict)
+  pipeline       Pipeline           @relation(fields: [pipelineId], references: [id], onDelete: Restrict)
+  // Two columns, so a stage of another pipeline is impossible.
+  stage          PipelineStage      @relation(fields: [stageId, pipelineId], references: [id, pipelineId], onDelete: Restrict)
+  stageHistory   DealStageHistory[]
+  tags           EntityTag[]
+  sourceLead     Lead?              @relation("ConvertedDeal")
+
+  @@index([companyId, ownerId])
+  @@index([companyId, archivedAt])
+  @@index([companyId, stageId])
+  @@index([companyId, createdAt])
+  @@index([accountId])
+  @@index([primaryContactId])
+  @@index([stageId, pipelineId])
+}
+
+// Append-only: a database trigger rejects UPDATE, DELETE and TRUNCATE.
+model DealStageHistory {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @db.Uuid
+  dealId      String   @db.Uuid
+  // Null on the first row, written when the deal is created.
+  fromStageId String?  @db.Uuid
+  toStageId   String   @db.Uuid
+  changedById String   @db.Uuid
+  changedAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  company   Company        @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  deal      Deal           @relation(fields: [dealId], references: [id], onDelete: Restrict)
+  fromStage PipelineStage? @relation("DealStageFrom", fields: [fromStageId], references: [id], onDelete: Restrict)
+  toStage   PipelineStage  @relation("DealStageTo", fields: [toStageId], references: [id], onDelete: Restrict)
+  changedBy User           @relation("DealStageChanger", fields: [changedById], references: [id], onDelete: Restrict)
+
+  @@index([dealId, changedAt])
+  @@index([companyId, changedAt])
+  @@index([fromStageId])
+  @@index([toStageId])
+  @@index([changedById])
+}
+
+// Company-level options. Keys are a TypeScript union, so a new key needs no migration.
+model Setting {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @db.Uuid
+  key       String
+  value     Json
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, key])
+}

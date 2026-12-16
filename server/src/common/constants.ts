@@ -1,0 +1,181 @@
+/** Cost factor for bcrypt password hashing. */
+export const BCRYPT_ROUNDS = 12;
+
+/** Access token lifetime in seconds. */
+export const ACCESS_TOKEN_TTL_SECONDS = 900;
+/** Refresh token / session lifetime in days. */
+export const REFRESH_TOKEN_TTL_DAYS = 7;
+/** Window in which a just-rotated refresh token may be replayed without revoking the family. */
+export const REFRESH_REUSE_GRACE_SECONDS = 30;
+
+/** Minimum password length in characters. */
+export const PASSWORD_MIN_LENGTH = 8;
+/** Maximum password size in UTF-8 bytes (bcrypt input limit). */
+export const PASSWORD_MAX_BYTES = 72;
+
+export const ACCESS_COOKIE_NAME = 'vista_at';
+export const REFRESH_COOKIE_NAME = 'vista_rt';
+
+/** Throttler starting values; tunable without a contract change. */
+export const LOGIN_ACCOUNT_LIMIT = 5;
+export const LOGIN_IP_LIMIT = 30;
+export const LOGIN_WINDOW_SECONDS = 60;
+export const REFRESH_IP_LIMIT = 30;
+export const PASSWORD_CHANGE_LIMIT = 5;
+export const PASSWORD_CHANGE_WINDOW_SECONDS = 900;
+
+export const BRAND_NAME = 'Vista CRM';
+export const PASSWORD_RESET_TOKEN_TTL_MINUTES = 30;
+export const PASSWORD_RESET_EMAIL_COOLDOWN_SECONDS = 60;
+export const FORGOT_ACCOUNT_LIMIT = 3;
+export const FORGOT_IP_LIMIT = 10;
+export const FORGOT_WINDOW_SECONDS = 900;
+export const RESET_IP_LIMIT = 10;
+export const RESET_WINDOW_SECONDS = 900;
+export const SMTP_CONNECTION_TIMEOUT_MS = 10_000;
+export const SMTP_SOCKET_TIMEOUT_MS = 20_000;
+
+export const INVITE_TOKEN_TTL_HOURS = 72;
+export const REPORTING_CHAIN_MAX_DEPTH = 50;
+export const USER_NAME_MAX_LENGTH = 120;
+export const TEAM_NAME_MAX_LENGTH = 80;
+
+export const ACCOUNT_NAME_MAX_LENGTH = 200;
+export const ACCOUNT_TAGS_MAX = 10;
+export const TAG_NAME_MAX_LENGTH = 40;
+export const ACCOUNT_PARENT_MAX_DEPTH = 10;
+export const ACCOUNT_DUPLICATES_MAX = 5;
+export const ACCOUNT_CHILDREN_MAX = 50;
+
+export const ACCOUNT_INDUSTRIES = [
+  'TRADING',
+  'REAL_ESTATE',
+  'CONSTRUCTION',
+  'HOSPITALITY',
+  'RETAIL',
+  'HEALTHCARE',
+  'EDUCATION',
+  'TECHNOLOGY',
+  'MANUFACTURING',
+  'LOGISTICS',
+  'PROFESSIONAL_SERVICES',
+  'FINANCIAL_SERVICES',
+  'MEDIA',
+  'NON_PROFIT',
+  'OTHER',
+] as const;
+
+export const ACCOUNT_SIZES = [
+  '1-10',
+  '11-50',
+  '51-200',
+  '201-500',
+  '500+',
+] as const;
+
+/** Websites on these domains are stored but never take part in uniqueness or duplicate checks. */
+export const FREE_MAIL_DOMAINS: readonly string[] = [
+  'gmail.com',
+  'googlemail.com',
+  'yahoo.com',
+  'ymail.com',
+  'hotmail.com',
+  'outlook.com',
+  'live.com',
+  'msn.com',
+  'icloud.com',
+  'me.com',
+  'aol.com',
+  'proton.me',
+  'protonmail.com',
+  'gmx.com',
+  'mail.com',
+  'yandex.com',
+];
+
+/** Compared after name normalization, so no punctuation here. */
+export const LEGAL_SUFFIXES: readonly string[] = [
+  'llc',
+  'l l c',
+  'fze',
+  'fzco',
+  'fz llc',
+  'fzllc',
+  'dmcc',
+  'ltd',
+  'limited',
+  'co',
+  'company',
+  'est',
+  'establishment',
+  'plc',
+  'inc',
+  'llp',
+  'sole proprietorship llc',
+];
+
+export const CONTACT_NAME_PART_MAX_LENGTH = 80;
+export const CONTACT_JOB_TITLE_MAX_LENGTH = 120;
+export const CONTACT_TAGS_MAX = 10;
+export const CONTACT_DUPLICATES_MAX = 5;
+export const CONTACT_SEARCH_MAX_WORDS = 5;
+
+/** Ownership changes (plan 08). */
+export const REASSIGN_MAX_RECORDS = 100;
+export const HANDOVER_BATCH_SIZE = 500;
+export const AUDIT_INSERT_CHUNK = 1000;
+/** Transactions that write many rows in a fixed number of statements. */
+export const BULK_TX_OPTIONS = { maxWait: 5_000, timeout: 20_000 } as const;
+/**
+ * Default for every other transaction. The database is remote, so the Prisma
+ * default (5 s) leaves little room once audit statements are added.
+ */
+export const DEFAULT_TX_OPTIONS = { maxWait: 5_000, timeout: 10_000 } as const;
+
+/** Entities that can change owner. Values are PermissionModule values. */
+export const REASSIGN_ENTITIES = [
+  'ACCOUNTS',
+  'CONTACTS',
+  'LEADS',
+  'DEALS',
+] as const;
+export type ReassignEntity = (typeof REASSIGN_ENTITIES)[number];
+
+/** Lead sources and tag management (plan 09). */
+export const LEAD_SOURCE_NAME_MAX_LENGTH = 60;
+export const LEAD_SOURCES_MAX = 50;
+
+/** Deal stages (plan 12). The maximum counts the fixed stages. */
+export const STAGE_NAME_MAX_LENGTH = 40;
+export const PIPELINE_STAGES_MAX = 20;
+export const TAG_COLORS = [
+  'blue',
+  'violet',
+  'teal',
+  'amber',
+  'rose',
+  'green',
+] as const;
+export type TagColor = (typeof TAG_COLORS)[number];
+
+/** Leads, notes and files (plan 10). */
+export const LEAD_NAME_MAX_LENGTH = 160;
+export const LEAD_REQUIREMENT_MAX_LENGTH = 2000;
+export const LEAD_UNQUALIFIED_NOTE_MAX_LENGTH = 500;
+export const LEAD_DUPLICATES_MAX = 5;
+export const LEAD_TAGS_MAX = 10;
+export const INTAKE_ANSWERS_MAX = 50;
+export const INTAKE_QUESTION_MAX_LENGTH = 300;
+export const INTAKE_ANSWER_MAX_LENGTH = 2000;
+export const NOTE_MAX_LENGTH = 5000;
+export const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
+export const ATTACHMENTS_PER_RECORD_MAX = 20;
+export const ATTACHMENT_FILE_NAME_MAX_LENGTH = 150;
+/** Leftover half-written uploads older than this are removed on start. */
+export const STORAGE_TMP_MAX_AGE_HOURS = 24;
+
+/** Deals (plan 13). */
+export const DEAL_TITLE_MAX_LENGTH = 160;
+export const DEAL_LOST_NOTE_MAX_LENGTH = 500;
+export const DEAL_TAGS_MAX = 10;
+export const DEAL_BOARD_LIMITS = [25, 50, 100] as const;

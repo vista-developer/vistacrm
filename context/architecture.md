@@ -46,12 +46,14 @@
 │       ├── main.ts, app.module.ts
 │       ├── common/{guards,decorators,filters,interceptors,constants.ts}
 │       ├── prisma/{prisma.module.ts, prisma.service.ts}
-│       ├── auth/            → login, refresh, logout, me, password change
-│       ├── users/           → users, teams
+│       ├── auth/            → login, refresh, logout, me, password change, forgot/reset password
+│       ├── users/           → users, teams, invites
 │       ├── roles/           → company roles + permission matrix
-│       ├── leads/           → CRUD, duplicate check, conversion
+│       ├── leads/           → lead records, duplicate checks, scoped access and History
 │       ├── contacts/
 │       ├── accounts/
+│       ├── tags/            → company tags (manage, merge, attach to records; only `LEADS.configure` creates)
+│       ├── lead-sources/    → lead source list and its order
 │       ├── deals/           → deals, stage moves, forecast
 │       ├── catalog/         → services, packages, prices
 │       ├── quotations/      → quotations, versions, PDF, send
@@ -63,13 +65,15 @@
 │       ├── integrations/    → AccountingProvider adapters (manual-tally in v1)
 │       ├── clients/         → read-only views of onboarded accounts (no own table)
 │       ├── pipelines/       → pipelines, stages
-│       ├── activities/      → calls, meetings, emails, notes timeline
+│       ├── activities/      → lead notes and their author rules
 │       ├── tasks/           → tasks + reminder processor
-│       ├── attachments/
+│       ├── attachments/     → scoped file, metadata and streaming routes
+│       ├── storage/         → private disk through StorageProvider
 │       ├── imports/         → CSV import jobs (BullMQ processor)
 │       ├── search/          → global search
 │       ├── notifications/
 │       ├── audit/           → audit log writer + reader
+│       ├── ownership/       → scoped reassignment and handover for owned records
 │       ├── reports/
 │       ├── dashboard/
 │       └── package.json
@@ -142,11 +146,27 @@ PATCH /deals/:id/stage { stageId, lostReason? }
 ### Ownership reassignment
 
 ```
-POST /records/reassign { entity, ids[], newOwnerId }
-  → Permission `ASSIGN` for the entity module + scope on every id
-  → New owner must be an active user inside the actor's scope
-  → $transaction update ownerId for all ids + one AuditLog row per record + notification to new owner
+POST /records/reassign { entity, records: [{ id, ownerId }], newOwnerId, withContacts? }
+  → Require View and Assign for each affected module
+  → Lock the active destination user and their eligible role in the caller's scope
+  → Match each record by company, scope and the owner seen by the caller
+  → Update owners and insert one audit row per move in the same transaction
+  → Return counts and skipped IDs, with no distinction between missing and hidden records
+
+GET /records/owned-summary?ownerId=…
+  → Count visible records, including archived records, by module
+POST /records/hand-over { entity, fromUserId, newOwnerId }
+  → Apply the same scope and assignee rules and move up to 500 records of one entity
+  → Return moved and remaining counts
 ```
+
+For a company move with contacts, only visible contacts of each moved company that share its previous owner follow it. The company and contact services own their database writes. History resolves company references within the reader's Companies scope. Reassignment notifications are scheduled for feature 17.
+
+### Lead notes and files
+
+Activities and Attachments use the Leads `RecordAccess` interface for scope and write locks. Note and file ids are queried with the company and the lead id. Files are saved before the metadata transaction and removed after a delete commits. Downloads stream through authenticated routes with the detected content type.
+
+Quick status changes send an optional `If-Match` request header containing the lead's quoted `updatedAt`. The server compares it under the lead lock and returns 412 when it changed. Undo therefore uses the version created by the original change.
 
 ### CSV import
 
@@ -173,7 +193,7 @@ POST /billing-cycles/:id/tax-invoices (multipart) → store PDF privately, recor
 
 ```
 PATCH /quotations/:id/status { ACCEPTED } emits quotation.accepted
-  → deals listener moves the deal to the pipeline's Awaiting Payment stage (writes DealStageHistory)
+  → deals listener moves the deal to the pipeline's Awaiting Payment stage (found by `systemKey`) (writes DealStageHistory)
 POST /deals/:id/onboard { billingMode, interval?, startDate, amount, services[], billingContactIds[] }
   → requires an ACCEPTED quotation on the deal
   → $transaction: create Engagement(PENDING), ClientServices, first BillingCycle
@@ -269,15 +289,19 @@ New capabilities should be additive. The following seams are mandatory:
 
 - JWT access token (short-lived, ~15 min) + rotating refresh token (long-lived). Both are set as HTTP-only, `SameSite=Lax`, Secure-in-production cookies. The access token is also returned to Redux memory for API calls; neither is stored in browser storage.
 - Passwords are hashed with bcrypt. Refresh tokens are stored only as SHA-256 hashes in `RefreshSession` with expiry and revocation time.
+- Forgot password emails a single-use reset link (SHA-256-hashed token, 30-minute expiry). A successful reset revokes every refresh session and outstanding reset token; the response never reveals whether the email exists.
 - Browser reloads call `/auth/me` first; an expired access cookie triggers one refresh rotation and a retry. The session ends only when refresh fails.
 - Password change requires the current password, rotates the active session and revokes the user's other sessions.
 - `JwtAuthGuard` is global; opt out per route with `@Public()`.
+- `PermissionGuard` is global and denies by default: every route carries exactly one of `@Public()`, `@AuthenticatedOnly()` (any signed-in user), `@RequirePermission(module, action)` or `@SuperAdminOnly()`.
+- Roles & Permissions are Super Admin only (developer decision, 2026-12-14): every `/roles` route is `@SuperAdminOnly()`, and the `ROLES` module is never configurable for other roles.
+- New users get an emailed set-password invite link (72 h, single use, stored in `PasswordResetToken`); admins never type passwords.
 - `PermissionGuard` + `@RequirePermission(module, action)` protects every module route. Super Admin keeps an immutable recovery bypass.
 - Every service method that lists or mutates owned records takes the current user and applies the permission row's scope:
   - **Own** → `ownerId = user.id`
   - **Team** → `ownerId IN (user.id + users in teams the user manages + users whose `reportingManagerId` is the user)`
   - **Company** → company only
-- `@CurrentUser()` injects the authenticated user, company role, permission rows, company id and managed team ids.
+- `@CurrentUser()` injects the authenticated user, company role, permission rows, company id, managed team ids and `teamScopeUserIds`.
 - Titles such as Manager or Director carry no hardcoded authority; the company role decides.
 - Frontend mirrors this with `PermissionGate` and permission-aware navigation — UX only, never the boundary.
 
@@ -301,7 +325,7 @@ See `db-schema.md` for the full model list and scoping rules. Summary:
 | `Company`                                            | Anchors every company-owned model (single company in v1)                                          |
 | `User`                                               | Login identity, one required `companyRoleId`, optional `teamId`                                   |
 | `CompanyRole`                                        | Stable code, display name, built-in flag                                                          |
-| `RolePermission`                                     | One row per role/module: scope + view/create/edit/delete/import/export/assign/configure           |
+| `RolePermission`                                     | One row per role/module: scope + view/create/edit/delete/import/export/assign/send/configure          |
 | `Team`                                               | Name, manager user; users belong to at most one team in v1                                        |
 | `Lead`                                               | Owner, source, status, duplicate keys, conversion links                                           |
 | `Account`                                            | Company being sold to; unique normalized domain per company when present                          |

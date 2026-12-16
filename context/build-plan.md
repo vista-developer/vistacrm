@@ -13,46 +13,60 @@ Status markers: `[ ]` not started, `[~]` in progress, `[x]` done and verified. V
 Implementation order: Database schema → Auth → Roles & permissions → Users & teams → App shell.
 
 ### 01 Database Schema
-- Prisma schema for Company, User, CompanyRole, RolePermission, RefreshSession, Team plus initial migration and idempotent seed (four built-in roles, admin user from env)
-- [ ] Done
+- Prisma schema for Company, User, CompanyRole, RolePermission, RefreshSession, Team plus initial migration and idempotent seed (five built-in roles, admin user from env)
+- [x] Done
 
 ### 02 Auth
 - **Backend:** `POST /auth/login`, `/auth/refresh`, `/auth/logout`, `GET /auth/me`, password change; Passport JWT, global `JwtAuthGuard`, `@Public()`, bcrypt, rotating hashed refresh sessions in httpOnly cookies
 - **Frontend:** login page, `authApi`, `authSlice`, `/auth/me` rehydration, protected layout
 - **Test:** login → reload keeps session → refresh rotates → logout revokes
-- [ ] Done
+- [x] Done
+
+### 02a Forgot Password
+- Emailed one-time reset link via SMTP, 30-minute expiry, single use, all sessions revoked on reset
+- Env: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`; when SMTP is unset in dev, the reset link is logged to the server console
+- Fills the reserved `data-slot="login-forgot-password"` placeholder in `LoginForm`
+- [x] Done (developer decision, 2026-12-14: accepted on the developer's manual test). Note: DB e2e specs (`test/password-reset.e2e-spec.ts`, `test/password-reset-units.e2e-spec.ts`) were written but not run; they run at the Phase-end full `test:db`.
 
 ### 03 Roles & Permissions
 - **Backend:** `roles` module, `PermissionGuard`, `@RequirePermission`, `ownerScope()` helper, permission matrix CRUD (Super Admin)
 - **Frontend:** `/settings/roles` matrix editor, `PermissionGate`, permission-aware navigation
 - **Test:** guard tests for each built-in role and each scope (Own / Team / Company)
-- [ ] Done
+- [x] Done (developer decision, 2026-12-14: accepted on the developer's manual test plus one reviewer pass; automated tests deferred). Note: DB suites `server/test/roles.e2e-spec.ts` and `server/test/owner-scope.e2e-spec.ts` were written but not run; plan §7 unit specs `permission.guard.spec.ts` and `owner-scope.spec.ts` were not written. Gap tracked as an open item in `progress-tracker.md`.
+- Forward notes (from plan 03 §8): 04 adds the role options endpoint `GET /users/role-options` and changing the default role / `isDefault`; 05 renders `lib/navigation.ts` `NAV_ITEMS`; 08 writes role change audit rows (replacing the `[roles:<method>]` log lines).
 
 ### 04 Users & Teams
-- **Backend:** `users` module — create/deactivate users, assign role and team, set team manager
+- **Backend:** `users` module — create/deactivate users, assign role and team, set team manager; add `GET /users/role-options` and the default-role / `isDefault` change (from 03 forward notes)
 - **Frontend:** `/settings/users` list + dialogs
 - **Test:** deactivated user cannot log in; team scope resolves correctly
-- [ ] Done
+- [x] Done (developer decision, 2026-12-14: accepted on the developer's manual test plus one reviewer pass; automated tests deferred). Note: no automated tests were written for 04. The Test line above is not automated. DB suites `server/test/roles.e2e-spec.ts` and `server/test/seed.e2e-spec.ts` now expect the old ROLES behaviour and must be updated at the combined test pass.
 
 ### 05 App Shell
 - Sticky header, sidebar, mobile bottom nav, skip link, theme tokens, `AppShell` registered in `ui-registry.md`
-- [ ] Done
+- Render `client/src/lib/navigation.ts` `NAV_ITEMS` (from 03 forward notes), filtered by `PermissionGate` / permissions
+- [x] Done (developer decision, 2026-12-14: accepted on the developer's manual test plus one reviewer pass; no automated tests, which is the agreed process). Validation: client `npx tsc --noEmit`, `npm run lint`, `npm run build` pass, all protected routes Partial Prerender. Frontend only, no API or Prisma changes. Plan: `context/plans/05-app-shell.md`. This completes Phase 1.
 
 ---
 
 ## Phase 2 — Accounts & Contacts
 
-### 06 Accounts
-- Model + `accounts` module + `/accounts` list/detail; normalized domain uniqueness, duplicate warning, tags, archive
-- [ ] Done
+### 06 Accounts (shown to staff as "Companies")
+- Model + `accounts` module + `/companies` list/detail (`/accounts` redirects); normalized domain uniqueness, duplicate warning, tags, parent account, archive
+- [x] Done (developer decision, 2026-12-15: accepted on the developer's manual test of the list, create form, detail page and edit form, including the review fixes; plus two invariant-reviewer passes, no blockers left). Automated DB, permission and scope tests are deferred to the combined test pass before real data (see Open decisions). Plan: `context/plans/06-accounts.md`.
 
 ### 07 Contacts
 - Model + `contacts` module + `/contacts` list/detail; link to account, normalized email/phone, duplicate warning
-- [ ] Done
+- [x] Done (developer decision, 2026-12-15: the orchestrator's manual test list asked the developer to reply "start the review" when everything worked, and the developer replied with exactly that; lean testing, so no automated per-feature tests). One invariant-reviewer pass: no blockers, 3 should-fix and 4 nits, all fixed after the manual test; those fixes were checked by typecheck, lint, build and unit tests. The developer then tested the fixes by hand and reported "tested all working fine" (2026-12-15). Automated DB, permission and scope tests are deferred to the combined test pass before real data (see Open decisions). Plan: `context/plans/07-contacts.md`.
+
+### 07a Multi-select List Filters
+- Contacts and Companies filters take several values per field: any of them matches within a field, fields combine with AND, scope unchanged. No Prisma changes. Users and Teams keep their filters. Standing rule for later lists (`ui-rules.md`, `code-standards.md`). Plan: `context/plans/07a-multi-select-filters.md`
+- [x] Done (developer decision, 2026-12-15: accepted on the developer's manual test, which the developer answered "filters work"; per-item results not recorded). Server and client typecheck, lint and build pass; server unit tests 98 of 98. No separate invariant-reviewer pass was run; the orchestrator read the main server and client code. Deferred scope and e2e checks are on the combined test pass list (see Open decisions).
 
 ### 08 Ownership & Reassignment
-- Reassign endpoint (single/bulk), `OwnerSelect`, audit log writer (`audit` module) used by all later features
-- [ ] Done
+- Single and bulk reassignment for companies and contacts, optional related contact moves, and record handover from Users and Deactivate
+- Scoped owner picker, page selection and per-record History
+- Audit rows for companies, contacts, roles, users, teams and password resets
+- [x] Done (developer decision, 2026-12-16: the developer finished the build with Codex and asked for it to be checked and marked done). The orchestrator read the server and client code against the plan and found no blockers; typecheck, lint and build pass on both sides, server unit tests 104 of 104. No results were reported for the manual test list in [plan 08](plans/08-ownership-reassignment.md#7-tests), and no separate invariant-reviewer pass was run. Automated DB, permission, scope and race tests are deferred to the combined test pass before real data.
 
 ---
 
@@ -60,15 +74,17 @@ Implementation order: Database schema → Auth → Roles & permissions → Users
 
 ### 09 Lead Sources & Tags
 - Settings pages and APIs
-- [ ] Done
+- [x] Done (developer decision, 2026-12-16: the developer tested it and asked for three changes (drag reorder of lead sources, no "Built in" label, whole-tag colour), then replied "09 is done". Per-item results were not reported. Server and client typecheck, lint and build pass; server unit tests 117 of 117. One invariant-reviewer pass: no blockers. All findings were fixed except one note (accounts and contacts write tag links directly), deferred to feature 10. DB, e2e and race tests are on the combined test pass list. Plan: `context/plans/09-lead-sources-tags.md`.)
 
 ### 10 Leads
-- CRUD, statuses, filters, duplicate check against leads/contacts/accounts, default-owner assignment
-- [ ] Done
+- Lead CRUD and archive, scoped reassignment, status changes, filters, duplicate warnings, form answers, notes, private files and History.
+- Use **Assigned to** for the responsible person, **Reassign** for the action and **Assign to** for the person picker.
+- [x] Done. The developer tested lead CRUD and approved moving to feature 11. Additional checks are recorded in [plan 10](plans/10-leads.md#7-tests). The board view (plan 10 section 10, added 2026-12-16) was reviewed with feature 12 (invariant-reviewer: no blockers; 4 should-fix and 1 nit, all fixed; the fixes were read by the orchestrator, not re-reviewed). The developer replied on 2026-12-16 that they had tested the leads board (no per-item results).
 
 ### 11 Lead Conversion
-- Transactional conversion to Account + Contact (+ optional Deal later hooks), match picker, idempotency test
-- [ ] Done
+- Convert a qualified lead by matching or creating a company and contact. Link its notes and files and record the conversion in one transaction. Verify that retrying creates no duplicates.
+- Deal creation follows in feature 13.
+- [x] Done (developer decision, 2026-12-16: the developer had it to test and asked to mark it done). Server and client typecheck, lint and build pass; server unit tests 149 of 149. One invariant-reviewer pass (with feature 10): no blockers. Newly created companies and contacts keep the lead's assignee. [Feature plan](plans/11-lead-conversion.md)
 
 ---
 
@@ -76,7 +92,7 @@ Implementation order: Database schema → Auth → Roles & permissions → Users
 
 ### 12 Pipelines & Stages
 - Configurable stages (default: Proposal → Negotiation → Awaiting Payment → Won / Lost), probability, WON/LOST types; converted deals start at the first stage
-- [ ] Done
+- [x] Done (developer decision, 2026-12-16: the developer replied "yes I tested I think can move to 13" after test lists for Deal stages and the leads board; no step results reported). One pipeline; Awaiting Payment, Won and Lost fixed at the end (rename only); starting chances 30/60/90 for the default open stages. Server and client typecheck, lint and build pass; server unit tests 169 of 169. One invariant-reviewer pass with the leads board: no blockers. Not run: `test:db`, e2e, real concurrent requests. Plan: `context/plans/12-pipelines-stages.md`.
 
 ### 13 Deals
 - CRUD, kanban + list, stage history, lost reason; lead conversion option to create a deal
@@ -87,6 +103,8 @@ Implementation order: Database schema → Auth → Roles & permissions → Users
 ## Phase 5 — Activities, Tasks, Lead Follow-up
 
 ### 14 Activities & Timeline
+- Add calls, meetings, emails and the combined timeline. Extend notes beyond leads.
+- Note (from feature 10): lead notes (`LeadNotes`) and the lead's Activity tab already exist, so this feature covers notes for other records and the calls, meetings, emails and combined timeline.
 - [ ] Done
 
 ### 15 Tasks & Lead Follow-ups
@@ -94,6 +112,8 @@ Implementation order: Database schema → Auth → Roles & permissions → Users
 - [ ] Done
 
 ### 16 Attachments
+- Extend private files beyond leads, decide on S3, and handle leftover files.
+- Note (from feature 10): private files on leads already exist (`LeadFiles`, stored on local disk through `StorageProvider`), so this feature covers the other records, the S3 decision and leftover files.
 - [ ] Done
 
 ---

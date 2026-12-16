@@ -1,0 +1,414 @@
+"use client";
+
+import { useEffect } from "react";
+import Link from "next/link";
+import { countryName } from "@/lib/countries";
+import { format } from "date-fns";
+import { HugeiconsIcon } from "@hugeicons/react";
+import {
+  Archive02Icon,
+  Edit02Icon,
+  UserSwitchIcon,
+} from "@hugeicons/core-free-icons";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { TagBadge } from "@/components/common/TagBadge";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { BackButton } from "@/components/common/BackButton";
+import { Detail, DetailList, NotSet } from "@/components/common/DetailFields";
+import { isApiError } from "@/lib/api-error";
+import { useListReturnUrl } from "@/lib/list-return";
+import { AccountContactsTab } from "@/components/contacts/AccountContactsTab";
+import { AccountDealsTab } from "@/components/deals/AccountDealsTab";
+import { usePermission } from "@/hooks/usePermission";
+import { ReassignDialog } from "@/components/ownership/ReassignDialog";
+import { ownerSnapshot, type ReassignSnapshot } from "@/lib/ownership";
+import { ConvertedLeadRecords } from "@/components/leads/ConvertedLeadRecords";
+import { useListLeadConversionsQuery } from "@/store/api/leadConversionApi";
+import { RecordHistory } from "@/components/common/RecordHistory";
+import { useExitableDialog } from "@/hooks/useExitableDialog";
+import { AccountFormSheet } from "@/components/accounts/AccountFormSheet";
+import { AccountStatusBadge } from "@/components/accounts/AccountStatusBadge";
+import { ArchiveAccountDialog } from "@/components/accounts/ArchiveAccountDialog";
+import { ContentSurface } from "@/components/layout/ContentSurface";
+import { useUnarchiveAccount } from "@/hooks/useUnarchiveAccount";
+import { useGetAccountQuery } from "@/store/api/accountsApi";
+import { ACCOUNT_SIZES, industryLabel } from "@/lib/constants";
+import type { AccountDetail } from "@/types";
+
+function formatAddress(a: AccountDetail): string | null {
+  const parts = [
+    a.addressLine1,
+    a.addressLine2,
+    a.city,
+    a.region,
+    a.postalCode,
+    countryName(a.country),
+  ]
+    .map((p) => p?.trim())
+    .filter(Boolean);
+  return parts.length ? parts.join(", ") : null;
+}
+
+function Overview({ account }: { account: AccountDetail }) {
+  const address = formatAddress(account);
+  return (
+    <div className="flex flex-col gap-8">
+      <DetailList title="Company">
+        <Detail label="Website">{account.website ?? <NotSet />}</Detail>
+        <Detail label="Industry">
+          {industryLabel(account.industry) ?? <NotSet />}
+        </Detail>
+        <Detail label="Size">
+          {account.size &&
+          (ACCOUNT_SIZES as readonly string[]).includes(account.size)
+            ? `${account.size} employees`
+            : (account.size ?? <NotSet />)}
+        </Detail>
+        <Detail label="Phone">
+          {account.phone ? (
+            <span dir="ltr" className="tabular-nums">
+              {account.phone}
+            </span>
+          ) : (
+            <NotSet />
+          )}
+        </Detail>
+      </DetailList>
+      <DetailList title="Registration">
+        <Detail label="TRN">
+          {account.trn ? (
+            <span className="tabular-nums">{account.trn}</span>
+          ) : (
+            <NotSet />
+          )}
+        </Detail>
+        <Detail label="Trade licence number">
+          {account.tradeLicenseNumber ?? <NotSet />}
+        </Detail>
+      </DetailList>
+      <DetailList title="Address">
+        <div className="sm:col-span-2">
+          <Detail label="Address">{address ?? <NotSet />}</Detail>
+        </div>
+      </DetailList>
+    </div>
+  );
+}
+
+function Summary({ account }: { account: AccountDetail }) {
+  return (
+    <ContentSurface
+      aria-label="Summary"
+      className="flex flex-col gap-6 self-start"
+    >
+      <dl className="flex flex-col gap-4">
+        <Detail label="Assigned to">
+          {account.owner.name}
+          {account.owner.isActive ? null : (
+            <span className="text-muted-foreground"> (inactive)</span>
+          )}
+        </Detail>
+        <Detail label="Created by">
+          {account.createdBy.name}
+          <span className="block text-xs text-muted-foreground">
+            {format(new Date(account.createdAt), "d MMM yyyy")}
+          </span>
+        </Detail>
+        <Detail label="Tags">
+          {account.tags.length > 0 ? (
+            <span className="flex flex-wrap gap-1">
+              {account.tags.map((t) => (
+                <TagBadge key={t.id} tag={t} />
+              ))}
+            </span>
+          ) : (
+            <NotSet />
+          )}
+        </Detail>
+        <Detail label="Parent company">
+          {account.parent ? (
+            <Link
+              href={`/companies/${account.parent.id}`}
+              className="underline underline-offset-4"
+            >
+              {account.parent.name}
+            </Link>
+          ) : account.parentHidden ? (
+            <span className="text-muted-foreground">
+              Parent company outside your scope
+            </span>
+          ) : (
+            <NotSet />
+          )}
+        </Detail>
+        <Detail label="Child companies">
+          {account.children.length > 0 ? (
+            <ul className="flex flex-col gap-1">
+              {account.children.map((c) => (
+                <li key={c.id}>
+                  <Link
+                    href={`/companies/${c.id}`}
+                    className="underline underline-offset-4"
+                  >
+                    {c.name}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <span className="text-muted-foreground">None</span>
+          )}
+        </Detail>
+      </dl>
+    </ContentSurface>
+  );
+}
+
+export function AccountDetailView({ id }: { id: string }) {
+  const canViewLeads = usePermission("LEADS", "view");
+  const { currentData: conversions } = useListLeadConversionsQuery(
+    { entity: "ACCOUNTS", id, page: 1 },
+    { skip: !canViewLeads },
+  );
+  const hasLeadRecords = canViewLeads && Boolean(conversions?.total);
+  const {
+    data: account,
+    error,
+    isLoading,
+    isFetching,
+    refetch,
+  } = useGetAccountQuery(id);
+  const missing =
+    isApiError(error) && (error.status === 404 || error.status === 400);
+  const { unarchive, isLoading: unarchiving } = useUnarchiveAccount();
+  const backHref = useListReturnUrl("/companies");
+  const canViewContacts = usePermission("CONTACTS", "view");
+  const canViewDeals = usePermission("DEALS", "view");
+  const editDialog = useExitableDialog<true>();
+  const archiveDialog = useExitableDialog<true>();
+  const reassignDialog = useExitableDialog<ReassignSnapshot>();
+  const { hide: hideReassign } = reassignDialog;
+  const { hide: hideEdit } = editDialog;
+  const { hide: hideArchive } = archiveDialog;
+
+  // Close dialogs when this page is hidden (kept mounted) or unmounted.
+  useEffect(
+    () => () => {
+      hideEdit();
+      hideArchive();
+      hideReassign();
+    },
+    [hideEdit, hideArchive, hideReassign],
+  );
+
+  if (isLoading) {
+    return (
+      <div className="flex flex-col gap-3">
+        <BackButton href={backHref} label="Companies" />
+        <div
+          aria-busy="true"
+          aria-label="Loading company"
+          className="flex flex-col gap-6"
+        >
+          <Skeleton className="h-28 w-full rounded-2xl" />
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+            <Skeleton className="h-72 w-full rounded-2xl" />
+            <Skeleton className="h-72 w-full rounded-2xl" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Keep showing cached data through a failed refetch (an open edit sheet stays mounted).
+  if (!account || missing) {
+    return (
+      <div className="flex flex-col gap-3">
+        <BackButton href={backHref} label="Companies" />
+        <ContentSurface className="flex flex-col items-start gap-4">
+          {missing ? (
+            <Alert variant="destructive">
+              <AlertTitle>Company not found</AlertTitle>
+              <AlertDescription>
+                It may have been removed, or you may not have access to it.
+              </AlertDescription>
+            </Alert>
+          ) : (
+            <>
+              <Alert variant="destructive">
+                <AlertTitle>Company could not be loaded</AlertTitle>
+                <AlertDescription>
+                  Something went wrong. Try again.
+                </AlertDescription>
+              </Alert>
+              <Button
+                variant="secondary"
+                onClick={() => void refetch()}
+                disabled={isFetching}
+              >
+                Retry
+              </Button>
+            </>
+          )}
+        </ContentSurface>
+      </div>
+    );
+  }
+
+  const { actions } = account;
+
+  return (
+    <div className="flex flex-col gap-3">
+      <BackButton href={backHref} label="Companies" />
+      <div className="flex flex-col gap-6">
+        <ContentSurface className="flex flex-col gap-4">
+          {account.archivedAt ? (
+            <Alert>
+              <HugeiconsIcon icon={Archive02Icon} strokeWidth={2} />
+              <AlertTitle>This company is archived</AlertTitle>
+              <AlertDescription>
+                {actions.reassign
+                  ? "It is hidden from lists. You can still reassign it. Unarchive it to edit other details."
+                  : "It is read-only and hidden from lists. Unarchive it to edit."}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="flex min-w-0 flex-col gap-2">
+              <h2 className="text-2xl font-semibold tracking-tight break-words">
+                {account.name}
+              </h2>
+              <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                <AccountStatusBadge status={account.status} />
+                {account.archivedAt ? (
+                  <Badge variant="outline">Archived</Badge>
+                ) : null}
+                <span>
+                  Assigned to: {account.owner.name}
+                  {account.owner.isActive ? null : " (inactive)"}
+                </span>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {actions.edit ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => editDialog.show(true)}
+                >
+                  <HugeiconsIcon
+                    icon={Edit02Icon}
+                    strokeWidth={2}
+                    data-icon="inline-start"
+                  />
+                  Edit
+                </Button>
+              ) : null}
+              {actions.reassign ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    reassignDialog.show(ownerSnapshot("ACCOUNTS", [account]))
+                  }
+                >
+                  <HugeiconsIcon
+                    icon={UserSwitchIcon}
+                    strokeWidth={2}
+                    data-icon="inline-start"
+                  />
+                  Reassign
+                </Button>
+              ) : null}
+              {actions.archive ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => archiveDialog.show(true)}
+                >
+                  <HugeiconsIcon
+                    icon={Archive02Icon}
+                    strokeWidth={2}
+                    data-icon="inline-start"
+                  />
+                  Archive
+                </Button>
+              ) : null}
+              {actions.unarchive ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={unarchiving}
+                  onClick={() => void unarchive(account)}
+                >
+                  {unarchiving ? "Unarchiving…" : "Unarchive"}
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        </ContentSurface>
+
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+          <ContentSurface>
+            <Tabs defaultValue="overview">
+              <TabsList variant="line">
+                <TabsTrigger value="overview">Overview</TabsTrigger>
+                {canViewContacts ? (
+                  <TabsTrigger value="contacts">Contacts</TabsTrigger>
+                ) : null}
+                {canViewDeals ? (
+                  <TabsTrigger value="deals">Deals</TabsTrigger>
+                ) : null}
+                <TabsTrigger value="history">History</TabsTrigger>
+                {hasLeadRecords && (
+                  <TabsTrigger value="lead-records">Lead records</TabsTrigger>
+                )}
+              </TabsList>
+              <TabsContent value="overview" className="pt-4">
+                <Overview account={account} />
+              </TabsContent>
+              {canViewContacts ? (
+                <TabsContent value="contacts" className="pt-4">
+                  <AccountContactsTab key={account.id} account={account} />
+                </TabsContent>
+              ) : null}
+              {canViewDeals ? (
+                <TabsContent value="deals" className="pt-4">
+                  <AccountDealsTab key={account.id} account={account} />
+                </TabsContent>
+              ) : null}
+              <TabsContent value="history" className="min-w-0 pt-4">
+                <RecordHistory key={id} id={id} entity="ACCOUNTS" />
+              </TabsContent>
+              {hasLeadRecords && (
+                <TabsContent value="lead-records" className="min-w-0 pt-4">
+                  <ConvertedLeadRecords id={id} entity="ACCOUNTS" />
+                </TabsContent>
+              )}
+            </Tabs>
+          </ContentSurface>
+          <Summary account={account} />
+        </div>
+
+        <AccountFormSheet
+          open={editDialog.open}
+          session={editDialog.session}
+          openedAt={editDialog.openedAt}
+          accountId={editDialog.value ? account.id : undefined}
+          onClose={editDialog.hide}
+          onExited={editDialog.clear}
+        />
+        <ReassignDialog dialog={reassignDialog} />
+        <ArchiveAccountDialog
+          open={archiveDialog.open}
+          account={archiveDialog.value ? account : null}
+          onClose={archiveDialog.hide}
+          onExited={archiveDialog.clear}
+        />
+      </div>
+    </div>
+  );
+}

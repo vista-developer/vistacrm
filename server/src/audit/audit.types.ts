@@ -1,0 +1,377 @@
+import type { Prisma } from '../generated/prisma/client';
+import { AuditEntity } from '../generated/prisma/client';
+import type { UserRef } from '../users/users.types';
+
+/** Who caused a reassignment. */
+export type Via = 'DIRECT' | 'COMPANY' | 'HANDOVER';
+
+/** A value that may enter an audit payload: plain data only. */
+export type FieldValue = string | boolean | string[] | null;
+export type FieldMap = Record<string, FieldValue>;
+
+/** Role matrix entry as stored in a payload (flags and scope only). */
+export type PermissionSnapshot = {
+  module: string;
+  scope: string;
+  view: boolean;
+  create: boolean;
+  edit: boolean;
+  delete: boolean;
+  import: boolean;
+  export: boolean;
+  assign: boolean;
+  send: boolean;
+  configure: boolean;
+};
+
+export type RoleChange = {
+  name?: string;
+  description?: string | null;
+  permissions?: PermissionSnapshot[];
+};
+
+/** Deal stage payload. Its own type: `FieldValue` has no number (plan 12). */
+export type StageValues = { name: string; probability: number };
+
+/** Every action the log accepts, with the payload each one may carry. */
+export type AuditPayloads = {
+  'account.created': { after: { ownerId: string } };
+  'account.updated': { before: FieldMap; after: FieldMap };
+  'account.archived': { before?: FieldMap; after?: FieldMap };
+  'account.unarchived': { before?: FieldMap; after?: FieldMap };
+  'account.reassigned': {
+    before: { ownerId: string };
+    after: { ownerId: string; via: Via };
+  };
+  'contact.created': { after: { ownerId: string } };
+  'contact.updated': { before: FieldMap; after: FieldMap };
+  'contact.archived': { before?: FieldMap; after?: FieldMap };
+  'contact.unarchived': { before?: FieldMap; after?: FieldMap };
+  'contact.reassigned': {
+    before: { ownerId: string };
+    after: { ownerId: string; via: Via };
+  };
+  'lead.created': { after: { ownerId: string } };
+  'lead.updated': { before: FieldMap; after: FieldMap };
+  'lead.archived': Record<never, never>;
+  'lead.converted': {
+    after: { accountId: string; contactId: string; dealId?: string };
+  };
+  'lead.unarchived': Record<never, never>;
+  'lead.reassigned': {
+    before: { ownerId: string };
+    after: { ownerId: string; via: Via };
+  };
+  'deal.created': { after: { ownerId: string } };
+  'deal.updated': { before: FieldMap; after: FieldMap };
+  'deal.archived': Record<never, never>;
+  'deal.unarchived': Record<never, never>;
+  'deal.reassigned': {
+    before: { ownerId: string };
+    after: { ownerId: string; via: Via };
+  };
+  'setting.updated': { before: FieldMap; after: FieldMap };
+  'lead.note_edited': { after: { noteId: string; authorId: string } };
+  'lead.note_deleted': { before: { noteId: string; authorId: string } };
+  'lead.file_added': { after: { attachmentId: string; fileName: string } };
+  'lead.file_deleted': { before: { attachmentId: string; fileName: string } };
+  'role.created': {
+    after: { name: string; permissions: PermissionSnapshot[] };
+  };
+  'role.updated': { before: RoleChange; after: RoleChange };
+  'role.deleted': {
+    before: { name: string; code: string; permissions: PermissionSnapshot[] };
+  };
+  'role.made_default': {
+    before: { roleId: string | null };
+    after: { roleId: string };
+  };
+  'user.created': {
+    after: {
+      companyRoleId: string;
+      teamId: string | null;
+      reportingManagerId: string | null;
+    };
+  };
+  'user.updated': { before: FieldMap; after: FieldMap };
+  'user.assignment_changed': { before: FieldMap; after: FieldMap };
+  'user.deactivated': Record<never, never>;
+  'user.reactivated': Record<never, never>;
+  'user.password_reset_requested': Record<never, never>;
+  'user.password_reset_completed': Record<never, never>;
+  'team.created': { after: { name: string; managerId: string } };
+  'team.updated': { before: FieldMap; after: FieldMap };
+  'team.members_changed': { after: { added: string[]; removed: string[] } };
+  'team.deleted': {
+    before: { name: string; managerId: string; memberIds: string[] };
+  };
+  'leadsource.created': { after: { name: string } };
+  'leadsource.updated': { before: FieldMap; after: FieldMap };
+  'leadsource.deleted': { before: { name: string } };
+  'pipelinestage.created': { after: StageValues };
+  'pipelinestage.updated': {
+    before: Partial<StageValues>;
+    after: Partial<StageValues>;
+  };
+  'pipelinestage.removed': { before: StageValues };
+  'tag.created': { after: { name: string; color: string | null } };
+  'tag.updated': { before: FieldMap; after: FieldMap };
+  'tag.merged': {
+    before: { name: string; color: string | null };
+    after: {
+      intoId: string;
+      intoName: string;
+      companies: number;
+      contacts: number;
+      leads: number;
+      deals: number;
+    };
+  };
+  'tag.deleted': {
+    before: {
+      name: string;
+      color: string | null;
+      companies: number;
+      contacts: number;
+      leads: number;
+      deals: number;
+    };
+  };
+};
+
+export type AuditAction = keyof AuditPayloads;
+
+/** Discriminated on `action`; `entity` is derived, never passed in. */
+export type AuditEntry = {
+  [A in AuditAction]: { action: A; entityId: string } & AuditPayloads[A];
+}[AuditAction];
+
+/** Entity of every action: a missing key fails typecheck. */
+export const ACTION_ENTITY: Record<AuditAction, AuditEntity> = {
+  'account.created': AuditEntity.ACCOUNT,
+  'account.updated': AuditEntity.ACCOUNT,
+  'account.archived': AuditEntity.ACCOUNT,
+  'account.unarchived': AuditEntity.ACCOUNT,
+  'account.reassigned': AuditEntity.ACCOUNT,
+  'contact.created': AuditEntity.CONTACT,
+  'contact.updated': AuditEntity.CONTACT,
+  'contact.archived': AuditEntity.CONTACT,
+  'contact.unarchived': AuditEntity.CONTACT,
+  'contact.reassigned': AuditEntity.CONTACT,
+  'lead.created': AuditEntity.LEAD,
+  'lead.updated': AuditEntity.LEAD,
+  'lead.archived': AuditEntity.LEAD,
+  'lead.converted': AuditEntity.LEAD,
+  'lead.unarchived': AuditEntity.LEAD,
+  'lead.reassigned': AuditEntity.LEAD,
+  'deal.created': AuditEntity.DEAL,
+  'deal.updated': AuditEntity.DEAL,
+  'deal.archived': AuditEntity.DEAL,
+  'deal.unarchived': AuditEntity.DEAL,
+  'deal.reassigned': AuditEntity.DEAL,
+  'setting.updated': AuditEntity.SETTING,
+  'lead.note_edited': AuditEntity.LEAD,
+  'lead.note_deleted': AuditEntity.LEAD,
+  'lead.file_added': AuditEntity.LEAD,
+  'lead.file_deleted': AuditEntity.LEAD,
+  'role.created': AuditEntity.ROLE,
+  'role.updated': AuditEntity.ROLE,
+  'role.deleted': AuditEntity.ROLE,
+  'role.made_default': AuditEntity.ROLE,
+  'user.created': AuditEntity.USER,
+  'user.updated': AuditEntity.USER,
+  'user.assignment_changed': AuditEntity.USER,
+  'user.deactivated': AuditEntity.USER,
+  'user.reactivated': AuditEntity.USER,
+  'user.password_reset_requested': AuditEntity.USER,
+  'user.password_reset_completed': AuditEntity.USER,
+  'team.created': AuditEntity.TEAM,
+  'team.updated': AuditEntity.TEAM,
+  'team.members_changed': AuditEntity.TEAM,
+  'team.deleted': AuditEntity.TEAM,
+  'leadsource.created': AuditEntity.LEAD_SOURCE,
+  'leadsource.updated': AuditEntity.LEAD_SOURCE,
+  'leadsource.deleted': AuditEntity.LEAD_SOURCE,
+  'pipelinestage.created': AuditEntity.PIPELINE_STAGE,
+  'pipelinestage.updated': AuditEntity.PIPELINE_STAGE,
+  'pipelinestage.removed': AuditEntity.PIPELINE_STAGE,
+  'tag.created': AuditEntity.TAG,
+  'tag.updated': AuditEntity.TAG,
+  'tag.merged': AuditEntity.TAG,
+  'tag.deleted': AuditEntity.TAG,
+};
+
+/**
+ * Fields allowed in a `*.updated` / `*.assignment_changed` payload. Anything
+ * else is dropped by the writer, so a new column never leaks in by default.
+ */
+export const AUDIT_FIELD_ALLOW_LIST: Partial<
+  Record<AuditAction, readonly string[]>
+> = {
+  'account.updated': [
+    'name',
+    'website',
+    'phone',
+    'trn',
+    'tradeLicenseNumber',
+    'industry',
+    'size',
+    'addressLine1',
+    'addressLine2',
+    'city',
+    'region',
+    'postalCode',
+    'country',
+    'parentAccountId',
+    'tags',
+  ],
+  'contact.updated': [
+    'firstName',
+    'lastName',
+    'jobTitle',
+    'email',
+    'phone',
+    'accountId',
+    'isPrimary',
+    'isBillingContact',
+    'tags',
+  ],
+  'lead.updated': [
+    'name',
+    'companyName',
+    'jobTitle',
+    'email',
+    'phone',
+    'sourceId',
+    'requirement',
+    'status',
+    'unqualifiedReason',
+    'unqualifiedNote',
+    'tags',
+  ],
+  'deal.updated': [
+    'title',
+    'amount',
+    'currency',
+    'billingInterval',
+    'expectedCloseDate',
+    'accountId',
+    'primaryContactId',
+    'stage',
+    'lostReason',
+    'lostNote',
+    'tags',
+  ],
+  'setting.updated': ['defaultCurrency', 'activeCurrencies'],
+  'contact.archived': ['isPrimary', 'isBillingContact'],
+  'contact.unarchived': ['isPrimary', 'isBillingContact'],
+  'account.archived': [],
+  'account.unarchived': [],
+  'user.updated': ['name', 'email'],
+  'user.assignment_changed': ['companyRoleId', 'teamId', 'reportingManagerId'],
+  'team.updated': ['name', 'managerId'],
+  'leadsource.updated': ['name', 'isActive'],
+  'pipelinestage.updated': ['name', 'probability'],
+  'tag.updated': ['name', 'color'],
+};
+
+/** Records that have a History. */
+export type HistoryEntity = 'ACCOUNT' | 'CONTACT' | 'LEAD' | 'DEAL';
+
+/** Actions that show in a record's History. */
+export const RECORD_HISTORY_ACTIONS: Record<
+  HistoryEntity,
+  readonly AuditAction[]
+> = {
+  LEAD: [
+    'lead.created',
+    'lead.updated',
+    'lead.archived',
+    'lead.converted',
+    'lead.unarchived',
+    'lead.reassigned',
+    'lead.note_edited',
+    'lead.note_deleted',
+    'lead.file_added',
+    'lead.file_deleted',
+  ],
+  DEAL: [
+    'deal.created',
+    'deal.updated',
+    'deal.archived',
+    'deal.unarchived',
+    'deal.reassigned',
+  ],
+  ACCOUNT: [
+    'account.created',
+    'account.updated',
+    'account.archived',
+    'account.unarchived',
+    'account.reassigned',
+  ],
+  CONTACT: [
+    'contact.created',
+    'contact.updated',
+    'contact.archived',
+    'contact.unarchived',
+    'contact.reassigned',
+  ],
+};
+
+export type AuditActor = { companyId: string; id: string | null };
+
+export type AuditRowInput = Prisma.AuditLogCreateManyInput;
+
+// --- history (mirrored in client/src/types/index.ts) -------------------------
+
+export type HistoryAction =
+  | 'CREATED'
+  | 'UPDATED'
+  | 'ARCHIVED'
+  | 'UNARCHIVED'
+  | 'REASSIGNED'
+  | 'NOTE_EDITED'
+  | 'CONVERTED'
+  | 'NOTE_DELETED'
+  | 'FILE_ADDED'
+  | 'FILE_DELETED';
+
+export type HistoryValue = string | boolean | string[] | null;
+
+export type HistoryChange = {
+  field: string;
+  from: HistoryValue;
+  to: HistoryValue;
+  fromHidden?: true;
+  toHidden?: true;
+};
+
+export type HistoryItem = {
+  id: string;
+  action: HistoryAction;
+  at: string;
+  actor: UserRef | null;
+  changes: HistoryChange[];
+  fromOwner: UserRef | null;
+  toOwner: UserRef | null;
+  via: Via | null;
+  /** File actions only. */
+  fileName: string | null;
+};
+
+/** Fields whose values are company ids, shown as names the reader may see. */
+export const ACCOUNT_REFERENCE_FIELDS: readonly string[] = [
+  'parentAccountId',
+  'accountId',
+];
+
+/** Fields whose values are contact ids, shown as names the reader may see. */
+export const CONTACT_REFERENCE_FIELDS: readonly string[] = ['primaryContactId'];
+
+/** Shown for a lead source id that no longer exists. */
+export const DELETED_SOURCE_LABEL = 'Deleted source';
+
+/** Resolves company ids to names within the reader's own ACCOUNTS scope. */
+export type AccountNameResolver = (
+  ids: string[],
+) => Promise<Map<string, string>>;

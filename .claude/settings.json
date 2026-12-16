@@ -31,7 +31,7 @@
       "Read(./server/.env.*)",
       "Read(./client/.env)",
       "Read(./client/.env.*)",
-      "Edit(./client/components/ui/**)",
+      "Edit(./client/src/components/ui/**)",
       "Bash(npx prisma migrate reset*)",
       "Bash(npx prisma db push*)",
       "Bash(git push*)",

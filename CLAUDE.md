@@ -2,7 +2,7 @@
 
 Vista Client Platform: a CRM, client lifecycle and billing-reminder platform for a finance, tax and accounting firm.
 NestJS + Prisma + PostgreSQL in `server/`. Next.js App Router + RTK Query + shadcn/ui in `client/`.
-**Account** = any outside company (prospect or client), never a user login. **Client** = an onboarded Account, shown under `/clients`; there is no Client table.
+**Account** = any outside company (prospect or client), never a user login. Staff see it as **Company / Companies** (UI label and `/companies` URLs, developer decision 2026-12-14); code, API routes (`/accounts`) and the Prisma model stay `Account`, because `Company` is already the firm (tenant) model. **Client** = an onboarded Account, shown under `/clients`; there is no Client table.
 There are only two app folders: `server/` (backend) and `client/` (frontend). Never create `apps/`, `apps/api` or `apps/web`.
 
 @AGENTS.md
@@ -37,12 +37,16 @@ These are inconsistencies in `context/`. Until the docs are fixed, follow this t
 | Docs say                                             | Use                                                         |
 | ---------------------------------------------------- | ----------------------------------------------------------- |
 | NestJS module list in code-standards omits catalog, quotations, billing, etc. | The repo tree in `architecture.md` is complete |
+| Client paths `client/app`, `client/components`, `client/store`, `client/lib` | `client/src/app`, `client/src/components`, `client/src/store`, `client/src/lib` (developer decision, 2026-12-14) |
+| ui-rules / approved list say Lucide icons (`lucide-react`) | Hugeicons (`@hugeicons/react`, `@hugeicons/core-free-icons`), from the shadcn preset (developer decision, 2026-12-14) |
+| library-docs says the nodemailer transport comes from the company `MAIL` Setting | `SMTP_*` env vars until the Settings feature moves it (developer decision, 2026-12-14) |
 
 ## Commands
 
 ```bash
 # server
 cd server && npm run build && npm run lint && npm test
+cd server && npm run test:db          # DB tests on the dev DB, inside rolled-back transactions
 cd server && npx prisma migrate dev --name <descriptive_name>
 cd server && npx prisma db seed
 

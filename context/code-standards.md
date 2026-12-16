@@ -29,12 +29,12 @@ Implementation rules for the entire project. The AI agent follows these in every
 
 ## NestJS Conventions
 
-- One module per domain concern (`leads`, `contacts`, `accounts`, `deals`, `pipelines`, `activities`, `tasks`, `attachments`, `imports`, `search`, `notifications`, `audit`, `reports`, `dashboard`, `auth`, `users`, `roles`)
+- One module per domain concern (`leads`, `contacts`, `accounts`, `deals`, `pipelines`, `activities`, `tasks`, `attachments`, `imports`, `search`, `notifications`, `audit`, `ownership`, `reports`, `dashboard`, `auth`, `users`, `roles`, `tags`, `lead-sources`)
 - Controllers: routing and DTO validation only
 - Services: all business logic, scope rules, orchestration
 - DTOs use `class-validator`; every request body validated
 - Dependency injection throughout; never `new` a service or `PrismaClient`
-- `JwtAuthGuard` global (`@Public()` to opt out); `PermissionGuard` + `@RequirePermission(module, action)` on every module route
+- `JwtAuthGuard` global (`@Public()` to opt out); `PermissionGuard` + `@RequirePermission(module, action)` on every module route; `@AuthenticatedOnly()` for routes any signed-in user may call; `@SuperAdminOnly()` for Super-Admin-only routes such as roles (deny by default otherwise)
 - Read the installed NestJS and Prisma docs before using an API you are unsure of
 
 ```typescript
@@ -84,7 +84,7 @@ Global `ResponseInterceptor` and `HttpExceptionFilter` produce one envelope:
 - Never expose raw Prisma/Postgres error text; log detail with a `[module:method]` prefix
 - Unexpected failures → 500 generic message; validation → 400 with field-level message
 
-List endpoints return `{ items, total, page, limit }` inside `data` and accept `page`, `limit`, `search`, `sort`, plus module filters.
+List endpoints return `{ items, total, page, limit }` inside `data` and accept `page`, `limit`, `search`, `sort`, plus module filters. Filters are plural, comma-separated lists (`ownerIds=a,b`, at most 50 values): OR inside one filter, AND between filters, and always ANDed with the scope filter.
 
 ---
 
@@ -113,7 +113,7 @@ List endpoints return `{ items, total, page, limit }` inside `data` and accept `
 
 - One `baseApi` (`store/api/baseApi.ts`) with `fetchBaseQuery`, JWT from `authSlice` in `prepareHeaders`
 - One injected endpoints file per backend module via `baseApi.injectEndpoints()`
-- Tag types defined once: `Quotation`, `Proforma`, `Engagement`, `BillingCycle`, `Payment`, `TaxInvoice`, `ClientService`, `ServiceCycle`, `Service`, `ServicePackage`, `ReminderRule`, `Client`, `Lead`, `Contact`, `Account`, `Deal`, `DealStageHistory`, `Pipeline`, `Activity`, `Task`, `Attachment`, `Notification`, `ImportJob`, `Dashboard`, `User`, `Role`
+- Tag types defined once: `Quotation`, `Proforma`, `Engagement`, `BillingCycle`, `Payment`, `TaxInvoice`, `ClientService`, `ServiceCycle`, `Service`, `ServicePackage`, `ReminderRule`, `Client`, `Lead`, `LeadSource`, `Contact`, `Account`, `Deal`, `DealStageHistory`, `Tag`, `Pipeline`, `Activity`, `Task`, `Attachment`, `Notification`, `ImportJob`, `Dashboard`, `User`, `Team`, `Role`
 - Every query provides tags; every mutation invalidates the right ones
 - Slices hold client-only state; components use generated hooks only
 
@@ -161,10 +161,16 @@ Kanban drag-and-drop uses optimistic cache updates with rollback on error.
 | -------------------------- | ------------------------------- |
 | `DATABASE_URL`             | `server` — Prisma             |
 | `JWT_ACCESS_SECRET`        | `server` — auth               |
-| `JWT_REFRESH_SECRET`       | `server` — auth               |
 | `REDIS_URL`                | `server` — BullMQ             |
 | `STORAGE_PATH` / `STORAGE_BUCKET_URL` | `server` — attachments, imports |
-| `CLIENT_URL`               | `server` — CORS and cookies   |
+| `CLIENT_URL`               | `server` — CORS, cookies and links in emails |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_FROM` | `server` — mail transport. Set together; required in production. Port 465 uses implicit TLS, other ports use STARTTLS |
+| `SMTP_USER` / `SMTP_PASS` | `server` — SMTP auth, optional, set together |
+| `PORT`                     | `server` — HTTP port (4000 in dev) |
+| `NODE_ENV`                 | `server` — `production` turns on Secure cookies |
+| `TRUST_PROXY_HOPS`         | `server` — optional; reverse-proxy hops so rate limiting sees real client IPs |
+| `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` / `SEED_ADMIN_NAME` | `server` — seed (password: 8+ chars with upper, lower, digit and symbol; max 72 bytes) |
+| `SEED_COMPANY_NAME` / `SEED_COMPANY_TIMEZONE` | `server` — seed (IANA zone) |
 | `NEXT_PUBLIC_API_BASE_URL` | `client` — RTK Query          |
 
 Never hardcode keys, URLs or secrets. `NEXT_PUBLIC_` is browser-exposed: never use it for secrets.
@@ -206,19 +212,24 @@ Before installing anything: does shadcn/ui, NestJS or Next.js already cover it? 
 **Backend (`server`)**
 - `@nestjs/*` core, `prisma` / `@prisma/client`, `@prisma/adapter-pg`, `pg`, `dotenv`
 - `passport`, `passport-jwt`, `@nestjs/passport`, `@nestjs/jwt`, `bcrypt`
+- `cookie-parser` with `@types/cookie-parser` (httpOnly auth cookies), `@nestjs/throttler` (auth rate limiting; in-memory until Redis-backed storage in feature 28)
 - `class-validator`, `class-transformer`
 - `bullmq`, `@nestjs/bullmq`, `ioredis`
 - `@nestjs/platform-socket.io`, `socket.io` (live notifications)
 - `date-fns`
-- `csv-parse` (CSV import), `libphonenumber-js` (phone normalization)
+- `csv-parse` (CSV import), `google-libphonenumber` with `@types/google-libphonenumber` (phone validation and E.164 normalization, server and client; developer decision, 2026-12-15)
 - `@nestjs/event-emitter` (domain events)
 - `nodemailer` with `@types/nodemailer` (SMTP email)
 - `pdfkit` with `@types/pdfkit` (server-side quotation/proforma PDFs)
 
 **Frontend (`client`)**
-- `@reduxjs/toolkit`, `react-redux`, `tailwindcss`, `shadcn/ui` components, `lucide-react`
-- `recharts`, `date-fns`, `zod` with `react-hook-form`
-- `@dnd-kit/core`, `@dnd-kit/sortable` (Deals kanban)
+- `@reduxjs/toolkit`, `react-redux`, `tailwindcss`, `shadcn/ui` components
+- Hugeicons: `@hugeicons/react`, `@hugeicons/core-free-icons` (icon library of the shadcn preset; not `lucide-react`)
+- shadcn scaffold: `shadcn`, `@base-ui/react`, `class-variance-authority`, `cn`, `tw-animate-css`
+- `sonner` with `next-themes` (shadcn toast component)
+- `react-phone-input-2` (phone field with searchable country list, client only, themed with our tokens; developer decision, 2026-12-15)
+- `recharts`, `date-fns`, `zod` with `react-hook-form` and `@hookform/resolvers`
+- `@dnd-kit/core`, `@dnd-kit/sortable` (Deals kanban, sortable settings lists)
 - `socket.io-client`
 
 ---

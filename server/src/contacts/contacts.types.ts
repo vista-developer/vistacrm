@@ -1,0 +1,55 @@
+import type { AccountRef } from '../accounts/accounts.types';
+import type { TagRef } from '../tags/tags.types';
+import type { UserRef } from '../users/users.types';
+
+export type { Paginated } from '../common/types/paginated';
+export type { AccountRef, TagRef, UserRef };
+
+export type ContactSummary = {
+  id: string;
+  firstName: string;
+  lastName: string | null;
+  /** "First Last", built on the server. */
+  name: string;
+  jobTitle: string | null;
+  email: string | null;
+  /** E.164. */
+  phone: string | null;
+  /** Null when there is no company or it is not visible to the user. */
+  account: AccountRef | null;
+  /** Linked to a company the user cannot see. */
+  accountHidden: boolean;
+  isPrimary: boolean;
+  isBillingContact: boolean;
+  owner: UserRef;
+  tags: TagRef[];
+  archivedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  actions: {
+    edit: boolean;
+    archive: boolean;
+    unarchive: boolean;
+    reassign: boolean;
+  };
+};
+
+export type ContactDetail = ContactSummary & { createdBy: UserRef };
+
+export type ContactDuplicateReason = 'EMAIL' | 'PHONE' | 'NAME';
+
+export type ContactDuplicateMatch = {
+  id: string;
+  name: string;
+  archived: boolean;
+  account: AccountRef | null;
+  owner: UserRef;
+  reasons: ContactDuplicateReason[];
+};
+
+export type ContactDuplicates = {
+  /** In scope only, max 5. */
+  matches: ContactDuplicateMatch[];
+  /** Out-of-scope matches: one total, no names and no reasons. */
+  hiddenCount: number;
+};

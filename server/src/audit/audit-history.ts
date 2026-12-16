@@ -1,0 +1,214 @@
+import {
+  ACCOUNT_REFERENCE_FIELDS,
+  CONTACT_REFERENCE_FIELDS,
+  DELETED_SOURCE_LABEL,
+  AUDIT_FIELD_ALLOW_LIST,
+  type AuditAction,
+  type HistoryAction,
+  type HistoryChange,
+  type HistoryItem,
+  type HistoryValue,
+  type Via,
+} from './audit.types';
+import type { UserRef } from '../users/users.types';
+
+export type HistoryRow = {
+  id: string;
+  action: string;
+  createdAt: Date;
+  actorId: string | null;
+  before: unknown;
+  after: unknown;
+};
+
+const VERB_TO_HISTORY: Record<string, HistoryAction> = {
+  created: 'CREATED',
+  converted: 'CONVERTED',
+  updated: 'UPDATED',
+  archived: 'ARCHIVED',
+  unarchived: 'UNARCHIVED',
+  reassigned: 'REASSIGNED',
+  note_edited: 'NOTE_EDITED',
+  note_deleted: 'NOTE_DELETED',
+  file_added: 'FILE_ADDED',
+  file_deleted: 'FILE_DELETED',
+};
+
+const VIA_VALUES: readonly Via[] = ['DIRECT', 'COMPANY', 'HANDOVER'];
+
+function asObject(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function asString(value: unknown): string | null {
+  return typeof value === 'string' ? value : null;
+}
+
+/** Only plain display values pass; anything else becomes null. */
+function toHistoryValue(value: unknown): HistoryValue {
+  if (typeof value === 'string' || typeof value === 'boolean') return value;
+  if (Array.isArray(value)) {
+    return value.filter((item): item is string => typeof item === 'string');
+  }
+  return null;
+}
+
+export function historyActionOf(action: string): HistoryAction | null {
+  const verb = action.split('.')[1];
+  return verb === undefined ? null : (VERB_TO_HISTORY[verb] ?? null);
+}
+
+/** Ids of users, companies, contacts and lead sources a page of rows refers to. */
+export function collectHistoryRefs(rows: HistoryRow[]): {
+  userIds: string[];
+  accountIds: string[];
+  contactIds: string[];
+  sourceIds: string[];
+} {
+  const userIds = new Set<string>();
+  const accountIds = new Set<string>();
+  const contactIds = new Set<string>();
+  const sourceIds = new Set<string>();
+  for (const row of rows) {
+    if (row.actorId) userIds.add(row.actorId);
+    const kind = historyActionOf(row.action);
+    const before = asObject(row.before);
+    const after = asObject(row.after);
+    if (kind === 'REASSIGNED') {
+      const from = asString(before.ownerId);
+      const to = asString(after.ownerId);
+      if (from) userIds.add(from);
+      if (to) userIds.add(to);
+    }
+    if (kind === 'UPDATED') {
+      for (const field of ACCOUNT_REFERENCE_FIELDS) {
+        const from = asString(before[field]);
+        const to = asString(after[field]);
+        if (from) accountIds.add(from);
+        if (to) accountIds.add(to);
+      }
+      for (const field of CONTACT_REFERENCE_FIELDS) {
+        const from = asString(before[field]);
+        const to = asString(after[field]);
+        if (from) contactIds.add(from);
+        if (to) contactIds.add(to);
+      }
+      const fromSource = asString(before.sourceId);
+      const toSource = asString(after.sourceId);
+      if (fromSource) sourceIds.add(fromSource);
+      if (toSource) sourceIds.add(toSource);
+    }
+  }
+  return {
+    userIds: [...userIds],
+    accountIds: [...accountIds],
+    contactIds: [...contactIds],
+    sourceIds: [...sourceIds],
+  };
+}
+
+function changesOf(
+  action: string,
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+  accountNames: Map<string, string>,
+  sourceNames: Map<string, string>,
+  contactNames: Map<string, string>,
+): HistoryChange[] {
+  const allowed = AUDIT_FIELD_ALLOW_LIST[action as AuditAction] ?? [];
+  const changes: HistoryChange[] = [];
+  for (const field of allowed) {
+    if (!(field in after)) continue;
+    const change: HistoryChange = {
+      field,
+      from: toHistoryValue(before[field]),
+      to: toHistoryValue(after[field]),
+    };
+    if (field === 'sourceId') {
+      // Current name; a source that is gone reads "Deleted source".
+      const fromId = asString(before[field]);
+      const toId = asString(after[field]);
+      change.from =
+        fromId === null
+          ? null
+          : (sourceNames.get(fromId) ?? DELETED_SOURCE_LABEL);
+      change.to =
+        toId === null ? null : (sourceNames.get(toId) ?? DELETED_SOURCE_LABEL);
+    } else if (
+      ACCOUNT_REFERENCE_FIELDS.includes(field) ||
+      CONTACT_REFERENCE_FIELDS.includes(field)
+    ) {
+      // Names only for companies and contacts the reader can see; no id and no
+      // name otherwise.
+      const names = CONTACT_REFERENCE_FIELDS.includes(field)
+        ? contactNames
+        : accountNames;
+      const fromId = asString(before[field]);
+      const toId = asString(after[field]);
+      const fromName = fromId === null ? undefined : names.get(fromId);
+      const toName = toId === null ? undefined : names.get(toId);
+      change.from = fromName ?? null;
+      change.to = toName ?? null;
+      if (fromId !== null && fromName === undefined) change.fromHidden = true;
+      if (toId !== null && toName === undefined) change.toHidden = true;
+    }
+    changes.push(change);
+  }
+  return changes;
+}
+
+/** Display form of stored rows. Unknown actions and keys are dropped. */
+export function toHistoryItems(
+  rows: HistoryRow[],
+  users: Map<string, UserRef>,
+  accountNames: Map<string, string>,
+  sourceNames: Map<string, string> = new Map(),
+  contactNames: Map<string, string> = new Map(),
+): HistoryItem[] {
+  const items: HistoryItem[] = [];
+  for (const row of rows) {
+    const kind = historyActionOf(row.action);
+    if (kind === null) continue;
+    const before = asObject(row.before);
+    const after = asObject(row.after);
+    const via = asString(after.via);
+    items.push({
+      id: row.id,
+      action: kind,
+      at: row.createdAt.toISOString(),
+      actor: row.actorId ? (users.get(row.actorId) ?? null) : null,
+      changes:
+        kind === 'UPDATED'
+          ? changesOf(
+              row.action,
+              before,
+              after,
+              accountNames,
+              sourceNames,
+              contactNames,
+            )
+          : [],
+      fromOwner:
+        kind === 'REASSIGNED'
+          ? (users.get(asString(before.ownerId) ?? '') ?? null)
+          : null,
+      toOwner:
+        kind === 'REASSIGNED'
+          ? (users.get(asString(after.ownerId) ?? '') ?? null)
+          : null,
+      via:
+        kind === 'REASSIGNED' && VIA_VALUES.some((v) => v === via)
+          ? (via as Via)
+          : null,
+      fileName:
+        kind === 'FILE_ADDED'
+          ? asString(after.fileName)
+          : kind === 'FILE_DELETED'
+            ? asString(before.fileName)
+            : null,
+    });
+  }
+  return items;
+}

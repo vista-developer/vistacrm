@@ -1,0 +1,992 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  HttpException,
+  Injectable,
+  InternalServerErrorException,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import * as bcrypt from 'bcrypt';
+import { randomBytes } from 'node:crypto';
+import { AuthService } from '../auth/auth.service';
+import { diffFields } from '../audit/audit-diff';
+import { AuditService } from '../audit/audit.service';
+import { InviteService } from '../auth/invite.service';
+import { hasPermission } from '../common/authorization/has-permission';
+import { isInScope, ownerScope } from '../common/authorization/owner-scope';
+import { FORBIDDEN_MESSAGE } from '../common/guards/permission.guard';
+import {
+  BCRYPT_ROUNDS,
+  PASSWORD_RESET_EMAIL_COOLDOWN_SECONDS,
+  REPORTING_CHAIN_MAX_DEPTH,
+} from '../common/constants';
+import { describeError } from '../common/errors/describe-error';
+import { fieldError } from '../common/errors/field-error';
+import { RetryAfterException } from '../common/errors/retry-after.exception';
+import type { AuthUser } from '../common/types/auth-user';
+import {
+  PermissionModule,
+  Prisma,
+  SystemRole,
+} from '../generated/prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { RolesService } from '../roles/roles.service';
+import type { CreateUserDto } from './dto/create-user.dto';
+import type { ListUsersDto, UserSort } from './dto/list-users.dto';
+import type { UpdateUserAssignmentDto } from './dto/update-user-assignment.dto';
+import type { UpdateUserDto } from './dto/update-user.dto';
+import type { AssigneeOptionsDto } from './dto/assignee-options.dto';
+import type { OwnerOptionsDto } from './dto/owner-options.dto';
+import type { UserOptionsDto } from './dto/user-options.dto';
+import { UsersAccessService, type ManageAccess } from './users-access.service';
+import { hasCode, lockCompany, p2002Targets } from '../common/db-helpers';
+import type {
+  AssigneeOption,
+  OwnerOption,
+  Paginated,
+  RoleOption,
+  UserDetail,
+  UserOption,
+  UserStatus,
+  UserSummary,
+} from './users.types';
+
+const MSG_USER_NOT_FOUND = 'User not found';
+const MSG_ROLE_NOT_FOUND = 'Role not found';
+const MSG_TEAM_NOT_FOUND = 'Team not found';
+const MSG_MANAGER_NOT_FOUND = 'Reporting manager not found';
+const MSG_MANAGER_INACTIVE = 'Reporting manager must be an active user';
+const MSG_MANAGER_SELF_NON_SA =
+  'You cannot set yourself as a reporting manager.';
+const MSG_ROLE_ESCALATION =
+  'You cannot assign a role with more access than your own.';
+const MSG_OWN_ROLE = 'You cannot change your own role.';
+const MSG_OWN_DEACTIVATE = 'You cannot deactivate yourself.';
+const MSG_EMAIL_TAKEN = 'A user with this email already exists.';
+const MSG_NOTHING = 'Nothing to update';
+const MSG_LAST_SUPER_ADMIN =
+  'The company must keep at least one active Super Admin.';
+const MSG_NO_LIST_ACCESS = "You don't have access to this list";
+const MSG_ASSIGNEE_INVALID = 'Choose an active person you can assign these to';
+const MSG_SAVE_FAILED = 'Failed to save user';
+const MSG_LOAD_FAILED = 'Failed to load users';
+
+const USER_INCLUDE = {
+  companyRole: { select: { id: true, name: true, systemRole: true } },
+  team: { select: { id: true, name: true } },
+  reportingManager: { select: { id: true, name: true, isActive: true } },
+  managedTeams: {
+    select: { id: true, name: true },
+    orderBy: { name: 'asc' },
+  },
+  _count: { select: { directReports: { where: { isActive: true } } } },
+} satisfies Prisma.UserInclude;
+
+type UserRecord = Prisma.UserGetPayload<{ include: typeof USER_INCLUDE }>;
+type UserDb = Pick<Prisma.TransactionClient, 'user'>;
+
+const SORT_MAP: Record<UserSort, Prisma.UserOrderByWithRelationInput> = {
+  name: { name: 'asc' },
+  '-name': { name: 'desc' },
+  email: { email: 'asc' },
+  '-email': { email: 'desc' },
+  createdAt: { createdAt: 'asc' },
+  '-createdAt': { createdAt: 'desc' },
+};
+
+function statusOf(record: {
+  isActive: boolean;
+  passwordSetAt: Date | null;
+}): UserStatus {
+  if (!record.isActive) return 'INACTIVE';
+  return record.passwordSetAt === null ? 'INVITED' : 'ACTIVE';
+}
+
+@Injectable()
+export class UsersService {
+  private readonly logger = new Logger(UsersService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly roles: RolesService,
+    private readonly auth: AuthService,
+    private readonly invites: InviteService,
+    private readonly access: UsersAccessService,
+    private readonly audit: AuditService,
+  ) {}
+
+  // --- reads ---------------------------------------------------------------
+
+  async list(
+    user: AuthUser,
+    query: ListUsersDto,
+  ): Promise<Paginated<UserSummary>> {
+    const and: Prisma.UserWhereInput[] = [];
+    switch (query.status) {
+      case 'ACTIVE':
+        and.push({ isActive: true, passwordSetAt: { not: null } });
+        break;
+      case 'INVITED':
+        and.push({ isActive: true, passwordSetAt: null });
+        break;
+      case 'INACTIVE':
+        and.push({ isActive: false });
+        break;
+      case 'ALL':
+        break;
+      case undefined:
+        and.push({ isActive: true });
+        break;
+      default: {
+        const unreachable: never = query.status;
+        throw new Error(String(unreachable));
+      }
+    }
+    if (query.search) {
+      and.push({
+        OR: [
+          { name: { contains: query.search, mode: 'insensitive' } },
+          { email: { contains: query.search, mode: 'insensitive' } },
+        ],
+      });
+    }
+    if (query.roleId) and.push({ companyRoleId: query.roleId });
+    if (query.teamId) and.push({ teamId: query.teamId });
+    else if (query.noTeam) and.push({ teamId: null });
+
+    const where: Prisma.UserWhereInput = {
+      companyId: user.companyId,
+      ...ownerScope(user, PermissionModule.USERS, 'id'),
+      AND: and,
+    };
+
+    try {
+      const access = await this.access.getAccess(user);
+      const [total, rows] = await Promise.all([
+        this.prisma.user.count({ where }),
+        this.prisma.user.findMany({
+          where,
+          orderBy: [SORT_MAP[query.sort], { id: 'asc' }],
+          skip: (query.page - 1) * query.limit,
+          take: query.limit,
+          include: USER_INCLUDE,
+        }),
+      ]);
+      return {
+        items: rows.map((row) => this.toSummary(user, access, row)),
+        total,
+        page: query.page,
+        limit: query.limit,
+      };
+    } catch (error) {
+      throw this.fail('list', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  async get(user: AuthUser, id: string): Promise<UserDetail> {
+    try {
+      const record = await this.prisma.user.findFirst({
+        where: {
+          id,
+          companyId: user.companyId,
+          ...ownerScope(user, PermissionModule.USERS, 'id'),
+        },
+        include: USER_INCLUDE,
+      });
+      if (!record) throw new NotFoundException(MSG_USER_NOT_FOUND);
+      return this.toDetail(user, await this.access.getAccess(user), record);
+    } catch (error) {
+      throw this.fail('get', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  async options(
+    user: AuthUser,
+    query: UserOptionsDto,
+  ): Promise<Paginated<UserOption>> {
+    const where: Prisma.UserWhereInput = {
+      companyId: user.companyId,
+      isActive: true,
+      ...ownerScope(user, PermissionModule.USERS, 'id'),
+      ...(query.search
+        ? {
+            OR: [
+              { name: { contains: query.search, mode: 'insensitive' } },
+              { email: { contains: query.search, mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+    };
+    try {
+      const [total, rows] = await Promise.all([
+        this.prisma.user.count({ where }),
+        this.prisma.user.findMany({
+          where,
+          orderBy: [{ name: 'asc' }, { id: 'asc' }],
+          take: query.limit,
+          select: { id: true, name: true, email: true },
+        }),
+      ]);
+      return { items: rows, total, page: 1, limit: query.limit };
+    } catch (error) {
+      throw this.fail('options', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  /**
+   * Owner filter choices for a module: users inside the caller's scope for that
+   * module, active first. Needs <module>.view, not USERS.view.
+   */
+  async ownerOptions(
+    user: AuthUser,
+    query: OwnerOptionsDto,
+  ): Promise<Paginated<OwnerOption>> {
+    if (!hasPermission(user, query.module, 'view')) {
+      throw new ForbiddenException(MSG_NO_LIST_ACCESS);
+    }
+    const where: Prisma.UserWhereInput = {
+      companyId: user.companyId,
+      ...ownerScope(user, query.module, 'id'),
+      ...(query.search
+        ? { name: { contains: query.search, mode: 'insensitive' } }
+        : {}),
+    };
+    try {
+      const [total, rows] = await Promise.all([
+        this.prisma.user.count({ where }),
+        this.prisma.user.findMany({
+          where,
+          orderBy: [{ isActive: 'desc' }, { name: 'asc' }, { id: 'asc' }],
+          take: query.limit,
+          select: { id: true, name: true, isActive: true },
+        }),
+      ]);
+      return { items: rows, total, page: 1, limit: query.limit };
+    } catch (error) {
+      throw this.fail('ownerOptions', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  async roleOptions(user: AuthUser): Promise<Paginated<RoleOption>> {
+    try {
+      const assignable = await this.roles.listAssignableRoles(user);
+      return {
+        items: assignable.map((role) => ({ ...role })),
+        total: assignable.length,
+        page: 1,
+        limit: 100,
+      };
+    } catch (error) {
+      throw this.fail('roleOptions', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  /**
+   * People the caller may give records of the listed modules to: active, in
+   * the caller's scope for every module, and in a role that can view and edit
+   * them. Same conditions as `lockAssignee`, so nobody is offered who would
+   * be refused. Needs <module>.assign for every module asked.
+   */
+  async assigneeOptions(
+    user: AuthUser,
+    query: AssigneeOptionsDto,
+  ): Promise<Paginated<AssigneeOption>> {
+    const modules: PermissionModule[] = query.modules;
+    if (
+      !modules.every(
+        (module) =>
+          hasPermission(user, module, 'assign') &&
+          hasPermission(user, module, 'view'),
+      )
+    ) {
+      throw new ForbiddenException(FORBIDDEN_MESSAGE);
+    }
+    try {
+      const roleIds = await this.roles.roleIdsAllowing(
+        user.companyId,
+        modules,
+        ['view', 'edit'],
+      );
+      const where: Prisma.UserWhereInput = {
+        companyId: user.companyId,
+        isActive: true,
+        companyRoleId: { in: roleIds },
+        AND: [
+          ...modules.map((module): Prisma.UserWhereInput =>
+            ownerScope(user, module, 'id'),
+          ),
+          ...(query.excludeId ? [{ id: { not: query.excludeId } }] : []),
+          ...(query.search
+            ? [
+                {
+                  name: {
+                    contains: query.search,
+                    mode: 'insensitive' as const,
+                  },
+                },
+              ]
+            : []),
+        ],
+      };
+      const [total, rows] = await Promise.all([
+        this.prisma.user.count({ where }),
+        this.prisma.user.findMany({
+          where,
+          orderBy: [{ name: 'asc' }, { id: 'asc' }],
+          take: query.limit,
+          select: {
+            id: true,
+            name: true,
+            passwordSetAt: true,
+            companyRole: { select: { name: true } },
+          },
+        }),
+      ]);
+      return {
+        items: rows.map((row) => ({
+          id: row.id,
+          name: row.name,
+          roleName: row.companyRole.name,
+          invited: row.passwordSetAt === null,
+        })),
+        total,
+        page: 1,
+        limit: query.limit,
+      };
+    } catch (error) {
+      throw this.fail('assigneeOptions', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  /**
+   * Checks and share-locks a new owner inside the caller's transaction:
+   * in the caller's scope for every module, active, in a role with view and
+   * edit on each. The lock conflicts with the update in `deactivate`, so
+   * nobody receives records at the moment they are deactivated. One 400
+   * message for every failure, so nothing leaks. `field` names the input the
+   * error lands on.
+   */
+  async lockAssignee(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    newOwnerId: string,
+    modules: readonly PermissionModule[],
+    field = 'newOwnerId',
+  ): Promise<void> {
+    if (!modules.every((module) => isInScope(user, module, newOwnerId))) {
+      throw fieldError(field, MSG_ASSIGNEE_INVALID);
+    }
+    const [assignee] = await tx.$queryRaw<{ companyRoleId: string }[]>`
+      SELECT "companyRoleId" FROM "User"
+      WHERE "id" = ${newOwnerId}::uuid AND "companyId" = ${user.companyId}::uuid
+        AND "isActive"
+      FOR SHARE`;
+    if (
+      !assignee ||
+      !(await this.roles.lockRoleAllowing(
+        tx,
+        user.companyId,
+        assignee.companyRoleId,
+        modules,
+        ['view', 'edit'],
+      ))
+    ) {
+      throw fieldError(field, MSG_ASSIGNEE_INVALID);
+    }
+  }
+
+  async assertOwnershipSource(
+    tx: Prisma.TransactionClient,
+    companyId: string,
+    id: string,
+  ): Promise<void> {
+    const exists = await tx.user.findFirst({
+      where: { companyId, id },
+      select: { id: true },
+    });
+    if (!exists) throw new NotFoundException('User not found');
+  }
+
+  // --- writes --------------------------------------------------------------
+
+  async create(
+    user: AuthUser,
+    dto: CreateUserDto,
+  ): Promise<{ user: UserDetail; inviteEmailSent: boolean }> {
+    try {
+      const access = await this.access.getAccess(user);
+      // Never revealed: login is impossible until the invite link is used.
+      const passwordHash = await bcrypt.hash(
+        randomBytes(32).toString('hex'),
+        BCRYPT_ROUNDS,
+      );
+
+      const created = await this.prisma.$transaction(async (tx) => {
+        await lockCompany(tx, user.companyId);
+        await this.assertEmailFree(tx, dto.email);
+        await this.resolveRole(user, access, dto.companyRoleId);
+        if (dto.teamId) await this.resolveTeam(tx, user, dto.teamId);
+        if (dto.reportingManagerId) {
+          await this.resolveManager(tx, user, dto.reportingManagerId);
+        }
+        const row = await tx.user.create({
+          data: {
+            companyId: user.companyId,
+            companyRoleId: dto.companyRoleId,
+            teamId: dto.teamId ?? null,
+            reportingManagerId: dto.reportingManagerId ?? null,
+            email: dto.email,
+            name: dto.name,
+            passwordHash,
+            isActive: true,
+            passwordSetAt: null,
+          },
+          include: USER_INCLUDE,
+        });
+        await this.audit.record(tx, this.actor(user), [
+          {
+            action: 'user.created',
+            entityId: row.id,
+            after: {
+              companyRoleId: row.companyRoleId,
+              teamId: row.teamId,
+              reportingManagerId: row.reportingManagerId,
+            },
+          },
+        ]);
+        return row;
+      });
+      this.logger.log(
+        `[users:create] actor=${user.id} user=${created.id} changes=create`,
+      );
+
+      let inviteEmailSent = false;
+      try {
+        const result = await this.invites.sendInvite({
+          id: created.id,
+          companyId: created.companyId,
+          name: created.name,
+          email: created.email,
+        });
+        inviteEmailSent = result.emailSent;
+      } catch (error) {
+        this.logger.error(
+          `[users:create] invite failed: ${describeError(error)}`,
+        );
+      }
+      return {
+        user: this.toDetail(user, access, created),
+        inviteEmailSent,
+      };
+    } catch (error) {
+      throw this.fail('create', error, MSG_SAVE_FAILED);
+    }
+  }
+
+  async update(
+    user: AuthUser,
+    id: string,
+    dto: UpdateUserDto,
+  ): Promise<UserDetail> {
+    if (dto.name === undefined && dto.email === undefined) {
+      throw new BadRequestException(MSG_NOTHING);
+    }
+    try {
+      const access = await this.access.getAccess(user);
+      const detail = await this.prisma.$transaction(async (tx) => {
+        // Row lock first, so the old name and email are the ones replaced.
+        await this.lockUser(tx, user, id);
+        const target = await this.loadTarget(tx, user, id);
+        this.assertManageable(access, target);
+
+        const data: Prisma.UserUpdateInput = {};
+        const changes: string[] = [];
+        if (dto.name !== undefined && dto.name !== target.name) {
+          data.name = dto.name;
+          changes.push('name');
+        }
+        const emailChanged =
+          dto.email !== undefined && dto.email !== target.email;
+        if (emailChanged && dto.email !== undefined) {
+          await this.assertEmailFree(tx, dto.email, target.id);
+          data.email = dto.email;
+          changes.push('email');
+        }
+        if (changes.length === 0) return this.toDetail(user, access, target);
+
+        const updated = await tx.user.update({
+          where: { id: target.id },
+          data,
+          include: USER_INCLUDE,
+        });
+        if (emailChanged) {
+          await this.auth.revokeUserCredentials(tx, target.id, new Date(), {
+            sessions: false,
+          });
+        }
+        const diff = diffFields(['name', 'email'], target, {
+          name: data.name,
+          email: data.email,
+        });
+        if (diff) {
+          await this.audit.record(tx, this.actor(user), [
+            { action: 'user.updated', entityId: target.id, ...diff },
+          ]);
+        }
+        this.logger.log(
+          `[users:update] actor=${user.id} user=${target.id} changes=${changes.join(',')}`,
+        );
+        return this.toDetail(user, access, updated);
+      });
+      return detail;
+    } catch (error) {
+      throw this.fail('update', error, MSG_SAVE_FAILED);
+    }
+  }
+
+  async updateAssignment(
+    user: AuthUser,
+    id: string,
+    dto: UpdateUserAssignmentDto,
+  ): Promise<UserDetail> {
+    if (
+      dto.companyRoleId === undefined &&
+      dto.teamId === undefined &&
+      dto.reportingManagerId === undefined
+    ) {
+      throw new BadRequestException(MSG_NOTHING);
+    }
+    try {
+      const access = await this.access.getAccess(user);
+      return await this.prisma.$transaction(async (tx) => {
+        await lockCompany(tx, user.companyId);
+        const target = await this.loadTarget(tx, user, id);
+        this.assertManageable(access, target);
+
+        const data: Prisma.UserUncheckedUpdateInput = {};
+        const changes: string[] = [];
+
+        if (
+          dto.companyRoleId !== undefined &&
+          dto.companyRoleId !== target.companyRole.id
+        ) {
+          if (target.id === user.id) throw new ForbiddenException(MSG_OWN_ROLE);
+          await this.resolveRole(user, access, dto.companyRoleId);
+          if (
+            target.isActive &&
+            target.companyRole.systemRole === SystemRole.SUPER_ADMIN
+          ) {
+            await this.assertAnotherSuperAdmin(tx, user, target.id);
+          }
+          data.companyRoleId = dto.companyRoleId;
+          changes.push('role');
+        }
+
+        if (dto.teamId !== undefined && dto.teamId !== target.team?.id) {
+          if (dto.teamId !== null) await this.resolveTeam(tx, user, dto.teamId);
+          data.teamId = dto.teamId;
+          changes.push('team');
+        }
+
+        if (
+          dto.reportingManagerId !== undefined &&
+          dto.reportingManagerId !== target.reportingManager?.id
+        ) {
+          if (dto.reportingManagerId !== null) {
+            if (dto.reportingManagerId === target.id) {
+              throw new BadRequestException(
+                'A user cannot report to themselves',
+              );
+            }
+            const manager = await this.resolveManager(
+              tx,
+              user,
+              dto.reportingManagerId,
+            );
+            await this.assertNoLoop(tx, user, target, manager);
+          }
+          data.reportingManagerId = dto.reportingManagerId;
+          changes.push('reportingManager');
+        }
+
+        if (changes.length === 0) return this.toDetail(user, access, target);
+
+        const updated = await tx.user.update({
+          where: { id: target.id },
+          data,
+          include: USER_INCLUDE,
+        });
+        // The company lock serialises every writer of these three columns.
+        const diff = diffFields(
+          ['companyRoleId', 'teamId', 'reportingManagerId'],
+          {
+            companyRoleId: target.companyRole.id,
+            teamId: target.team?.id ?? null,
+            reportingManagerId: target.reportingManager?.id ?? null,
+          },
+          data,
+        );
+        if (diff) {
+          await this.audit.record(tx, this.actor(user), [
+            {
+              action: 'user.assignment_changed',
+              entityId: target.id,
+              ...diff,
+            },
+          ]);
+        }
+        this.logger.log(
+          `[users:updateAssignment] actor=${user.id} user=${target.id} changes=${changes.join(',')}`,
+        );
+        return this.toDetail(user, access, updated);
+      });
+    } catch (error) {
+      throw this.fail('updateAssignment', error, MSG_SAVE_FAILED);
+    }
+  }
+
+  async deactivate(user: AuthUser, id: string): Promise<UserDetail> {
+    try {
+      const access = await this.access.getAccess(user);
+      return await this.prisma.$transaction(async (tx) => {
+        await lockCompany(tx, user.companyId);
+        const target = await this.loadTarget(tx, user, id);
+        this.assertManageable(access, target);
+        if (target.id === user.id) {
+          throw new ForbiddenException(MSG_OWN_DEACTIVATE);
+        }
+        if (!target.isActive) {
+          throw new ConflictException('This user is already inactive.');
+        }
+        if (target.companyRole.systemRole === SystemRole.SUPER_ADMIN) {
+          await this.assertAnotherSuperAdmin(tx, user, target.id);
+        }
+        if (target.managedTeams.length > 0) {
+          const names = target.managedTeams.map((team) => team.name).join(', ');
+          throw new ConflictException(
+            `${target.name} manages ${names}. Choose a new manager first.`,
+          );
+        }
+        const reports = target._count.directReports;
+        if (reports > 0) {
+          throw new ConflictException(
+            `${target.name} has ${reports} active direct ${reports === 1 ? 'report' : 'reports'}. Assign them a new reporting manager first.`,
+          );
+        }
+
+        const now = new Date();
+        const updated = await tx.user.update({
+          where: { id: target.id },
+          data: { isActive: false },
+          include: USER_INCLUDE,
+        });
+        await this.auth.revokeUserCredentials(tx, target.id, now, {
+          sessions: true,
+        });
+        await this.audit.record(tx, this.actor(user), [
+          { action: 'user.deactivated', entityId: target.id },
+        ]);
+        this.logger.log(
+          `[users:deactivate] actor=${user.id} user=${target.id} changes=isActive`,
+        );
+        return this.toDetail(user, access, updated);
+      });
+    } catch (error) {
+      throw this.fail('deactivate', error, MSG_SAVE_FAILED);
+    }
+  }
+
+  async reactivate(user: AuthUser, id: string): Promise<UserDetail> {
+    try {
+      const access = await this.access.getAccess(user);
+      return await this.prisma.$transaction(async (tx) => {
+        await lockCompany(tx, user.companyId);
+        const target = await this.loadTarget(tx, user, id);
+        this.assertManageable(access, target);
+        if (target.isActive) {
+          throw new ConflictException('This user is already active.');
+        }
+        const updated = await tx.user.update({
+          where: { id: target.id },
+          data: { isActive: true },
+          include: USER_INCLUDE,
+        });
+        await this.audit.record(tx, this.actor(user), [
+          { action: 'user.reactivated', entityId: target.id },
+        ]);
+        this.logger.log(
+          `[users:reactivate] actor=${user.id} user=${target.id} changes=isActive`,
+        );
+        return this.toDetail(user, access, updated);
+      });
+    } catch (error) {
+      throw this.fail('reactivate', error, MSG_SAVE_FAILED);
+    }
+  }
+
+  async resendInvite(
+    user: AuthUser,
+    id: string,
+  ): Promise<{ inviteEmailSent: boolean }> {
+    try {
+      const access = await this.access.getAccess(user);
+      const target = await this.loadTarget(this.prisma, user, id);
+      this.assertManageable(access, target);
+      if (target.passwordSetAt !== null) {
+        throw new ConflictException('This user has already set a password.');
+      }
+      if (!target.isActive) {
+        throw new ConflictException('This user is inactive.');
+      }
+      const result = await this.invites.sendInvite({
+        id: target.id,
+        companyId: target.companyId,
+        name: target.name,
+        email: target.email,
+      });
+      if (result.retryAfterSeconds !== undefined) {
+        throw new RetryAfterException(
+          'An invite was sent less than a minute ago.',
+          result.retryAfterSeconds || PASSWORD_RESET_EMAIL_COOLDOWN_SECONDS,
+        );
+      }
+      this.logger.log(
+        `[users:resendInvite] actor=${user.id} user=${target.id} changes=invite`,
+      );
+      return { inviteEmailSent: result.emailSent };
+    } catch (error) {
+      throw this.fail('resendInvite', error, MSG_SAVE_FAILED);
+    }
+  }
+
+  // --- helpers -------------------------------------------------------------
+
+  private actor(user: AuthUser): { companyId: string; id: string } {
+    return { companyId: user.companyId, id: user.id };
+  }
+
+  private async lockUser(
+    tx: Pick<Prisma.TransactionClient, '$queryRaw'>,
+    user: AuthUser,
+    id: string,
+  ): Promise<void> {
+    await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${id}::uuid AND "companyId" = ${user.companyId}::uuid FOR NO KEY UPDATE`;
+  }
+
+  private async loadTarget(
+    db: UserDb,
+    user: AuthUser,
+    id: string,
+  ): Promise<UserRecord> {
+    const target = await db.user.findFirst({
+      where: { id, companyId: user.companyId },
+      include: USER_INCLUDE,
+    });
+    if (!target || !isInScope(user, PermissionModule.USERS, target.id)) {
+      throw new NotFoundException(MSG_USER_NOT_FOUND);
+    }
+    return target;
+  }
+
+  private assertManageable(access: ManageAccess, target: UserRecord): void {
+    const reason = this.access.lockReason(access, {
+      roleId: target.companyRole.id,
+      systemRole: target.companyRole.systemRole,
+    });
+    if (reason) throw new ForbiddenException(reason);
+  }
+
+  private async assertEmailFree(
+    db: UserDb,
+    email: string,
+    excludeId?: string,
+  ): Promise<void> {
+    const clash = await db.user.findUnique({
+      where: { email },
+      select: { id: true },
+    });
+    if (clash && clash.id !== excludeId) {
+      throw new ConflictException(MSG_EMAIL_TAKEN);
+    }
+  }
+
+  /** 404 for unknown / other company / hidden Super Admin role, 403 for a wider role. */
+  private async resolveRole(
+    user: AuthUser,
+    access: ManageAccess,
+    roleId: string,
+  ): Promise<void> {
+    const ref = await this.roles.findRoleRef(user, roleId);
+    if (
+      !ref ||
+      (ref.systemRole === SystemRole.SUPER_ADMIN && !user.isSuperAdmin)
+    ) {
+      throw new NotFoundException(MSG_ROLE_NOT_FOUND);
+    }
+    if (!access.isSuperAdmin && !access.roleIds.has(ref.id)) {
+      throw new ForbiddenException(MSG_ROLE_ESCALATION);
+    }
+  }
+
+  private async resolveTeam(
+    db: Pick<Prisma.TransactionClient, 'team'>,
+    user: AuthUser,
+    teamId: string,
+  ): Promise<void> {
+    const team = await db.team.findFirst({
+      where: {
+        id: teamId,
+        companyId: user.companyId,
+        ...this.access.teamScopeWhere(user),
+      },
+      select: { id: true },
+    });
+    if (!team) throw new NotFoundException(MSG_TEAM_NOT_FOUND);
+  }
+
+  private async resolveManager(
+    db: UserDb,
+    user: AuthUser,
+    managerId: string,
+  ): Promise<{ id: string; name: string }> {
+    const manager = await db.user.findFirst({
+      where: { id: managerId, companyId: user.companyId },
+      select: { id: true, name: true, isActive: true },
+    });
+    if (!manager || !isInScope(user, PermissionModule.USERS, manager.id)) {
+      throw new NotFoundException(MSG_MANAGER_NOT_FOUND);
+    }
+    if (!user.isSuperAdmin && manager.id === user.id) {
+      throw new ForbiddenException(MSG_MANAGER_SELF_NON_SA);
+    }
+    if (!manager.isActive) throw new BadRequestException(MSG_MANAGER_INACTIVE);
+    return { id: manager.id, name: manager.name };
+  }
+
+  /** Walks up from the proposed manager; reaching the target means a loop. */
+  private async assertNoLoop(
+    db: UserDb,
+    user: AuthUser,
+    target: { id: string; name: string },
+    manager: { id: string; name: string },
+  ): Promise<void> {
+    const names: string[] = [target.name];
+    let currentId: string | null = manager.id;
+    for (let depth = 0; depth <= REPORTING_CHAIN_MAX_DEPTH; depth += 1) {
+      if (currentId === null) return;
+      if (currentId === target.id) {
+        names.push(target.name);
+        throw new BadRequestException(
+          `This would create a reporting loop: ${names.join(' → ')}`,
+        );
+      }
+      const row: { name: string; reportingManagerId: string | null } | null =
+        await db.user.findFirst({
+          where: { id: currentId, companyId: user.companyId },
+          select: { name: true, reportingManagerId: true },
+        });
+      if (!row) return;
+      names.push(row.name);
+      currentId = row.reportingManagerId;
+    }
+    throw new BadRequestException('The reporting chain is too deep.');
+  }
+
+  private async assertAnotherSuperAdmin(
+    db: UserDb,
+    user: AuthUser,
+    excludeId: string,
+  ): Promise<void> {
+    const others = await db.user.count({
+      where: {
+        companyId: user.companyId,
+        isActive: true,
+        passwordSetAt: { not: null },
+        id: { not: excludeId },
+        companyRole: { systemRole: SystemRole.SUPER_ADMIN },
+      },
+    });
+    if (others === 0) throw new ConflictException(MSG_LAST_SUPER_ADMIN);
+  }
+
+  private toSummary(
+    user: AuthUser,
+    access: ManageAccess,
+    record: UserRecord,
+  ): UserSummary {
+    const manageReason = this.access.lockReason(access, {
+      roleId: record.companyRole.id,
+      systemRole: record.companyRole.systemRole,
+    });
+    const canEdit =
+      hasPermission(user, PermissionModule.USERS, 'edit') &&
+      manageReason === null;
+    const isSelf = record.id === user.id;
+    return {
+      id: record.id,
+      name: record.name,
+      email: record.email,
+      status: statusOf(record),
+      role: {
+        id: record.companyRole.id,
+        name: record.companyRole.name,
+        systemRole: record.companyRole.systemRole,
+      },
+      team: record.team ? { id: record.team.id, name: record.team.name } : null,
+      reportingManager: record.reportingManager
+        ? {
+            id: record.reportingManager.id,
+            name: record.reportingManager.name,
+            isActive: record.reportingManager.isActive,
+          }
+        : null,
+      createdAt: record.createdAt.toISOString(),
+      actions: {
+        editDetails: canEdit,
+        editAssignment: canEdit,
+        changeStatus: canEdit && !isSelf,
+        resendInvite:
+          canEdit && record.isActive && record.passwordSetAt === null,
+      },
+      lockReason: manageReason,
+    };
+  }
+
+  private toDetail(
+    user: AuthUser,
+    access: ManageAccess,
+    record: UserRecord,
+  ): UserDetail {
+    return {
+      ...this.toSummary(user, access, record),
+      managedTeams: record.managedTeams.map((team) => ({
+        id: team.id,
+        name: team.name,
+      })),
+      directReportCount: record._count.directReports,
+      updatedAt: record.updatedAt.toISOString(),
+    };
+  }
+
+  private fail(
+    method: string,
+    error: unknown,
+    fallbackMessage: string,
+  ): HttpException {
+    if (error instanceof HttpException) return error;
+    if (hasCode(error, 'P2002')) {
+      const targets = p2002Targets(error);
+      if (targets.some((t) => t.includes('email'))) {
+        return new ConflictException(MSG_EMAIL_TAKEN);
+      }
+      this.logger.warn(
+        `[users:${method}] unique conflict on ${targets.join(',') || 'unknown'}`,
+      );
+      return new ConflictException(fallbackMessage);
+    }
+    this.logger.error(`[users:${method}] ${describeError(error)}`);
+    return new InternalServerErrorException(fallbackMessage);
+  }
+}

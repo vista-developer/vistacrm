@@ -6,40 +6,42 @@ The executable schema is `server/prisma/schema.prisma`. This document records mo
 
 CRM Platform supports one company per deployment in v1. A `Company` row anchors every company-owned model, and authenticated services derive `companyId` from the server-verified user, never from request input.
 
-Company-scoped models: `User`, `CompanyRole`, `RolePermission`, `RefreshSession`, `Team`, `Lead`, `LeadSource`, `Account`, `Contact`, `Pipeline`, `PipelineStage`, `Deal`, `DealStageHistory`, `Activity`, `Task`, `Attachment`, `Tag`, `EntityTag`, `Notification`, `ImportJob`, `AuditLog`, `Setting`.
+Company-scoped models: `User`, `CompanyRole`, `RolePermission`, `RefreshSession`, `PasswordResetToken`, `Team`, `Lead`, `LeadSource`, `Account`, `Contact`, `Pipeline`, `PipelineStage`, `Deal`, `DealStageHistory`, `Activity`, `Task`, `Attachment`, `Tag`, `EntityTag`, `Notification`, `ImportJob`, `AuditLog`, `Setting`.
 
 ## Authentication and roles
 
-- `User` is the login identity with one required `companyRoleId`, optional `teamId`, optional `reportingManagerId` (self FK, used for Team scope and reminder escalation), `isActive`, and bcrypt `passwordHash`. Email is globally unique in v1.
+- `User` is the login identity with one required `companyRoleId`, optional `teamId`, optional `reportingManagerId` (self FK, used for Team scope and reminder escalation), `isActive`, bcrypt `passwordHash` and `passwordSetAt` (null while the invite is pending). Email is globally unique in v1, stored trimmed and lowercase. A user is in at most one team.
 - `CompanyRole` stores a stable code, display name, built-in flag and default-role flag.
-- `RolePermission` stores one normalized row per role/module with scope (`OWN`, `TEAM`, `COMPANY`) and capabilities view/create/edit/delete/import/export/assign/configure. Unique `(roleId, module)`.
+- `RolePermission` stores one normalized row per role/module with scope (`OWN`, `TEAM`, `COMPANY`) and capabilities view/create/edit/delete/import/export/assign/send/configure. Unique `(roleId, module)`.
 - `PermissionModule`: `LEADS`, `CONTACTS`, `ACCOUNTS` (all accounts; also gates the `/clients` view), `DEALS`, `QUOTATIONS`, `PROFORMAS`, `BILLING` (engagements, cycles, payments, tax invoices), `CLIENT_SERVICES`, `CATALOG`, `REMINDERS`, `ACTIVITIES`, `TASKS`, `REPORTS`, `USERS`, `ROLES`, `SETTINGS`, `IMPORTS`. Capabilities: view/create/edit/delete/import/export/assign/send/configure.
 - `RefreshSession` stores only a SHA-256 token hash, expiry and revocation time.
-- `Team` has a name (company-unique) and a `managerId` user. Team scope resolves to the manager's own id plus members of teams they manage.
+- `PasswordResetToken` stores only a SHA-256 token hash, expiry, `usedAt` and `revokedAt`; at most one is usable per user at a time. It also carries the 72-hour set-password invite links.
+- `ROLES` is not configurable: its `RolePermission` rows stay all-false for every role; Roles & Permissions are Super Admin only (developer decision, 2026-12-14).
+- `Team` has a name (company-unique) and a required `managerId` user (one manager per team; the manager need not be a member). Team scope resolves to the manager's own id plus members of teams they manage.
 
 ## Core records
 
-- Every owned record carries `ownerId` (FK → User), `createdById`, `createdAt`, `updatedAt`, nullable `archivedAt`.
-- `Lead`: name, email, phone, companyName, jobTitle, `sourceId`, `status` (`NEW`, `ATC`, `CONTACTED`, `QUALIFIED`, `UNQUALIFIED`, `CONVERTED`; `ATC` = Attempted to contact, shown in full in the UI; `CONVERTED` is set only by the conversion flow), `normalizedEmail`, `normalizedPhone`, `normalizedDomain`, `convertedAt`, `convertedAccountId`, `convertedContactId`, `convertedDealId`.
+- Every owned record carries `ownerId` (FK → User), `createdAt`, `updatedAt`, and nullable `archivedAt`. An automatic lead has no `createdById` and requires an `intakeKey`.
+- `Lead`: name, email, phone, company name, job title, requirement, source, status, unqualified reason and note, and optional form answers. Normalized email, phone, domain and company name support duplicate warnings. `intakeKey` is unique per company. Only the future conversion flow sets `CONVERTED`.
 - `Account`: any outside company the firm deals with (not a user login). Becomes a client when onboarded. `status` (`PROSPECT`, `ACTIVE`, `PAUSED`, `CHURNED`), trade license / TRN (tax registration number) as optional text, name, website, `normalizedDomain`, industry, size, address fields, optional parent account. Unique `(companyId, normalizedDomain)` where the domain is not null.
-- `Contact`: flags `isPrimary`, `isBillingContact`, first/last name, email, phone, job title, optional `accountId`, `normalizedEmail`, `normalizedPhone`. Unique `(companyId, normalizedEmail)` where not null.
-- `Pipeline`: name, default flag, active flag. `PipelineStage`: pipelineId, name, `position`, `probability` 0–100, `type` (`OPEN`, `WON`, `LOST`). Unique `(pipelineId, position)`; each pipeline has at least one WON and one LOST stage.
-- `Lead` adds `nextFollowUpAt`, `lastContactedAt`.
+- `Contact`: flags `isPrimary`, `isBillingContact`, first/last name, email, phone, job title, optional `accountId`, `normalizedEmail`, `normalizedPhone`. Unique `(companyId, normalizedEmail)` where not null. At most one primary contact per Account (partial unique index `Contact_one_primary_per_account`); any number of billing contacts. Both flags need an `accountId` and are cleared on archive.
+- `Pipeline`: name, default flag; one per company for now (developer decision, 2026-12-16). `PipelineStage`: pipelineId, name, `normalizedName`, `position`, `probability` 0–100 (Won 100, Lost 0), `type` (`OPEN`, `WON`, `LOST`), `systemKey?` (`AWAITING_PAYMENT`), `archivedAt?`. Unique `(pipelineId, position)`; exactly one WON, one LOST and one `AWAITING_PAYMENT` stage, which stay last and can only be renamed. Find them by `type` or `systemKey`, never by name. Display order: type, `systemKey` (nulls first), position. Removing a stage archives it.
 - `Deal`: title, `accountId` (required), `primaryContactId?`, `pipelineId`, `stageId`, `amount Decimal(14,2)`, `currency` (default from Setting), `expectedCloseDate` DATE, `closedAt?`, `lostReason?`.
 - `DealStageHistory`: dealId, fromStageId?, toStageId, changedById, changedAt. Append-only.
 
 ## Activity, tasks, attachments
 
-- `Activity`: `type` (`CALL`, `MEETING`, `EMAIL`, `NOTE`), subject, body, `occurredAt`, `authorId`, nullable `leadId`/`contactId`/`accountId`/`dealId`. DB CHECK requires at least one link.
+- `Activity`: `type` (`CALL`, `MEETING`, `EMAIL`, `NOTE`), subject, body, `occurredAt`, `authorId`, and `editedAt`, with a lead link in feature 10. The database requires at least one record link.
 - `Task`: title, description, `assigneeId`, `dueAt`, `status` (`OPEN`, `DONE`, `CANCELLED`), `completedAt?`, nullable record links. Indexed `(assigneeId, status, dueAt)`.
-- `Attachment`: private storage key, original filename, MIME type, byte size, uploader, nullable record links. Same single-link CHECK as Activity.
-- `Tag` is company-unique by name; `EntityTag` links a tag to exactly one record via typed nullable FKs.
+- `Attachment`: private storage key, sanitized display name, detected MIME type, byte size, uploader, and a lead link in feature 10. The database requires at least one record link.
+- `LeadSource`: name (company-unique, ignoring case), `position` (picker order), `isActive`, nullable `systemKey` (`META_LEAD_ADS`; such a source can be renamed or deactivated, never deleted). At least one source stays active. Seeded with 12 starting sources only when the list is empty.
+- `Tag` is company-unique by name, with an optional `color` palette key (`blue`, `violet`, `teal`, `amber`, `rose`, `green`); `EntityTag` links a tag to exactly one record via typed nullable FKs.
 
 ## Supporting models
 
 - `Notification`: per-user in-app notices with `(userId, dedupeKey)` uniqueness, type, title, body, link target, `readAt`.
 - `ImportJob`: entity, status (`PENDING`, `PROCESSING`, `COMPLETED`, `FAILED`), total/inserted/skipped/failed counts, capped `errors Json`, storage key, creator.
-- `AuditLog`: actorId, action, entity, entityId, `before Json?`, `after Json?`, createdAt. Append-only.
+- `AuditLog`: company, nullable actor, action, entity, entity ID, optional before and after JSON, and timestamp. The entity ID has no foreign key so history survives deletion of a role, team, tag or lead source (`AuditEntity` includes `LEAD`, `LEAD_SOURCE` and `TAG`). A tag merge or delete is recorded once, not in each record's History. App writes use the same transaction as the change. Edit payloads include only approved fields whose stored values changed. Passwords, hashes, tokens and reset links are excluded. Database triggers reject updates, deletes and truncation.
 - `Setting`: `(companyId, key)` unique, JSON value. Keys: `COMPANY_BRANDING`, `CURRENCY`, `DEFAULT_LEAD_OWNER`, `TASK_REMINDER_WINDOW`.
 
 ## Indexing rules
@@ -52,7 +54,7 @@ Company-scoped models: `User`, `CompanyRole`, `RolePermission`, `RefreshSession`
 
 - All changes go through `prisma migrate dev` with a descriptive name (`add_deal_stage_history`, not `update`).
 - Prisma Client is generated and never hand-edited.
-- Seed data lives in `server/prisma/seed.ts`, is idempotent, and requires `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD`; credentials are never embedded in source. It seeds the company, four built-in roles with permissions, a default pipeline (Proposal → Negotiation → Awaiting Payment → Won / Lost; Proposal is the first stage of every converted deal), lead sources, and representative development records.
+- Seed data lives in `server/prisma/seed.ts`, is idempotent, and requires `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, `SEED_ADMIN_NAME`, `SEED_COMPANY_NAME` and `SEED_COMPANY_TIMEZONE`; credentials are never embedded in source. It seeds the company, five built-in roles (Super Admin has no permission rows: it is identified by `systemRole = SUPER_ADMIN` and bypasses checks in code), a default pipeline (Proposal → Negotiation → Awaiting Payment → Won / Lost; Proposal is the first stage of every converted deal), lead sources, and representative development records.
 
 ## Catalog
 

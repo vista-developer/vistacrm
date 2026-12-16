@@ -1,0 +1,1094 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  HttpException,
+  Injectable,
+  InternalServerErrorException,
+  Logger,
+  NotFoundException,
+  PreconditionFailedException,
+} from '@nestjs/common';
+import { isEmail } from 'class-validator';
+import { AccountsService } from '../accounts/accounts.service';
+import { diffFields, diffTagsById } from '../audit/audit-diff';
+import { AuditService } from '../audit/audit.service';
+import {
+  AUDIT_FIELD_ALLOW_LIST,
+  type HistoryItem,
+  type Via,
+} from '../audit/audit.types';
+import type { HistoryQueryDto } from '../audit/dto/history-query.dto';
+import { hasPermission } from '../common/authorization/has-permission';
+import { ownerScope, scopeUserIds } from '../common/authorization/owner-scope';
+import {
+  CONTACT_SEARCH_MAX_WORDS,
+  DEFAULT_TX_OPTIONS,
+  LEAD_DUPLICATES_MAX,
+} from '../common/constants';
+import { hasCode, isDeadlock, p2002Targets } from '../common/db-helpers';
+import { describeError } from '../common/errors/describe-error';
+import { fieldError } from '../common/errors/field-error';
+import { FORBIDDEN_MESSAGE } from '../common/guards/permission.guard';
+import {
+  normalizeCompanyName,
+  normalizeDomain,
+  normalizePhone,
+  phoneSearchDigits,
+  uniqueDomainOf,
+} from '../common/normalize';
+import type { AuthUser } from '../common/types/auth-user';
+import type { Paginated } from '../common/types/paginated';
+import type { RecordAccess } from '../common/types/record-access';
+import { ContactsService } from '../contacts/contacts.service';
+import { DealsService } from '../deals/deals.service';
+import { LeadSourcesService } from '../lead-sources/lead-sources.service';
+import { PermissionModule, Prisma } from '../generated/prisma/client';
+import {
+  classifySkipped,
+  type MovedRecord,
+  type OwnedRecords,
+  type RecordMove,
+  type RecordOwner,
+} from '../ownership/ownership.types';
+import { PrismaService } from '../prisma/prisma.service';
+import { toTagRef } from '../tags/tag-color';
+import { TagsService } from '../tags/tags.service';
+import { UsersService } from '../users/users.service';
+import type { CheckLeadDuplicatesDto } from './dto/check-lead-duplicates.dto';
+import type { CreateLeadDto, UpdateLeadDto } from './dto/lead-fields.dto';
+import type { LeadSort, ListLeadsDto } from './dto/list-leads.dto';
+import {
+  allowedDuplicateCheck,
+  mergeDuplicates,
+  type LeadCheckPart,
+} from './lead-duplicates';
+import { readIntakeAnswers } from './lead-intake';
+import { resolveStatus } from './lead-status';
+import type {
+  LeadDetail,
+  LeadDuplicateMatch,
+  LeadDuplicateReason,
+  LeadDuplicates,
+  LeadListItem,
+} from './leads.types';
+
+type ConversionState = Prisma.LeadGetPayload<{
+  select: { status: true; ownerId: true; archivedAt: true };
+}>;
+
+const MODULE = PermissionModule.LEADS;
+const CONTACTS_MODULE = PermissionModule.CONTACTS;
+const ACCOUNTS_MODULE = PermissionModule.ACCOUNTS;
+const ACTIVITIES_MODULE = PermissionModule.ACTIVITIES;
+
+export const MSG_LEAD_NOT_FOUND = 'Lead not found';
+export const MSG_LEAD_ARCHIVED_CHANGES = 'Unarchive this lead to make changes';
+export const MSG_LEAD_CONVERTED =
+  'This lead is converted and can no longer be edited';
+const MSG_ARCHIVED_READONLY = 'Unarchive this lead before editing it';
+const MSG_ALREADY_ARCHIVED = 'This lead is already archived';
+const MSG_NOT_ARCHIVED = 'This lead is not archived';
+const MSG_BAD_PHONE = 'Enter a valid phone number';
+const MSG_NEEDS_CONTACT = 'Enter a phone number or an email';
+const MSG_BAD_SOURCE = 'Choose an active lead source';
+const MSG_EMPTY_UPDATE = 'Change at least one field';
+const MSG_DUP_EMPTY = 'Provide an email, a phone number or a company name';
+const MSG_CHANGED =
+  'This lead was just changed by someone else. Reload and try again';
+const MSG_SAVE_FAILED = 'Failed to save lead';
+const MSG_LOAD_FAILED = 'Failed to load leads';
+const UPDATE_FIELDS = AUDIT_FIELD_ALLOW_LIST['lead.updated'] ?? [];
+
+const USER_REF_SELECT = { id: true, name: true, isActive: true } as const;
+
+const LIST_INCLUDE = {
+  owner: { select: USER_REF_SELECT },
+  source: { select: { id: true, name: true, isActive: true } },
+  tags: {
+    select: { tag: { select: { id: true, name: true, color: true } } },
+    orderBy: { tag: { name: 'asc' } },
+  },
+} satisfies Prisma.LeadInclude;
+
+const DETAIL_INCLUDE = {
+  ...LIST_INCLUDE,
+  createdBy: { select: USER_REF_SELECT },
+} satisfies Prisma.LeadInclude;
+
+type ListRecord = Prisma.LeadGetPayload<{ include: typeof LIST_INCLUDE }>;
+type DetailRecord = Prisma.LeadGetPayload<{ include: typeof DETAIL_INCLUDE }>;
+type LeadDb = Pick<
+  Prisma.TransactionClient,
+  'lead' | 'account' | 'contact' | 'deal'
+>;
+type LockMode = 'update' | 'change';
+type LockedLead = { archivedAt: Date | null; status: string };
+
+const SORT_MAP: Record<LeadSort, Prisma.LeadOrderByWithRelationInput> = {
+  name: { name: 'asc' },
+  '-name': { name: 'desc' },
+  createdAt: { createdAt: 'asc' },
+  '-createdAt': { createdAt: 'desc' },
+  updatedAt: { updatedAt: 'asc' },
+  '-updatedAt': { updatedAt: 'desc' },
+};
+
+type EmailParts = {
+  email: string | null;
+  normalizedEmail: string | null;
+  normalizedDomain: string | null;
+};
+type PhoneParts = { phone: string | null; normalizedPhone: string | null };
+
+@Injectable()
+export class LeadsService implements OwnedRecords, RecordAccess {
+  private readonly logger = new Logger(LeadsService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly accounts: AccountsService,
+    private readonly contacts: ContactsService,
+    private readonly tags: TagsService,
+    private readonly sources: LeadSourcesService,
+    private readonly users: UsersService,
+    private readonly audit: AuditService,
+    private readonly deals: DealsService,
+  ) {}
+
+  // --- RecordAccess (notes and files hang on leads through this) -------------
+
+  async assertCanView(
+    user: AuthUser,
+    id: string,
+  ): Promise<{ readOnly: boolean }> {
+    if (!hasPermission(user, MODULE, 'view')) {
+      throw new ForbiddenException(FORBIDDEN_MESSAGE);
+    }
+    try {
+      const row = await this.prisma.lead.findFirst({
+        where: { id, ...this.scopeWhere(user) },
+        select: { archivedAt: true, status: true },
+      });
+      if (!row) throw new NotFoundException(MSG_LEAD_NOT_FOUND);
+      return {
+        readOnly: row.archivedAt !== null || row.status === 'CONVERTED',
+      };
+    } catch (error) {
+      throw this.fail('assertCanView', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  async lockForChange(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    id: string,
+  ): Promise<void> {
+    if (!hasPermission(user, MODULE, 'edit')) {
+      throw new ForbiddenException(FORBIDDEN_MESSAGE);
+    }
+    const row = await this.lockRow(tx, user, id, 'change');
+    if (row.archivedAt !== null) {
+      throw new ConflictException(MSG_LEAD_ARCHIVED_CHANGES);
+    }
+    if (row.status === 'CONVERTED') {
+      throw new ConflictException(MSG_LEAD_CONVERTED);
+    }
+  }
+
+  // --- OwnedRecords (reassign and handover) ----------------------------------
+
+  async reassign(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    records: RecordOwner[],
+    newOwnerId: string,
+    via: Via,
+  ): Promise<RecordMove> {
+    const candidates = records.filter(
+      (record) => record.ownerId !== newOwnerId,
+    );
+    const written =
+      candidates.length === 0
+        ? []
+        : await tx.lead.updateManyAndReturn({
+            where: { ...this.scopeWhere(user), OR: candidates },
+            data: { ownerId: newOwnerId, updatedAt: new Date() },
+            select: { id: true },
+          });
+    const movedIds = new Set(written.map((row) => row.id));
+    const moved = records
+      .filter(({ id }) => movedIds.has(id))
+      .map(({ id, ownerId }) => ({ id, fromOwnerId: ownerId }));
+    const missed = records.filter(({ id }) => !movedIds.has(id));
+    const visible =
+      missed.length === 0
+        ? []
+        : await tx.lead.findMany({
+            where: {
+              ...this.scopeWhere(user),
+              id: { in: missed.map(({ id }) => id) },
+            },
+            select: { id: true, ownerId: true },
+          });
+    await this.recordMoves(tx, user, moved, newOwnerId, via);
+    return { moved, skipped: classifySkipped(missed, visible, newOwnerId) };
+  }
+
+  async ownedIds(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    ownerId: string,
+    limit: number,
+  ): Promise<string[]> {
+    const rows = await tx.lead.findMany({
+      where: { ...this.scopeWhere(user), AND: { ownerId } },
+      orderBy: { id: 'asc' },
+      take: limit,
+      select: { id: true },
+    });
+    return rows.map(({ id }) => id);
+  }
+
+  countOwned(
+    db: Prisma.TransactionClient,
+    user: AuthUser,
+    ownerId: string,
+  ): Promise<number> {
+    return db.lead.count({
+      where: { ...this.scopeWhere(user), AND: { ownerId } },
+    });
+  }
+
+  private recordMoves(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    moved: MovedRecord[],
+    newOwnerId: string,
+    via: Via,
+  ): Promise<void> {
+    return this.audit.record(
+      tx,
+      user,
+      moved.map(({ id, fromOwnerId }) => ({
+        action: 'lead.reassigned',
+        entityId: id,
+        before: { ownerId: fromOwnerId },
+        after: { ownerId: newOwnerId, via },
+      })),
+    );
+  }
+
+  // --- reads -----------------------------------------------------------------
+
+  async list(
+    user: AuthUser,
+    query: ListLeadsDto,
+  ): Promise<Paginated<LeadListItem>> {
+    const and: Prisma.LeadWhereInput[] = [
+      query.archived ? { archivedAt: { not: null } } : { archivedAt: null },
+    ];
+    if (query.ownerIds?.length) and.push({ ownerId: { in: query.ownerIds } });
+    if (query.sourceIds?.length) {
+      and.push({ sourceId: { in: query.sourceIds } });
+    }
+    if (query.statuses?.length) and.push({ status: { in: query.statuses } });
+    if (query.tagIds?.length) {
+      and.push({ tags: { some: { tagId: { in: query.tagIds } } } });
+    }
+    if (query.search) and.push(...this.searchClauses(query.search));
+
+    const where: Prisma.LeadWhereInput = {
+      ...this.scopeWhere(user),
+      AND: and,
+    };
+    try {
+      const [total, rows] = await Promise.all([
+        this.prisma.lead.count({ where }),
+        this.prisma.lead.findMany({
+          where,
+          orderBy: [SORT_MAP[query.sort], { id: 'asc' }],
+          skip: (query.page - 1) * query.limit,
+          take: query.limit,
+          include: LIST_INCLUDE,
+        }),
+      ]);
+      return {
+        items: rows.map((row) => this.toListItem(user, row)),
+        total,
+        page: query.page,
+        limit: query.limit,
+      };
+    } catch (error) {
+      throw this.fail('list', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  async get(user: AuthUser, id: string): Promise<LeadDetail> {
+    try {
+      return await this.loadDetail(this.prisma, user, id);
+    } catch (error) {
+      throw this.fail('get', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  async history(
+    user: AuthUser,
+    id: string,
+    { page, limit }: HistoryQueryDto,
+  ): Promise<Paginated<HistoryItem>> {
+    try {
+      const row = await this.prisma.lead.findFirst({
+        where: { id, ...this.scopeWhere(user) },
+        select: { id: true },
+      });
+      if (!row) throw new NotFoundException(MSG_LEAD_NOT_FOUND);
+      return await this.audit.history(
+        user,
+        'LEAD',
+        id,
+        page,
+        limit,
+        // Lead History carries no company ids.
+        () => Promise.resolve(new Map<string, string>()),
+        (ids) => this.sources.namesByIds(user, ids),
+      );
+    } catch (error) {
+      throw this.fail('history', error, 'Failed to load history');
+    }
+  }
+
+  /**
+   * Warns about the same person or company already on file. Needs LEADS.view
+   * from the route; contacts and companies are checked only with their own
+   * view permission, since their services leave that to their routes.
+   */
+  async duplicates(
+    user: AuthUser,
+    query: CheckLeadDuplicatesDto,
+  ): Promise<LeadDuplicates> {
+    if (!query.email && !query.phone && !query.companyName) {
+      throw new BadRequestException(MSG_DUP_EMPTY);
+    }
+    // Unusable email or phone is ignored, not rejected.
+    const email =
+      query.email && isEmail(query.email, { allow_utf8_local_part: false })
+        ? query.email.toLowerCase()
+        : null;
+    const phoneResult = query.phone ? normalizePhone(query.phone) : null;
+    const phone = phoneResult?.valid ? phoneResult.e164 : null;
+    const companyKey = query.companyName
+      ? normalizeCompanyName(query.companyName)
+      : '';
+    const domain = email === null ? null : this.domainOfEmail(email);
+
+    try {
+      const [leads, contacts, accounts] = await Promise.all([
+        this.leadDuplicates(user, {
+          email,
+          phone,
+          companyKey,
+          domain,
+          excludeId: query.excludeId,
+        }),
+        allowedDuplicateCheck(
+          hasPermission(user, CONTACTS_MODULE, 'view') &&
+            (email !== null || phone !== null),
+          () =>
+            this.contacts.duplicates(user, {
+              email: email ?? undefined,
+              phone: phone ?? undefined,
+            }),
+        ),
+        allowedDuplicateCheck(
+          hasPermission(user, ACCOUNTS_MODULE, 'view') &&
+            (companyKey !== '' || domain !== null),
+          () =>
+            this.accounts.duplicates(user, {
+              name: query.companyName,
+              website: domain ?? undefined,
+            }),
+        ),
+      ]);
+      return mergeDuplicates({ leads, contacts, accounts });
+    } catch (error) {
+      throw this.fail('duplicates', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  // --- writes ----------------------------------------------------------------
+
+  async create(user: AuthUser, dto: CreateLeadDto): Promise<LeadDetail> {
+    try {
+      const contact = this.contactParts(dto.email, dto.phone);
+      const ownerId = dto.ownerId ?? user.id;
+      if (ownerId !== user.id && !hasPermission(user, MODULE, 'assign')) {
+        throw new ForbiddenException(FORBIDDEN_MESSAGE);
+      }
+      const created = await this.write((tx) =>
+        this.createWithin(tx, user, dto, ownerId, contact),
+      );
+      this.logger.log(
+        `[leads:create] actor=${user.id} lead=${created.detail.id} changes=${created.changes.join(',')}`,
+      );
+      return created.detail;
+    } catch (error) {
+      throw this.fail('create', error, MSG_SAVE_FAILED);
+    }
+  }
+
+  private async createWithin(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    dto: CreateLeadDto,
+    ownerId: string,
+    contact: EmailParts & PhoneParts,
+  ): Promise<{ detail: LeadDetail; changes: string[] }> {
+    if (ownerId !== user.id) {
+      await this.users.lockAssignee(tx, user, ownerId, [MODULE], 'ownerId');
+    }
+    const source = await this.sources.lockForUse(
+      tx,
+      user.companyId,
+      dto.sourceId,
+    );
+    if (!source?.isActive) throw fieldError('sourceId', MSG_BAD_SOURCE);
+
+    const companyName = dto.companyName ?? null;
+    const created = await tx.lead.create({
+      data: {
+        companyId: user.companyId,
+        ownerId,
+        createdById: user.id,
+        sourceId: dto.sourceId,
+        name: dto.name,
+        companyName,
+        normalizedCompanyName: this.companyKey(companyName),
+        jobTitle: dto.jobTitle ?? null,
+        email: contact.email,
+        normalizedEmail: contact.normalizedEmail,
+        normalizedDomain: contact.normalizedDomain,
+        phone: contact.phone,
+        normalizedPhone: contact.normalizedPhone,
+        requirement: dto.requirement ?? null,
+        status: 'NEW',
+      },
+      select: { id: true },
+    });
+    if (dto.tagIds !== undefined || dto.tagNames !== undefined) {
+      await this.tags.replaceLinks(
+        tx,
+        user,
+        { leadId: created.id },
+        { tagIds: dto.tagIds, tagNames: dto.tagNames },
+      );
+    }
+    await this.audit.record(tx, user, [
+      { action: 'lead.created', entityId: created.id, after: { ownerId } },
+    ]);
+    return {
+      detail: await this.loadDetail(tx, user, created.id),
+      changes: this.providedFields(dto),
+    };
+  }
+
+  async update(
+    user: AuthUser,
+    id: string,
+    dto: UpdateLeadDto,
+    version?: string,
+  ): Promise<LeadDetail> {
+    const tagsSent = dto.tagIds !== undefined || dto.tagNames !== undefined;
+    const sent = Object.values(dto).some((value) => value !== undefined);
+    if (!sent) throw new BadRequestException(MSG_EMPTY_UPDATE);
+    try {
+      const result = await this.write(async (tx) => {
+        // Lock order: source, then lead, then tags (plan 5.7).
+        const source =
+          dto.sourceId === undefined
+            ? undefined
+            : await this.sources.lockForUse(tx, user.companyId, dto.sourceId);
+        const locked = await this.lockRow(tx, user, id, 'update');
+        if (locked.archivedAt !== null) {
+          throw new ConflictException(MSG_ARCHIVED_READONLY);
+        }
+        if (locked.status === 'CONVERTED') {
+          throw new ConflictException(MSG_LEAD_CONVERTED);
+        }
+        const before = await tx.lead.findFirst({
+          where: { id, ...this.scopeWhere(user) },
+          include: LIST_INCLUDE,
+        });
+        if (!before) throw new NotFoundException(MSG_LEAD_NOT_FOUND);
+        if (
+          version !== undefined &&
+          version !== `"${before.updatedAt.toISOString()}"`
+        ) {
+          throw new PreconditionFailedException(
+            'This lead was changed by someone else, so nothing was changed.',
+          );
+        }
+
+        // An inactive source is accepted only when it is already this lead's.
+        if (
+          dto.sourceId !== undefined &&
+          (!source || (!source.isActive && before.sourceId !== dto.sourceId))
+        ) {
+          throw fieldError('sourceId', MSG_BAD_SOURCE);
+        }
+
+        const data: Prisma.LeadUncheckedUpdateManyInput = {};
+        const changes: string[] = [];
+
+        if (dto.name !== undefined) {
+          data.name = dto.name;
+          changes.push('name');
+        }
+        if (dto.sourceId !== undefined) {
+          data.sourceId = dto.sourceId;
+          changes.push('sourceId');
+        }
+        if (dto.jobTitle !== undefined) {
+          data.jobTitle = dto.jobTitle;
+          changes.push('jobTitle');
+        }
+        if (dto.requirement !== undefined) {
+          data.requirement = dto.requirement;
+          changes.push('requirement');
+        }
+        if (dto.companyName !== undefined) {
+          data.companyName = dto.companyName;
+          data.normalizedCompanyName = this.companyKey(dto.companyName);
+          changes.push('companyName');
+        }
+        if (dto.email !== undefined || dto.phone !== undefined) {
+          // Checked only when the request touches them, so an automatic lead
+          // with neither can still change status.
+          const email = dto.email !== undefined ? dto.email : before.email;
+          const phone = dto.phone !== undefined ? dto.phone : before.phone;
+          if (email === null && phone === null) {
+            throw fieldError('phone', MSG_NEEDS_CONTACT);
+          }
+        }
+        if (dto.email !== undefined) {
+          Object.assign(data, this.emailParts(dto.email));
+          changes.push('email');
+        }
+        if (dto.phone !== undefined) {
+          Object.assign(data, this.phoneParts(dto.phone));
+          changes.push('phone');
+        }
+        const statusChange = resolveStatus(before, {
+          status: dto.status,
+          unqualifiedReason: dto.unqualifiedReason,
+          unqualifiedNote: dto.unqualifiedNote,
+        });
+        Object.assign(data, statusChange);
+        changes.push(...Object.keys(statusChange));
+
+        // Guarded write, always run (also keeps the row locked for tag-only edits).
+        const written = await tx.lead.updateMany({
+          where: {
+            id,
+            ...this.scopeWhere(user),
+            archivedAt: null,
+            status: { not: 'CONVERTED' },
+          },
+          data: {
+            ...data,
+            updatedAt: new Date(
+              Math.max(Date.now(), before.updatedAt.getTime() + 1),
+            ),
+          },
+        });
+        if (written.count === 0) {
+          const now = await tx.lead.findFirst({
+            where: { id, ...this.scopeWhere(user) },
+            select: { archivedAt: true, status: true },
+          });
+          if (!now) throw new NotFoundException(MSG_LEAD_NOT_FOUND);
+          if (now.archivedAt !== null) {
+            throw new ConflictException(MSG_ARCHIVED_READONLY);
+          }
+          throw new ConflictException(
+            now.status === 'CONVERTED' ? MSG_LEAD_CONVERTED : MSG_CHANGED,
+          );
+        }
+        if (tagsSent) {
+          await this.tags.replaceLinks(
+            tx,
+            user,
+            { leadId: id },
+            { tagIds: dto.tagIds, tagNames: dto.tagNames },
+          );
+          changes.push('tags');
+        }
+
+        const detail = await this.loadDetail(tx, user, id);
+        const tagChange = tagsSent
+          ? diffTagsById(
+              before.tags.map(({ tag }) => tag),
+              detail.tags,
+            )
+          : null;
+        const auditChange = diffFields(
+          UPDATE_FIELDS,
+          { ...before, tags: tagChange?.before },
+          { ...data, tags: tagChange?.after },
+        );
+        if (auditChange) {
+          await this.audit.record(tx, user, [
+            { action: 'lead.updated', entityId: id, ...auditChange },
+          ]);
+        }
+        return { detail, changes };
+      });
+      this.logger.log(
+        `[leads:update] actor=${user.id} lead=${id} changes=${result.changes.join(',')}`,
+      );
+      return result.detail;
+    } catch (error) {
+      throw this.fail('update', error, MSG_SAVE_FAILED);
+    }
+  }
+
+  archive(user: AuthUser, id: string): Promise<LeadDetail> {
+    return this.setArchived(user, id, true);
+  }
+
+  unarchive(user: AuthUser, id: string): Promise<LeadDetail> {
+    return this.setArchived(user, id, false);
+  }
+
+  // --- helpers ---------------------------------------------------------------
+
+  private async setArchived(
+    user: AuthUser,
+    id: string,
+    archive: boolean,
+  ): Promise<LeadDetail> {
+    const method = archive ? 'archive' : 'unarchive';
+    try {
+      const detail = await this.write(async (tx) => {
+        await this.lockRow(tx, user, id, 'update');
+        const result = await tx.lead.updateMany({
+          where: {
+            id,
+            ...this.scopeWhere(user),
+            archivedAt: archive ? null : { not: null },
+          },
+          data: { archivedAt: archive ? new Date() : null },
+        });
+        if (result.count === 0) {
+          throw new ConflictException(
+            archive ? MSG_ALREADY_ARCHIVED : MSG_NOT_ARCHIVED,
+          );
+        }
+        await this.audit.record(tx, user, [
+          {
+            action: archive ? 'lead.archived' : 'lead.unarchived',
+            entityId: id,
+          },
+        ]);
+        return this.loadDetail(tx, user, id);
+      });
+      this.logger.log(
+        `[leads:${method}] actor=${user.id} lead=${id} changes=archivedAt`,
+      );
+      return detail;
+    } catch (error) {
+      throw this.fail(method, error, MSG_SAVE_FAILED);
+    }
+  }
+
+  /** One transaction; once more after a deadlock, then the caller maps it to 409. */
+  private async write<T>(
+    operation: (tx: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await this.prisma.$transaction(operation, DEFAULT_TX_OPTIONS);
+    } catch (error) {
+      if (!isDeadlock(error)) throw error;
+      return await this.prisma.$transaction(operation, DEFAULT_TX_OPTIONS);
+    }
+  }
+
+  /**
+   * Locks the lead row inside the user's company and scope. `update` is for
+   * writes to the lead (FOR UPDATE); `change` is for things that hang on it
+   * (FOR NO KEY UPDATE). 404 when missing or out of scope, the same for both.
+   */
+  private async lockRow(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    id: string,
+    mode: LockMode,
+  ): Promise<LockedLead> {
+    const owners = scopeUserIds(user, MODULE);
+    if (owners?.length === 0) throw new NotFoundException(MSG_LEAD_NOT_FOUND);
+    const scope =
+      owners === null
+        ? Prisma.empty
+        : Prisma.sql`AND "ownerId" IN (${Prisma.join(owners.map((owner) => Prisma.sql`${owner}::uuid`))})`;
+    const lock =
+      mode === 'update'
+        ? Prisma.sql`FOR UPDATE`
+        : Prisma.sql`FOR NO KEY UPDATE`;
+    const [row] = await tx.$queryRaw<LockedLead[]>`
+      SELECT "archivedAt", "status"::text AS "status" FROM "Lead"
+      WHERE "id" = ${id}::uuid AND "companyId" = ${user.companyId}::uuid
+        ${scope} ${lock}`;
+    if (!row) throw new NotFoundException(MSG_LEAD_NOT_FOUND);
+    return row;
+  }
+
+  private scopeWhere(user: AuthUser): Prisma.LeadWhereInput {
+    return {
+      companyId: user.companyId,
+      ...ownerScope(user, MODULE, 'ownerId'),
+    };
+  }
+
+  /** Every word must match the name, company name or email; phone-like text matches the number. */
+  private searchClauses(search: string): Prisma.LeadWhereInput[] {
+    const digits = phoneSearchDigits(search);
+    if (digits !== null) {
+      return [
+        {
+          OR: [
+            { normalizedPhone: { contains: digits } },
+            // An unusable number is kept as received and has no normalized form.
+            { phone: { contains: search.trim() } },
+          ],
+        },
+      ];
+    }
+    return search
+      .split(/\s+/)
+      .filter((word) => word !== '')
+      .slice(0, CONTACT_SEARCH_MAX_WORDS)
+      .map((word) => ({
+        OR: [
+          { name: { contains: word, mode: 'insensitive' } },
+          { companyName: { contains: word, mode: 'insensitive' } },
+          { email: { contains: word, mode: 'insensitive' } },
+        ],
+      }));
+  }
+
+  private async leadDuplicates(
+    user: AuthUser,
+    input: {
+      email: string | null;
+      phone: string | null;
+      companyKey: string;
+      domain: string | null;
+      excludeId: string | undefined;
+    },
+  ): Promise<LeadCheckPart> {
+    const or: Prisma.LeadWhereInput[] = [];
+    if (input.email !== null) or.push({ normalizedEmail: input.email });
+    if (input.phone !== null) or.push({ normalizedPhone: input.phone });
+    if (input.companyKey !== '') {
+      or.push({ normalizedCompanyName: input.companyKey });
+    }
+    if (input.domain !== null) or.push({ normalizedDomain: input.domain });
+    if (or.length === 0) return { matches: [], hiddenCount: 0 };
+
+    const base: Prisma.LeadWhereInput = {
+      companyId: user.companyId,
+      ...(input.excludeId ? { id: { not: input.excludeId } } : {}),
+      OR: or,
+    };
+    const visibleIds = scopeUserIds(user, MODULE);
+    const [rows, hiddenCount] = await Promise.all([
+      this.prisma.lead.findMany({
+        where: { ...base, ...ownerScope(user, MODULE, 'ownerId') },
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        take: LEAD_DUPLICATES_MAX,
+        include: { owner: { select: USER_REF_SELECT } },
+      }),
+      visibleIds === null
+        ? Promise.resolve(0)
+        : this.prisma.lead.count({
+            where: { ...base, ownerId: { notIn: visibleIds } },
+          }),
+    ]);
+    const matches: LeadDuplicateMatch[] = rows.map((row) => {
+      const reasons: LeadDuplicateReason[] = [];
+      if (input.email !== null && row.normalizedEmail === input.email) {
+        reasons.push('EMAIL');
+      }
+      if (input.phone !== null && row.normalizedPhone === input.phone) {
+        reasons.push('PHONE');
+      }
+      if (
+        input.companyKey !== '' &&
+        row.normalizedCompanyName === input.companyKey
+      ) {
+        reasons.push('COMPANY_NAME');
+      }
+      if (input.domain !== null && row.normalizedDomain === input.domain) {
+        reasons.push('DOMAIN');
+      }
+      return {
+        entity: 'LEAD',
+        id: row.id,
+        name: row.name,
+        detail: row.companyName,
+        leadStatus: row.status,
+        archived: row.archivedAt !== null,
+        owner: row.owner,
+        reasons,
+      };
+    });
+    return { matches, hiddenCount };
+  }
+
+  /** Domain of a valid email for matching; null for free-mail or unusable. */
+  private domainOfEmail(email: string): string | null {
+    const domain = normalizeDomain(email.slice(email.lastIndexOf('@') + 1));
+    return domain === null ? null : uniqueDomainOf(domain);
+  }
+
+  private emailParts(input: string | null): EmailParts {
+    if (input === null) {
+      return { email: null, normalizedEmail: null, normalizedDomain: null };
+    }
+    return {
+      email: input,
+      normalizedEmail: input.toLowerCase(),
+      normalizedDomain: this.domainOfEmail(input.toLowerCase()),
+    };
+  }
+
+  /** Staff forms are strict: E.164 is stored for both the shown and the matching value. */
+  private phoneParts(input: string | null): PhoneParts {
+    if (input === null) return { phone: null, normalizedPhone: null };
+    const result = normalizePhone(input);
+    if (!result.valid) throw fieldError('phone', MSG_BAD_PHONE);
+    return { phone: result.e164, normalizedPhone: result.e164 };
+  }
+
+  private contactParts(
+    email: string | null | undefined,
+    phone: string | null | undefined,
+  ): EmailParts & PhoneParts {
+    const parts = {
+      ...this.emailParts(email ?? null),
+      ...this.phoneParts(phone ?? null),
+    };
+    if (parts.email === null && parts.phone === null) {
+      throw fieldError('phone', MSG_NEEDS_CONTACT);
+    }
+    return parts;
+  }
+
+  private companyKey(companyName: string | null): string | null {
+    if (companyName === null) return null;
+    const key = normalizeCompanyName(companyName);
+    return key === '' ? null : key;
+  }
+
+  private providedFields(dto: CreateLeadDto): string[] {
+    return Object.entries(dto)
+      .filter(([, value]) => value !== undefined && value !== null)
+      .map(([key]) => key);
+  }
+
+  async conversionState(
+    db: LeadDb,
+    user: AuthUser,
+    id: string,
+  ): Promise<ConversionState> {
+    const row = await db.lead.findFirst({
+      where: { id, ...this.scopeWhere(user) },
+      select: { status: true, ownerId: true, archivedAt: true },
+    });
+    if (!row) throw new NotFoundException(MSG_LEAD_NOT_FOUND);
+    return row;
+  }
+
+  async lockForConversion(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    id: string,
+  ): Promise<ConversionState> {
+    await this.lockRow(tx, user, id, 'update');
+    return this.conversionState(tx, user, id);
+  }
+
+  async completeConversion(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    id: string,
+    accountId: string,
+    contactId: string,
+    dealId?: string,
+  ): Promise<void> {
+    const convertedAt = new Date();
+    const saved = await tx.lead.updateMany({
+      where: {
+        id,
+        ...this.scopeWhere(user),
+        status: 'QUALIFIED',
+        archivedAt: null,
+      },
+      data: {
+        status: 'CONVERTED',
+        convertedAt,
+        convertedAccountId: accountId,
+        convertedContactId: contactId,
+        ...(dealId === undefined ? {} : { convertedDealId: dealId }),
+      },
+    });
+    if (saved.count !== 1)
+      throw new ConflictException(
+        'This lead changed during conversion. Refresh and try again.',
+      );
+    await this.audit.record(tx, user, [
+      {
+        action: 'lead.converted',
+        entityId: id,
+        after:
+          dealId === undefined
+            ? { accountId, contactId }
+            : { accountId, contactId, dealId },
+      },
+    ]);
+  }
+
+  async listConversions(
+    user: AuthUser,
+    target:
+      | { convertedAccountId: string }
+      | { convertedContactId: string }
+      | { convertedDealId: string },
+    page: number,
+    limit: number,
+  ): Promise<Paginated<{ id: string; name: string }>> {
+    const where = {
+      ...this.scopeWhere(user),
+      ...target,
+      status: 'CONVERTED' as const,
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.lead.findMany({
+        where,
+        skip: (page - 1) * limit,
+        take: limit,
+        orderBy: [{ convertedAt: 'desc' }, { id: 'asc' }],
+        select: { id: true, name: true },
+      }),
+      this.prisma.lead.count({ where }),
+    ]);
+    return { items, total, page, limit };
+  }
+
+  private async loadDetail(
+    db: LeadDb,
+    user: AuthUser,
+    id: string,
+  ): Promise<LeadDetail> {
+    const record = await db.lead.findFirst({
+      where: { id, ...this.scopeWhere(user) },
+      include: DETAIL_INCLUDE,
+    });
+    if (!record) throw new NotFoundException(MSG_LEAD_NOT_FOUND);
+    const conversion = record.convertedAt
+      ? {
+          at: record.convertedAt.toISOString(),
+          account: record.convertedAccountId
+            ? await this.accounts.conversionRef(
+                db,
+                user,
+                record.convertedAccountId,
+              )
+            : null,
+          contact: record.convertedContactId
+            ? await this.contacts.conversionRef(
+                db,
+                user,
+                record.convertedContactId,
+              )
+            : null,
+          deal: record.convertedDealId
+            ? await this.deals.conversionRef(db, user, record.convertedDealId)
+            : null,
+        }
+      : null;
+    return { ...this.toDetail(user, record), conversion };
+  }
+
+  private toListItem(user: AuthUser, record: ListRecord): LeadListItem {
+    const archived = record.archivedAt !== null;
+    const canDelete = hasPermission(user, MODULE, 'delete');
+    return {
+      id: record.id,
+      name: record.name,
+      companyName: record.companyName,
+      jobTitle: record.jobTitle,
+      email: record.email,
+      phone: record.phone,
+      status: record.status,
+      source: record.source,
+      owner: record.owner,
+      tags: record.tags.map((row) => toTagRef(row.tag)),
+      archivedAt: record.archivedAt?.toISOString() ?? null,
+      createdAt: record.createdAt.toISOString(),
+      updatedAt: record.updatedAt.toISOString(),
+      actions: {
+        edit:
+          hasPermission(user, MODULE, 'edit') &&
+          !archived &&
+          record.status !== 'CONVERTED',
+        reassign:
+          hasPermission(user, MODULE, 'assign') &&
+          (scopeUserIds(user, MODULE)?.length ?? 2) > 1,
+        archive: canDelete && !archived,
+        unarchive: canDelete && archived,
+      },
+    };
+  }
+
+  private toDetail(
+    user: AuthUser,
+    record: DetailRecord,
+  ): Omit<LeadDetail, 'conversion'> {
+    const item = this.toListItem(user, record);
+    return {
+      ...item,
+      requirement: record.requirement,
+      intakeAnswers: readIntakeAnswers(record.intakeAnswers),
+      phoneE164: record.normalizedPhone,
+      unqualifiedReason: record.unqualifiedReason,
+      unqualifiedNote: record.unqualifiedNote,
+      createdBy: record.createdBy,
+      actions: {
+        ...item.actions,
+        addFile: item.actions.edit,
+        addNote:
+          item.actions.edit && hasPermission(user, ACTIVITIES_MODULE, 'create'),
+      },
+    };
+  }
+
+  private fail(
+    method: string,
+    error: unknown,
+    fallbackMessage: string,
+  ): HttpException {
+    if (error instanceof HttpException) return error;
+    if (hasCode(error, 'P2002')) {
+      this.logger.warn(
+        `[leads:${method}] unique conflict on ${p2002Targets(error).join(',') || 'unknown'}`,
+      );
+      return new ConflictException(fallbackMessage);
+    }
+    if (hasCode(error, 'P2003') || isDeadlock(error)) {
+      return new ConflictException(MSG_CHANGED);
+    }
+    this.logger.error(`[leads:${method}] ${describeError(error)}`);
+    return new InternalServerErrorException(fallbackMessage);
+  }
+}

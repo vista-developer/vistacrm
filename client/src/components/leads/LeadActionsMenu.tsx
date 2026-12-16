@@ -1,0 +1,109 @@
+"use client";
+
+import { HugeiconsIcon } from "@hugeicons/react";
+import { MoreHorizontalIcon } from "@hugeicons/core-free-icons";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { LeadStatusMenu } from "@/components/leads/LeadStatusMenu";
+import type { SettableLeadStatus } from "@/hooks/useChangeLeadStatus";
+import type { LeadListItem } from "@/types";
+
+/** Stable id of a lead's menu button, so focus can return to it after the card moved. */
+export function leadActionsId(leadId: string): string {
+  return `lead-actions-${leadId}`;
+}
+
+/** What a lead's row menu can ask for. Shared by the table row and the board card. */
+export type LeadRowHandlers = {
+  onEdit: (lead: LeadListItem) => void;
+  onReassign: (lead: LeadListItem) => void;
+  onArchive: (lead: LeadListItem) => void;
+  onUnarchive: (lead: LeadListItem) => void;
+  onChangeStatus: (lead: LeadListItem, next: SettableLeadStatus) => void;
+  onUnqualify: (lead: LeadListItem) => void;
+};
+
+/** False when the person may do nothing with the lead, so no menu is drawn. */
+export function hasLeadAction(lead: LeadListItem): boolean {
+  const { actions } = lead;
+  return (
+    actions.edit || actions.reassign || actions.archive || actions.unarchive
+  );
+}
+
+/** The "Actions for <name>" menu of a lead, in the table row and on the board card. */
+export function LeadActionsMenu({
+  lead,
+  onEdit,
+  onReassign,
+  onArchive,
+  onUnarchive,
+  onChangeStatus,
+  onUnqualify,
+}: { lead: LeadListItem } & LeadRowHandlers) {
+  const { actions } = lead;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            id={leadActionsId(lead.id)}
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Actions for ${lead.name}`}
+          />
+        }
+      >
+        <HugeiconsIcon icon={MoreHorizontalIcon} strokeWidth={2} />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-48">
+        <DropdownMenuGroup>
+          {actions.edit ? (
+            <DropdownMenuItem onClick={() => onEdit(lead)}>
+              Edit
+            </DropdownMenuItem>
+          ) : null}
+          {actions.edit ? (
+            <LeadStatusMenu
+              status={lead.status}
+              onChange={(next) => onChangeStatus(lead, next)}
+              onUnqualify={() => onUnqualify(lead)}
+            />
+          ) : null}
+          {actions.reassign ? (
+            <DropdownMenuItem onClick={() => onReassign(lead)}>
+              Reassign
+            </DropdownMenuItem>
+          ) : null}
+        </DropdownMenuGroup>
+        {actions.archive || actions.unarchive ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup>
+              {actions.archive ? (
+                <DropdownMenuItem
+                  variant="destructive"
+                  onClick={() => onArchive(lead)}
+                >
+                  Archive
+                </DropdownMenuItem>
+              ) : null}
+              {actions.unarchive ? (
+                <DropdownMenuItem onClick={() => onUnarchive(lead)}>
+                  Unarchive
+                </DropdownMenuItem>
+              ) : null}
+            </DropdownMenuGroup>
+          </>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}

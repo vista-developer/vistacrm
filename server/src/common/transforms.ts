@@ -1,0 +1,74 @@
+export function trimString({ value }: { value: unknown }): unknown {
+  return typeof value === 'string' ? value.trim() : value;
+}
+
+export function collapseSpaces({ value }: { value: unknown }): unknown {
+  return typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : value;
+}
+
+/** Lower-cases every string in an id list (non-strings are left for validation). */
+export function lowerCaseIds({ value }: { value: unknown }): unknown {
+  return Array.isArray(value)
+    ? value.map((id: unknown) =>
+        typeof id === 'string' ? id.toLowerCase() : id,
+      )
+    : value;
+}
+
+export function normalizeEmail({ value }: { value: unknown }): unknown {
+  return typeof value === 'string' ? value.trim().toLowerCase() : value;
+}
+
+export function toBool({ value }: { value: unknown }): unknown {
+  if (value === 'true' || value === '1') return true;
+  if (value === 'false' || value === '0') return false;
+  return value;
+}
+
+/** Maximum values accepted in one multi-select list filter. */
+export const MAX_LIST_FILTER_ITEMS = 50;
+
+/**
+ * Comma list filter: `a,b` (or a repeated param) becomes a trimmed,
+ * de-duplicated array with empty items dropped. No items left means the
+ * filter is absent (undefined). Non-string input is left for validation.
+ */
+export function toList({ value }: { value: unknown }): unknown {
+  if (value === undefined || value === null) return undefined;
+  const raw: unknown[] = Array.isArray(value) ? (value as unknown[]) : [value];
+  if (!raw.every((item) => typeof item === 'string')) return value;
+  const items = new Set<string>();
+  for (const part of raw) {
+    for (const piece of part.split(',')) {
+      const trimmed = piece.trim();
+      if (trimmed !== '') items.add(trimmed);
+    }
+  }
+  return items.size === 0 ? undefined : [...items];
+}
+
+/** Trim; an empty string becomes null so optional fields can be cleared. */
+export function emptyToNull({ value }: { value: unknown }): unknown {
+  if (typeof value !== 'string') return value;
+  const trimmed = value.trim();
+  return trimmed === '' ? null : trimmed;
+}
+
+/** Collapse spaces inside each tag name (non-strings are left for validation). */
+export function collapseEach({ value }: { value: unknown }): unknown {
+  if (!Array.isArray(value)) return value;
+  return value.map((item: unknown) =>
+    typeof item === 'string' ? item.trim().replace(/\s+/g, ' ') : item,
+  );
+}
+
+export function tagIdentity(value: unknown): unknown {
+  return typeof value === 'string' ? value.toLowerCase() : value;
+}
+
+/** Collapse repeated spaces; an empty result becomes null so optional fields can be cleared. */
+export function collapseToNull({ value }: { value: unknown }): unknown {
+  if (typeof value !== 'string') return value;
+  const collapsed = value.trim().replace(/\s+/g, ' ');
+  return collapsed === '' ? null : collapsed;
+}

@@ -1,0 +1,297 @@
+"use client";
+
+import { useState } from "react";
+import {
+  ActiveFilterChips,
+  listFilterChips,
+  type FilterChip,
+} from "@/components/common/ActiveFilterChips";
+import {
+  FilterSelect,
+  SEARCH_THRESHOLD,
+  type SelectOption,
+} from "@/components/common/FilterSelect";
+import { FilterPanel } from "@/components/common/FilterPanel";
+import { MultiFilterSelect } from "@/components/common/MultiFilterSelect";
+import { OwnerFilterSelect } from "@/components/common/OwnerFilterSelect";
+import { TagFilterSelect } from "@/components/common/TagFilterSelect";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import {
+  FILTER_OPTIONS_LIMIT,
+  type useSelectedFilterNames,
+} from "@/hooks/useSelectedFilterNames";
+import {
+  isUuid,
+  joinListParam,
+  listFieldHandlers,
+  parseListParam,
+  type SetParams,
+} from "@/lib/list-params";
+import { useListAccountOptionsQuery } from "@/store/api/accountsApi";
+import { useListStageOptionsQuery } from "@/store/api/pipelinesApi";
+
+const NOUN = { singular: "deal", plural: "deals" };
+
+export type FilterNames = ReturnType<typeof useSelectedFilterNames>;
+
+export type DealFilterValues = {
+  /** Stage ids. */
+  stages: string[];
+  companies: string[];
+  owners: string[];
+  tags: string[];
+  archived: boolean;
+};
+
+const RECORD_OPTIONS: SelectOption[] = [
+  { value: "active", label: "Active" },
+  { value: "archived", label: "Archived" },
+];
+
+/** Reads the filters from a URL query. Invalid and duplicate values are dropped. */
+export function readDealFilters(
+  params: URLSearchParams,
+  canFilterByCompany: boolean,
+): DealFilterValues {
+  return {
+    stages: parseListParam(params.get("stage"), isUuid),
+    // Without ACCOUNTS.view the company filter does not exist, so a stale URL value is ignored.
+    companies: canFilterByCompany
+      ? parseListParam(params.get("company"), isUuid)
+      : [],
+    owners: parseListParam(params.get("owner"), isUuid),
+    tags: parseListParam(params.get("tag"), isUuid),
+    archived: params.get("view") === "archived",
+  };
+}
+
+/** Number of fields in use (not values). */
+export function countActiveFilters(values: DealFilterValues): number {
+  return (
+    [values.stages, values.companies, values.owners, values.tags].filter(
+      (v) => v.length > 0,
+    ).length + (values.archived ? 1 : 0)
+  );
+}
+
+/** API values for the deal list filters (comma-joined). */
+export function dealFilterApiParams(values: DealFilterValues) {
+  return {
+    stageIds: joinListParam(values.stages),
+    accountIds: joinListParam(values.companies),
+    ownerIds: joinListParam(values.owners),
+    tagIds: joinListParam(values.tags),
+  };
+}
+
+/** Stage names for options and chips (the current stages, in order). */
+function useStageNames() {
+  const { data, isLoading } = useListStageOptionsQuery();
+  const options: SelectOption[] = (data ?? []).map((s) => ({
+    value: s.id,
+    label: s.name,
+  }));
+  const nameOf = (id: string): string =>
+    options.find((o) => o.value === id)?.label ??
+    (isLoading ? "Loading…" : "Selected stage");
+  return { options, nameOf };
+}
+
+function useFieldHandlers(setParams: SetParams, names: FilterNames) {
+  return {
+    stage: listFieldHandlers(setParams, "stage", { accept: isUuid }),
+    company: listFieldHandlers(setParams, "company", {
+      accept: isUuid,
+      onPick: (id, label) => names.pick("company", id, label),
+    }),
+    owner: listFieldHandlers(setParams, "owner", {
+      accept: isUuid,
+      onPick: (id, label) => names.pick("owner", id, label),
+    }),
+    tag: listFieldHandlers(setParams, "tag", {
+      accept: isUuid,
+      onPick: (id, label) => names.pick("tag", id, label),
+    }),
+  };
+}
+
+export function DealFilterChips({
+  values,
+  names,
+  setParams,
+  onClearAll,
+  className,
+}: {
+  values: DealFilterValues;
+  names: FilterNames;
+  setParams: SetParams;
+  onClearAll: () => void;
+  className?: string;
+}) {
+  const fields = useFieldHandlers(setParams, names);
+  const stages = useStageNames();
+  const chips: FilterChip[] = [
+    ...listFilterChips({
+      key: "stage",
+      label: "Stage",
+      values: values.stages,
+      nameOf: stages.nameOf,
+      ...fields.stage,
+    }),
+    ...listFilterChips({
+      key: "company",
+      label: "Company",
+      values: values.companies,
+      nameOf: names.companyName,
+      ...fields.company,
+    }),
+    ...listFilterChips({
+      key: "owner",
+      label: "Assigned to",
+      values: values.owners,
+      nameOf: names.ownerName,
+      ...fields.owner,
+    }),
+    ...listFilterChips({
+      key: "tag",
+      label: "Tag",
+      values: values.tags,
+      nameOf: names.tagName,
+      ...fields.tag,
+    }),
+  ];
+  if (values.archived) {
+    chips.push({
+      key: "view",
+      label: "Records: Archived",
+      onRemove: () => setParams({ view: null }),
+    });
+  }
+  return (
+    <ActiveFilterChips
+      chips={chips}
+      onClearAll={onClearAll}
+      className={className}
+    />
+  );
+}
+
+function CompanySection({
+  selected,
+  names,
+  handlers,
+}: {
+  selected: string[];
+  names: FilterNames;
+  handlers: ReturnType<typeof listFieldHandlers>;
+}) {
+  const [search, setSearch] = useState("");
+  const debounced = useDebouncedValue(search.trim(), 300);
+  const base = useListAccountOptionsQuery({ limit: FILTER_OPTIONS_LIMIT });
+  const found = useListAccountOptionsQuery(
+    { search: debounced, limit: FILTER_OPTIONS_LIMIT },
+    { skip: !debounced },
+  );
+  const items = (debounced ? found.data : base.data)?.items ?? [];
+  const options: SelectOption[] = items.map((a) => ({
+    value: a.id,
+    label: a.name,
+  }));
+
+  return (
+    <MultiFilterSelect
+      label="Company"
+      allLabel="All companies"
+      options={options}
+      selected={selected}
+      nameOf={names.companyName}
+      onToggle={handlers.onToggle}
+      onClear={handlers.onClear}
+      search={{
+        value: search,
+        onChange: setSearch,
+        show: (base.data?.total ?? 0) > SEARCH_THRESHOLD,
+        serverSide: true,
+        isFetching: found.isFetching,
+        placeholder: "Search companies",
+      }}
+    />
+  );
+}
+
+export function DealFilterPanel({
+  values,
+  names,
+  canFilterByCompany,
+  showOwnerFilter,
+  myId,
+  total,
+  isUpdating,
+  setParams,
+  onClearAll,
+}: {
+  values: DealFilterValues;
+  names: FilterNames;
+  /** Needs `ACCOUNTS.view`; the company filter is hidden without it. */
+  canFilterByCompany: boolean;
+  showOwnerFilter: boolean;
+  myId: string | undefined;
+  total: number | undefined;
+  isUpdating: boolean;
+  setParams: SetParams;
+  onClearAll: () => void;
+}) {
+  const fields = useFieldHandlers(setParams, names);
+  const stages = useStageNames();
+  return (
+    <FilterPanel
+      activeCount={countActiveFilters(values)}
+      total={total}
+      isUpdating={isUpdating}
+      noun={NOUN}
+      onClearAll={onClearAll}
+    >
+      <MultiFilterSelect
+        label="Stage"
+        allLabel="All stages"
+        options={stages.options}
+        selected={values.stages}
+        nameOf={stages.nameOf}
+        onToggle={fields.stage.onToggle}
+        onClear={fields.stage.onClear}
+      />
+      {canFilterByCompany ? (
+        <CompanySection
+          selected={values.companies}
+          names={names}
+          handlers={fields.company}
+        />
+      ) : null}
+      {showOwnerFilter ? (
+        <OwnerFilterSelect
+          module="DEALS"
+          selected={values.owners}
+          myId={myId}
+          nameOf={names.ownerName}
+          onToggle={fields.owner.onToggle}
+          onClear={fields.owner.onClear}
+        />
+      ) : null}
+      <TagFilterSelect
+        selected={values.tags}
+        nameOf={names.tagName}
+        onToggle={fields.tag.onToggle}
+        onClear={fields.tag.onClear}
+      />
+      <FilterSelect
+        label="Records"
+        options={RECORD_OPTIONS}
+        value={values.archived ? "archived" : "active"}
+        defaultValue="active"
+        onChange={(next) =>
+          setParams({ view: next === "archived" ? "archived" : null })
+        }
+      />
+    </FilterPanel>
+  );
+}

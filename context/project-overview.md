@@ -46,7 +46,7 @@ This mirrors the standard CRM sales flow used by tools such as Zoho: lead conver
 | Sales / Account Executive | Own leads, deals, quotations, clients; records payments and attaches invoices for own clients if permitted |
 | Accountant / Service Staff | Works assigned service cycles (VAT filing etc.), uploads documents, no pricing access                 |
 
-Built-in roles are seeded defaults. Companies can add roles and configure `View`, `Add`, `Edit`, `Delete`, `Import`, `Export`, `Assign`, `Send`, `Configure` per module with Own / Team / Company scope. Every user has one role and one optional reporting manager. The API is the source of truth for permissions; UI checks are presentation only.
+Built-in roles are seeded defaults. Roles & Permissions are managed by the Super Admin only (developer decision, 2026-12-14): the Super Admin can add roles and configure `View`, `Add`, `Edit`, `Delete`, `Import`, `Export`, `Assign`, `Send`, `Configure` per module with Own / Team / Company scope. Every user has one role and one optional reporting manager. The API is the source of truth for permissions; UI checks are presentation only.
 
 ---
 
@@ -58,7 +58,7 @@ Built-in roles are seeded defaults. Companies can add roles and configure `View`
 /leads, /leads/[id]             → Leads, follow-ups, convert
 /deals, /deals/[id]             → Pipeline board + list; quotation/proforma/payment/invoice tabs
 /quotations                     → All quotations with status
-/accounts, /accounts/[id]       → All outside companies (prospects + clients): contacts, deals, timeline
+/companies, /companies/[id]     → All outside companies (prospects + clients): contacts, deals, timeline (labelled "Companies"; API and model are Account)
 /clients, /clients/[id]         → Onboarded clients only (accounts ACTIVE / PAUSED / CHURNED): overview, contacts, engagement, services,
                                   billing cycles, documents, timeline
 /contacts, /contacts/[id]
@@ -70,7 +70,8 @@ Built-in roles are seeded defaults. Companies can add roles and configure `View`
 /settings/services              → Service catalog and packages
 /settings/reminders             → Reminder rules (who, when, what channel)
 /settings/templates             → Quotation / proforma / email templates
-/settings/lead-sources          → Sources and tags
+/settings/lead-sources          → Lead sources and their order
+/settings/tags                  → Tags: names, colours, merge, delete
 /settings/users, /settings/roles, /settings/company (VAT rate, currency, bank details, branding)
 /profile
 ```

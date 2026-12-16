@@ -1,0 +1,96 @@
+import { resolve } from 'node:path';
+import { validateEnv } from './env';
+
+const good = {
+  DATABASE_URL: 'postgresql://user:pw@localhost:5432/db',
+  CLIENT_URL: 'http://localhost:3000',
+  JWT_ACCESS_SECRET: 's'.repeat(40),
+};
+
+function messageOf(source: Record<string, string | undefined>): string {
+  try {
+    validateEnv(source);
+  } catch (e) {
+    return (e as Error).message;
+  }
+  throw new Error('expected validateEnv to throw');
+}
+
+describe('validateEnv', () => {
+  it('defaults private storage in development and requires an absolute path in production', () => {
+    expect(validateEnv(good).storagePath).toBe(resolve('private-uploads'));
+    expect(validateEnv({ ...good, STORAGE_PATH: 'uploads' }).storagePath).toBe(
+      resolve('uploads'),
+    );
+    expect(messageOf({ ...good, NODE_ENV: 'production' })).toContain(
+      'STORAGE_PATH is required in production',
+    );
+    expect(
+      messageOf({ ...good, NODE_ENV: 'production', STORAGE_PATH: 'uploads' }),
+    ).toContain('STORAGE_PATH must be an absolute path');
+    expect(
+      validateEnv({
+        ...good,
+        NODE_ENV: 'production',
+        SMTP_HOST: 'localhost',
+        SMTP_PORT: '25',
+        SMTP_FROM: 'dev@example.test',
+        STORAGE_PATH: resolve('uploads'),
+      }).storagePath,
+    ).toBe(resolve('uploads'));
+  });
+
+  it('accepts a valid environment', () => {
+    const env = validateEnv({ ...good, TRUST_PROXY_HOPS: '1', PORT: '4000' });
+    expect(env.trustProxyHops).toBe(1);
+    expect(env.port).toBe(4000);
+  });
+
+  it('names a missing JWT_ACCESS_SECRET', () => {
+    expect(messageOf({ ...good, JWT_ACCESS_SECRET: undefined })).toContain(
+      'JWT_ACCESS_SECRET',
+    );
+  });
+
+  it('names a short secret without echoing its value', () => {
+    const msg = messageOf({ ...good, JWT_ACCESS_SECRET: 'shortsecret' });
+    expect(msg).toContain('JWT_ACCESS_SECRET');
+    expect(msg).not.toContain('shortsecret');
+  });
+
+  it('rejects a negative TRUST_PROXY_HOPS by name', () => {
+    const msg = messageOf({ ...good, TRUST_PROXY_HOPS: '-1' });
+    expect(msg).toContain('TRUST_PROXY_HOPS');
+    expect(msg).not.toContain('-1');
+  });
+
+  it('names missing DATABASE_URL and CLIENT_URL', () => {
+    const msg = messageOf({ JWT_ACCESS_SECRET: good.JWT_ACCESS_SECRET });
+    expect(msg).toContain('DATABASE_URL');
+    expect(msg).toContain('CLIENT_URL');
+  });
+
+  it('defaults PORT to 4000 when unset or blank', () => {
+    expect(validateEnv({ ...good }).port).toBe(4000);
+    expect(validateEnv({ ...good, PORT: '  ' }).port).toBe(4000);
+  });
+
+  it.each(['abc', '0', '-5', '3.5', '80x'])(
+    'rejects PORT=%s without echoing the value',
+    (value) => {
+      const msg = messageOf({ ...good, PORT: value });
+      expect(msg).toContain('PORT must be a positive integer');
+      expect(msg).not.toContain(`PORT=${value}`);
+      expect(msg.replace('PORT must be a positive integer', '')).not.toContain(
+        value,
+      );
+    },
+  );
+
+  it('strips trailing slashes from CLIENT_URL', () => {
+    expect(
+      validateEnv({ ...good, CLIENT_URL: 'http://localhost:3000///' })
+        .clientUrl,
+    ).toBe('http://localhost:3000');
+  });
+});

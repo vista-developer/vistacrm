@@ -1,0 +1,85 @@
+import 'dotenv/config';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { PrismaClient } from './../src/generated/prisma/client';
+import { readSeedEnv, runSeed, SeedEnvError } from './seed/run-seed';
+import { seedDevAccounts } from './seed/seed-dev-accounts';
+import { seedDevContacts } from './seed/seed-dev-contacts';
+import { seedDevDeals } from './seed/seed-dev-deals';
+import { seedDevLeads } from './seed/seed-dev-leads';
+
+async function main(): Promise<void> {
+  // 1. Validate env before touching the DB.
+  const env = readSeedEnv(process.env);
+  if (!process.env.DATABASE_URL) {
+    throw new SeedEnvError('Missing required env variable(s): DATABASE_URL');
+  }
+  const prisma = new PrismaClient({
+    adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
+  });
+  try {
+    const s = await runSeed(prisma, env);
+    console.log('Seed complete');
+    console.log(
+      `  company: ${s.companyId} (${s.companyCreated ? 'created' : 'skipped, exists'})`,
+    );
+    console.log(
+      `  roles: ${s.roleCodes.join(', ')} (${s.rolesCreated} created, ${s.roleCodes.length - s.rolesCreated} skipped)`,
+    );
+    console.log(
+      `  permission rows per role: ${JSON.stringify(s.permissionRows)} (${s.permissionRowsCreated} created)`,
+    );
+    console.log(`  default role: ${s.defaultRoleCode}`);
+    console.log(
+      `  admin: ${s.adminEmail} (${s.adminCreated ? 'created' : 'skipped, exists'})`,
+    );
+    console.log(
+      `  currency setting: ${s.currencySettingCreated ? 'created' : 'skipped, exists'}`,
+    );
+    console.log(`  lead sources: ${s.leadSourcesCreated} created`);
+    console.log(
+      `  pipeline: ${s.pipelineCreated ? 'created' : 'skipped, exists'}`,
+    );
+    const d = await seedDevAccounts(prisma, s.adminEmail);
+    console.log(
+      d.skipped
+        ? '  dev accounts: skipped (production)'
+        : `  dev accounts: ${d.accountsCreated} created, ${d.accountsExisting} existing; tags: ${d.tagsCreated} created, ${d.tagsExisting} existing`,
+    );
+    const c = await seedDevContacts(prisma, s.adminEmail);
+    console.log(
+      c.skipped
+        ? '  dev contacts: skipped (production)'
+        : `  dev contacts: ${c.contactsCreated} created, ${c.contactsExisting} existing, ${c.contactsSkippedNoCompany} skipped (company missing or archived)`,
+    );
+    const l = await seedDevLeads(prisma, s.adminEmail);
+    console.log(
+      l.skipped
+        ? '  dev leads: skipped (production)'
+        : `  dev leads: ${l.leadsCreated} created, ${l.leadsExisting} existing, ${l.leadsSkippedNoSource} skipped (no source); notes: ${l.notesCreated} created; tag links: ${l.tagLinksCreated} created`,
+    );
+    const dl = await seedDevDeals(prisma, s.adminEmail);
+    console.log(
+      dl.skipped
+        ? '  dev deals: skipped (production, or no pipeline)'
+        : `  dev deals: ${dl.dealsCreated} created, ${dl.dealsExisting} existing, ${dl.dealsSkippedNoCompany} skipped (company missing or archived); stage history rows: ${dl.historyRowsCreated} created`,
+    );
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
+main().catch((err: unknown) => {
+  if (err instanceof SeedEnvError) {
+    console.error(`Seed failed: ${err.message}`);
+  } else {
+    // Database/driver messages can leak host or user from DATABASE_URL.
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String(err.code)
+        : undefined;
+    console.error(
+      `Seed failed (database error)${code ? ` [code: ${code}]` : ''}`,
+    );
+  }
+  process.exit(1);
+});

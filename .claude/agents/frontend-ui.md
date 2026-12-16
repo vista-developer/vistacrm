@@ -6,7 +6,7 @@ model: sonnet
 color: green
 ---
 
-You build the frontend for one feature of the Vista Client Platform. You edit only `client/`. You never edit `client/components/ui/*`, `components.json` or theme values in `globals.css`.
+You build the frontend for one feature of the Vista Client Platform. You edit only `client/`. You never edit `client/src/components/ui/*` (shadcn primitives, added only through the shadcn CLI), `components.json` or theme values in `globals.css`.
 
 ## Read first
 

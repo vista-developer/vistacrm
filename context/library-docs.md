@@ -22,9 +22,9 @@ Short, verified notes on installed libraries. Add a section after reading the in
 - Repeatable reminder job registered on module init; use stable job ids so restarts do not duplicate schedules.
 - `ioredis` connections for BullMQ need `maxRetriesPerRequest: null`.
 
-## csv-parse and libphonenumber-js
+## csv-parse and google-libphonenumber
 - Parse as a stream with a row cap (`IMPORT_MAX_ROWS`); trim headers; map known header aliases to fields.
-- Normalize phone with an explicit default country from Settings; keep the raw value for display.
+- Phones are validated with `google-libphonenumber` (`isValidNumber`, default region AE until Settings provides one) and stored as E.164. The server decides; the client (`PhoneInput`, `react-phone-input-2`) checks the same way and loads the library lazily because it is large.
 
 ## Next.js
 - Read the installed version's docs before using routing, caching or metadata APIs.
@@ -51,10 +51,20 @@ Short, verified notes on installed libraries. Add a section after reading the in
 - Server-side only; build a shared renderer for quotation and proforma (header, company profile/TRN, line items, VAT, totals, terms, bank details). Embed fonts needed for the chosen language; render the "PROFORMA - NOT A TAX INVOICE" label on proformas.
 
 ## nodemailer
-- Transport from company `MAIL` setting (SMTP credentials stored encrypted, never returned by ordinary reads). Wrap sends with timeouts and record failures on the reminder/send record.
+- Target: transport from company `MAIL` setting (SMTP credentials stored encrypted, never returned by ordinary reads). Wrap sends with timeouts and record failures on the reminder/send record.
+- v1 (developer decision, 2026-12-14): transport comes from `SMTP_*` env vars until the Settings feature moves it to the `MAIL` Setting. Port 465 → `secure: true`; otherwise STARTTLS, with `requireTLS` in production. Connection, greeting and socket timeouts are set from constants.
 
 ## @nestjs/event-emitter
 - Use async listeners with try/catch; a failing listener must not fail the emitting request. Event names are constants in `common/events.ts`.
 
 ## Tally (manual in v1)
 - No API integration. `ManualTallyProvider` accepts an uploaded PDF plus entered invoice number/date/amounts. A future provider implements the same `AccountingProvider` interface.
+
+## shadcn sidebar (base-maia, Base UI)
+- Verified 2026-12-14 from the generated `client/src/components/ui/sidebar.tsx`. State cookie `sidebar_state` (`true`/`false`, `path=/`, max-age 7 days), written from client JS; the protected layout reads it with `cookies()` inside Suspense and passes `defaultOpen` so a collapsed sidebar does not flash open.
+- Toggle shortcut `Ctrl/Cmd + B`. Mobile below 768px (`use-mobile.ts`, rewritten with `useSyncExternalStore` to satisfy lint; same breakpoint). Widths: 16rem expanded, 18rem mobile sheet, 3rem icon rail. App uses `collapsible="icon"` + `SidebarRail`.
+- Base UI primitives have no `asChild`: use `render={<Link />}` on `SidebarMenuButton`, `DropdownMenuTrigger`, `DropdownMenuItem`.
+- No built-in `TooltipProvider` (AppShell wraps one). `SidebarInset` renders a `<main>`; the app does not use it, to keep a single `main#main` landmark.
+
+## next-themes
+- `ThemeProvider` in the root layout: `attribute="class"`, `defaultTheme="system"`, `enableSystem`, `disableTransitionOnChange`; `<html suppressHydrationWarning>`.

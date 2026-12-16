@@ -1,0 +1,177 @@
+import { isAbsolute, resolve } from 'node:path';
+
+export type SmtpConfig = {
+  host: string;
+  port: number;
+  /** Implicit TLS; true only for port 465. */
+  secure: boolean;
+  auth: { user: string; pass: string } | null;
+  from: string;
+};
+
+export type Env = {
+  smtp: SmtpConfig | null;
+  databaseUrl: string;
+  clientUrl: string;
+  jwtAccessSecret: string;
+  trustProxyHops: number;
+  port: number;
+  /** Absolute folder for private uploads. */
+  storagePath: string;
+};
+
+const DEFAULT_PORT = 4000;
+const MIN_JWT_SECRET_LENGTH = 32;
+
+function isBlank(value: string | undefined): value is undefined {
+  return value === undefined || value.trim() === '';
+}
+
+const SMTP_IMPLICIT_TLS_PORT = 465;
+const MAX_PORT = 65535;
+
+/**
+ * Reads SMTP_* variables. Pushes problems (naming variables, never values) and
+ * returns null when SMTP is unset or invalid.
+ */
+export function readSmtpConfig(
+  source: Record<string, string | undefined>,
+  problems: string[] = [],
+): SmtpConfig | null {
+  const host = source.SMTP_HOST;
+  const rawPort = source.SMTP_PORT;
+  const from = source.SMTP_FROM;
+  const user = source.SMTP_USER;
+  const pass = source.SMTP_PASS;
+  const isProduction = source.NODE_ENV === 'production';
+
+  const anyCore = !isBlank(host) || !isBlank(rawPort) || !isBlank(from);
+  const anyAuth = !isBlank(user) || !isBlank(pass);
+
+  if (!anyCore && !anyAuth) {
+    if (isProduction) {
+      problems.push(
+        'SMTP_HOST, SMTP_PORT and SMTP_FROM are required in production',
+      );
+    }
+    return null;
+  }
+
+  const before = problems.length;
+  if (isBlank(host) || isBlank(rawPort) || isBlank(from)) {
+    problems.push('SMTP_HOST, SMTP_PORT and SMTP_FROM must be set together');
+  }
+  if (isBlank(user) !== isBlank(pass)) {
+    problems.push('SMTP_USER and SMTP_PASS must be set together');
+  }
+
+  let port = 0;
+  if (!isBlank(rawPort)) {
+    const trimmed = rawPort.trim();
+    port = /^\d+$/.test(trimmed) ? Number(trimmed) : 0;
+    if (port < 1 || port > MAX_PORT) {
+      problems.push('SMTP_PORT must be an integer between 1 and 65535');
+    }
+  }
+
+  if (problems.length > before) return null;
+
+  return {
+    host: (host as string).trim(),
+    port,
+    secure: port === SMTP_IMPLICIT_TLS_PORT,
+    auth: isBlank(user) ? null : { user: user, pass: pass as string },
+    from: (from as string).trim(),
+  };
+}
+
+const DEFAULT_STORAGE_FOLDER = 'private-uploads';
+
+/**
+ * Folder for private uploads. Required and absolute in production. Elsewhere
+ * it defaults to `private-uploads` in the server folder, and a relative value
+ * is read from there. Pushes problems and returns null when it is unusable.
+ */
+export function readStoragePath(
+  source: Record<string, string | undefined>,
+  problems: string[] = [],
+): string | null {
+  const raw = source.STORAGE_PATH;
+  const isProduction = source.NODE_ENV === 'production';
+  if (isBlank(raw)) {
+    if (isProduction) {
+      problems.push('STORAGE_PATH is required in production');
+      return null;
+    }
+    return resolve(process.cwd(), DEFAULT_STORAGE_FOLDER);
+  }
+  const trimmed = raw.trim();
+  if (isProduction && !isAbsolute(trimmed)) {
+    problems.push('STORAGE_PATH must be an absolute path in production');
+    return null;
+  }
+  return resolve(process.cwd(), trimmed);
+}
+
+/**
+ * Validates required environment variables at startup. Error messages name the
+ * variable and never include its value.
+ */
+export function validateEnv(
+  source: Record<string, string | undefined> = process.env,
+): Env {
+  const problems: string[] = [];
+
+  const databaseUrl = source.DATABASE_URL;
+  if (isBlank(databaseUrl)) problems.push('DATABASE_URL is required');
+
+  const clientUrl = source.CLIENT_URL;
+  if (isBlank(clientUrl)) problems.push('CLIENT_URL is required');
+
+  const jwtAccessSecret = source.JWT_ACCESS_SECRET;
+  if (isBlank(jwtAccessSecret)) {
+    problems.push('JWT_ACCESS_SECRET is required');
+  } else if (jwtAccessSecret.length < MIN_JWT_SECRET_LENGTH) {
+    problems.push(
+      `JWT_ACCESS_SECRET must be at least ${MIN_JWT_SECRET_LENGTH} characters`,
+    );
+  }
+
+  let trustProxyHops = 0;
+  const rawHops = source.TRUST_PROXY_HOPS;
+  if (rawHops !== undefined && rawHops.trim() !== '') {
+    if (!/^\d+$/.test(rawHops.trim())) {
+      problems.push('TRUST_PROXY_HOPS must be an integer >= 0');
+    } else {
+      trustProxyHops = Number(rawHops.trim());
+    }
+  }
+
+  let port = DEFAULT_PORT;
+  const rawPort = source.PORT;
+  if (rawPort !== undefined && rawPort.trim() !== '') {
+    const parsed = Number(rawPort.trim());
+    if (!/^\d+$/.test(rawPort.trim()) || parsed < 1) {
+      problems.push('PORT must be a positive integer');
+    } else {
+      port = parsed;
+    }
+  }
+
+  const smtp = readSmtpConfig(source, problems);
+  const storagePath = readStoragePath(source, problems);
+
+  if (problems.length > 0) {
+    throw new Error(`Invalid environment: ${problems.join('; ')}`);
+  }
+
+  return {
+    smtp,
+    databaseUrl: databaseUrl as string,
+    clientUrl: (clientUrl as string).trim().replace(/\/+$/, ''),
+    jwtAccessSecret: jwtAccessSecret as string,
+    trustProxyHops,
+    port,
+    storagePath: storagePath as string,
+  };
+}

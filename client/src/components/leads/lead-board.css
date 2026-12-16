@@ -1,0 +1,20 @@
+/*
+ * Quiet scrollbars for the leads board. Thin, transparent track, thumb from the border token.
+ * The board's own bar shows when the columns do not fit. A column's bar shows only while the
+ * pointer is over it or focus is inside; the gutter stays reserved, so nothing shifts. Touch
+ * scrolling is not affected.
+ */
+.lead-board-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.lead-board-column-scroll {
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
+  scrollbar-color: transparent transparent;
+}
+.lead-board-column-scroll:hover,
+.lead-board-column-scroll:focus-within {
+  scrollbar-color: var(--border) transparent;
+}

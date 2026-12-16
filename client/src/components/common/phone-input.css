@@ -1,0 +1,132 @@
+/*
+ * Theme for react-phone-input-2. Every selector starts with `.react-tel-input.phone-input`, which
+ * only exists inside PhoneInput, so nothing leaks. The library stylesheet (also scoped to
+ * `.react-tel-input`) supplies the structure and the embedded flag sprite; this file restyles it
+ * with our tokens only. The country list is moved to position: fixed by PhoneInput so the sheet's
+ * scrolling body cannot clip it.
+ */
+@reference "../../app/globals.css";
+
+.react-tel-input.phone-input {
+  font-family: inherit;
+  font-size: inherit;
+  width: 100%;
+}
+
+/* Input, matching our Input. */
+.react-tel-input.phone-input .form-control {
+  @apply h-9 w-full min-w-0 rounded-4xl border border-input bg-input/30 py-1 pe-3 text-base text-foreground shadow-none transition-colors outline-none md:text-sm;
+  padding-inline-start: 4.25rem;
+  line-height: 1.25rem;
+}
+.react-tel-input.phone-input .form-control::placeholder {
+  @apply text-muted-foreground;
+}
+.react-tel-input.phone-input .form-control:focus,
+.react-tel-input.phone-input .form-control.open {
+  @apply border-ring ring-[3px] ring-ring/50 shadow-none;
+  border-radius: calc(var(--radius) * 2.6);
+}
+.react-tel-input.phone-input .form-control[aria-invalid="true"] {
+  @apply border-destructive ring-[3px] ring-destructive/20;
+}
+.react-tel-input.phone-input .form-control:disabled {
+  @apply pointer-events-none cursor-not-allowed opacity-50;
+}
+
+/* Flag button: inside the same control, with a hairline divider. */
+.react-tel-input.phone-input .flag-dropdown,
+.react-tel-input.phone-input .flag-dropdown.open {
+  @apply rounded-s-4xl border-0 bg-transparent;
+  inset-block: 1px;
+  inset-inline-start: 1px;
+}
+.react-tel-input.phone-input .selected-flag {
+  @apply rounded-s-4xl bg-transparent outline-none;
+  width: 3.5rem;
+  padding: 0 0 0 0.875rem;
+}
+.react-tel-input.phone-input .selected-flag:hover,
+.react-tel-input.phone-input .flag-dropdown.open .selected-flag {
+  @apply bg-muted/60;
+}
+.react-tel-input.phone-input .selected-flag:focus-visible {
+  @apply ring-2 ring-ring/50 ring-inset;
+}
+.react-tel-input.phone-input .flag-dropdown::after {
+  content: "";
+  position: absolute;
+  inset-block: 0.5rem;
+  inset-inline-end: 0;
+  width: 1px;
+  @apply bg-border;
+  pointer-events: none;
+}
+.react-tel-input.phone-input .selected-flag .arrow {
+  @apply border-t-muted-foreground;
+  border-left-color: transparent;
+  border-right-color: transparent;
+  margin-top: -2px;
+  left: 24px;
+}
+.react-tel-input.phone-input .selected-flag .arrow.up {
+  border-top-color: transparent;
+  @apply border-b-muted-foreground;
+}
+
+/* Country list: our popover. */
+.react-tel-input.phone-input .country-list {
+  @apply z-[60] m-0 overflow-x-hidden overflow-y-auto overscroll-contain rounded-2xl bg-popover p-1 text-sm text-popover-foreground shadow-2xl ring-1 ring-foreground/5;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+  width: auto;
+  max-height: 18rem;
+  border: 0;
+}
+.react-tel-input.phone-input .country-list::-webkit-scrollbar {
+  width: 0.5rem;
+}
+.react-tel-input.phone-input .country-list::-webkit-scrollbar-thumb {
+  @apply rounded-full bg-border;
+}
+.react-tel-input.phone-input .country-list .search {
+  @apply sticky top-0 z-10 m-0 bg-popover p-1 pb-2;
+}
+.react-tel-input.phone-input .country-list .search-box {
+  @apply m-0 h-9 w-full rounded-4xl border-0 bg-input/30 px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground;
+  line-height: 1.25rem;
+}
+.react-tel-input.phone-input .country-list .search-box:focus {
+  @apply ring-[3px] ring-ring/50;
+}
+.react-tel-input.phone-input .country-list .country {
+  @apply flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm;
+}
+.react-tel-input.phone-input .country-list .country .flag {
+  @apply m-0 shrink-0;
+  position: static;
+  margin-top: 0;
+}
+.react-tel-input.phone-input .country-list .country .country-name {
+  @apply m-0 min-w-0 flex-1 truncate;
+}
+.react-tel-input.phone-input .country-list .country .dial-code {
+  @apply tabular-nums text-muted-foreground;
+}
+.react-tel-input.phone-input .country-list .country:hover,
+.react-tel-input.phone-input .country-list .country.highlight {
+  @apply bg-accent text-accent-foreground;
+}
+.react-tel-input.phone-input .country-list .country.highlight .dial-code,
+.react-tel-input.phone-input .country-list .country:hover .dial-code {
+  @apply text-accent-foreground;
+}
+.react-tel-input.phone-input .country-list .country.active {
+  @apply bg-muted font-medium;
+}
+.react-tel-input.phone-input .country-list .divider {
+  @apply mx-1 my-1 border-b border-border/50 p-0;
+}
+.react-tel-input.phone-input .country-list .no-entries-message {
+  @apply px-3 py-2 text-sm text-muted-foreground;
+}

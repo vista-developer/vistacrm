@@ -5,6 +5,12 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   reactCompiler: true,
+  async redirects() {
+    return [
+      { source: "/accounts", destination: "/companies", permanent: false },
+      { source: "/accounts/:id", destination: "/companies/:id", permanent: false },
+    ];
+  },
   turbopack: {
     rules: {
       "*.css": {

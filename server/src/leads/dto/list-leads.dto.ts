@@ -1,0 +1,91 @@
+import { Transform, Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
+import {
+  MAX_LIST_FILTER_ITEMS,
+  toBool,
+  toList,
+  trimString,
+} from '../../common/transforms';
+import { LeadStatus } from '../../generated/prisma/client';
+
+export const LEAD_SORTS = [
+  'name',
+  '-name',
+  'createdAt',
+  '-createdAt',
+  'updatedAt',
+  '-updatedAt',
+] as const;
+export type LeadSort = (typeof LEAD_SORTS)[number];
+
+const LEAD_STATUS_VALUES: readonly LeadStatus[] = Object.values(LeadStatus);
+
+export class ListLeadsDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page: number = 1;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit: number = 25;
+
+  @IsOptional()
+  @Transform(trimString)
+  @IsString()
+  @MaxLength(120)
+  search?: string;
+
+  @IsOptional()
+  @Transform(toList)
+  @IsArray()
+  @ArrayMaxSize(MAX_LIST_FILTER_ITEMS)
+  @IsUUID('4', { each: true })
+  ownerIds?: string[];
+
+  @IsOptional()
+  @Transform(toList)
+  @IsArray()
+  @ArrayMaxSize(MAX_LIST_FILTER_ITEMS)
+  @IsUUID('4', { each: true })
+  tagIds?: string[];
+
+  @IsOptional()
+  @Transform(toList)
+  @IsArray()
+  @ArrayMaxSize(MAX_LIST_FILTER_ITEMS)
+  @IsUUID('4', { each: true })
+  sourceIds?: string[];
+
+  @IsOptional()
+  @Transform(toList)
+  @IsArray()
+  @ArrayMaxSize(MAX_LIST_FILTER_ITEMS)
+  @IsIn(LEAD_STATUS_VALUES, { each: true })
+  statuses?: LeadStatus[];
+
+  @IsOptional()
+  @Transform(toBool)
+  @IsBoolean()
+  archived: boolean = false;
+
+  @IsOptional()
+  @IsIn(LEAD_SORTS)
+  sort: LeadSort = '-createdAt';
+}

@@ -2,6 +2,30 @@
 
 Newest entries first. Each entry: date, what changed, validation performed (tests, TypeScript, lint, builds, manual checks), and anything not verified.
 
+## 2026-12-16 · Feature 10 Leads
+
+- Completed the Leads list and detail routes and linked the existing filters, form, reassignment and History. The detail page brings contact actions, status, needs and form answers, notes and files together. Mobile uses a separate action bar above the bottom navigation.
+- Server modules cover scoped lead CRUD, duplicate checks, source options, ownership, notes, and private attachments. Accounts, Contacts and Leads use the same tag link writer. Undo uses a lead version in the optional `If-Match` header, checked under the row lock.
+- Client TypeScript, lint and production build passed. The production build used a temporary copy with a synthetic API URL to avoid environment files. Server TypeScript, lint and build passed. All 143 unit tests passed across 27 suites.
+- The built server booted on an ephemeral loopback port with synthetic configuration. Health returned 200 and all 17 feature routes returned 401 without a session. CORS allowed `If-Match` and exposed the download disposition header. The Multer size error passed through the exception filter as JSON 413. The server was closed after this check.
+- Lead History now opens in the Activity tab beside Overview. The scroll area groups entries by date and fetches older entries automatically.
+- The developer tested lead CRUD in the browser, reported it working, and approved closing feature 10. Individual results for the rest of the plan 10 checklist were not reported. The combined database and concurrency checks remain pending.
+- Reviewed with feature 11 (invariant-reviewer, one pass on 10 and 11): no blockers, 1 should-fix and 8 notes, all fixed.
+- Board view added on 2026-12-16 at the developer's request (plan 10 section 10): a List and Board toggle (URL `layout=board|list`, remembered in `vista.leads.layout`), drag to change status with Undo, a reason dialog for Unqualified, and no drop on Converted. The orchestrator's reading found and fixed three problems: timers that could drop a newer move, Undo leaving the card in the wrong column, and saving the reason dialog cancelling the move just saved. Client `tsc`, lint and build passed after the last fix.
+- Board review and test: invariant-reviewer ran on the board with feature 12 on 2026-12-16 (no blockers; 4 should-fix and 1 nit, all fixed; see feature 12). The developer replied that they had tested the leads board and Deal stages, with no per-item results.
+- NOT verified for the board: a browser check by the orchestrator; a reviewer re-check of the fixes. NOT verified for lead files: an upload of exactly 10 MB.
+
+## 2026-12-15 · Ownership and reassignment
+
+- Companies and Contacts support single and bulk ownership changes, including archived records. A company can move with its visible contacts owned by the same previous owner. Settings > Users supports batch handover and optional handover after deactivation.
+- Companies and Contacts have a scoped History tab. Changes to companies, contacts, roles, users, teams and password resets append audit rows inside the same transactions. The assignee and their role are locked while eligibility is checked and ownership changes.
+- Server and client builds and lint passed. Server unit suite passed (104 tests). The HTTP health smoke passed with Node VM modules enabled.
+- Prisma migration status reported all 12 migrations applied. A rollback check on the development database covered assignee eligibility, permission denial, partial moves, stale owners, archived contacts, other contacts left with their owner, history field values and visibility, handover, and rejection of audit row edits and deletion. The truncation trigger was checked in the catalog. The temporary tenant was absent after rollback.
+- The Companies and Contacts screens use **Assigned to** for the person responsible, **Reassign** for the action, and **Assign to** in the picker.
+- 2026-12-16: marked done on the developer's decision, after an orchestrator check of the Codex build. The orchestrator read the ownership and audit modules, the changed parts of the accounts, contacts, users, teams, roles and password reset services, and the selection, reassign, hand-over, deactivate and History screens. No blockers. Re-run results: server `tsc` exit 0, lint clean, build OK, `npm test` 104 of 104 (18 suites), 12 migrations applied; client `tsc` exit 0, lint clean, build OK. The built server starts, and all six new routes return 401 without a login.
+- Leftover, resolved in feature 09: `server/src/common/authorization/can-reassign.ts` was not used (accounts and contacts compute `actions.reassign` inline) and was deleted in 09.
+- NOT verified: the manual test list in plan 08 section 7 (no results reported); a separate invariant-reviewer pass; `npm run test:db`; concurrent request races; password reset and admin audit flows through the browser.
+
 ## Template
 
 ```
@@ -12,10 +36,243 @@ Newest entries first. Each entry: date, what changed, validation performed (test
 - Validation: tests run, typecheck/lint/build results, manual checks. State explicitly what was NOT verified.
 ```
 
+## 2026-12-16 - Feature 12: Pipelines & Stages
+
+- Built one configurable pipeline of stages, each with a name, a chance to win and a type (OPEN, WON or LOST): add, rename, reorder by drag or Move up and Move down, and remove. Awaiting Payment, Won and Lost sit at the end, can be renamed, and cannot be moved or removed. Server (`server/src/pipelines/`: service, controller, DTOs, `stage-rules.ts` with its spec, module). Migrations `20261216170000_add_pipelines_and_stages` and `20261216170100_add_pipelines_constraints` (raw SQL constraints), both applied with `migrate deploy`. The seed creates the pipeline only when none exists. Client (`client/src/`): `components/pipelines/` (`StagesManagement`, `StageTable`, `StageBadge`) and `hooks/usePendingOrder.ts`, which lead sources also use. The full file list was not supplied; this list is partial.
+- Leads board fixes, reviewed with this feature: the drop target is `pointerWithin` only, so a drop on Converted no longer lands in a neighbour; a move ends only on a request that started after the save's own `fulfilledTimeStamp`; a column no longer shows the previous filter's leads after a failed load; a stale Unqualified lead no longer stays stuck; focus returns to the card's menu button after a menu move. Files include `components/leads/LeadBoard.tsx`, `components/leads/LeadsManagement.tsx`, `hooks/useLeadBoard.ts` and `hooks/useChangeLeadStatus.ts`.
+- Decisions:
+  - One pipeline for now.
+  - Awaiting Payment, Won and Lost are fixed at the end and can be renamed only, so the system stages stay in place for later features.
+  - Starting chances are 30, 60 and 90 for the default open stages.
+  - Stage colours follow the stage type (blue open, green won, red lost), not the stage name, so a renamed stage keeps its colour.
+  - The "Used for" text is chosen by type and system key, never by name.
+- Validation:
+  - Server: `tsc` exit 0, eslint exit 0, `npm run build` exit 0, `npm test` 169 of 169 pass (31 suites). `npx prisma migrate status` reports up to date.
+  - Client: `npx tsc --noEmit` exit 0, lint exit 0, `npm run build` exit 0. The build was rerun after the board fixes.
+  - Rolled-back script on the dev database against the real service: the seed run twice creates the pipeline once; add, reorder, rename and remove work; order is correct after a removed row; every refusal (stale order, fixed id in the order, duplicate name, Won probability, removing a fixed or the last stage, a 21st stage, another tenant) is refused as expected. Row counts were unchanged afterwards.
+  - invariant-reviewer, one pass on feature 12 and the leads board: no blockers. Feature 12 had no findings. The leads board had 4 should-fix and 1 nit, all fixed. The orchestrator read the fixes; the reviewer did not look at them again.
+  - Manual: the developer replied "yes I tested I think can move to 13" on 2026-12-16, after receiving test lists for Deal stages and the leads board. No step-by-step results were reported, so none are claimed.
+  - NOT verified: `npm run test:db`; e2e; real concurrent requests (stage reorder and remove, leads board moves); browser checks by the orchestrator; a reviewer re-check of the board fixes; the developer's per-item results.
+
+## 2026-12-16 - Feature 11: Lead Conversion
+
+- Converts a qualified lead into a company and a contact in one transaction, linking the lead's notes and files to the new records and recording the conversion. Routes: `POST /leads/:id/convert`, `GET /lead-conversions`. Server (`server/src/`): `conversion/` module, migration `20261216160000_add_lead_conversion`. Client (`client/src/`): `components/leads/ConvertLeadDialog.tsx`, `components/leads/ConvertedLeadRecords.tsx` (on the company and contact detail pages), `store/api/leadConversionApi.ts`. The full file list was not supplied; this list is partial.
+- Decisions:
+  - New companies and contacts keep the lead's assignee (plan 11).
+  - A retry creates no duplicates. Existing records keep their owner.
+  - Deal creation is not part of this feature; it follows in feature 13.
+- Validation:
+  - Migration `20261216160000_add_lead_conversion` was not applied when first checked. It was then applied with `migrate deploy`, and migration status is up to date.
+  - Server: `tsc` exit 0, eslint clean, `npm run build` OK, `npm test` 149 of 149 pass (29 suites).
+  - Client: `npx tsc --noEmit` exit 0, lint clean, `npm run build` OK.
+  - Rolled-back script on the dev database, against the real services, run twice: conversion creates the company and contact for the lead's assignee; notes and files are linked; audit rows are correct; a retry writes nothing; existing records keep their owner; staff scope is respected; every refusal is refused with nothing written; row counts unchanged.
+  - invariant-reviewer, one pass on features 10 and 11 together: no blockers, 1 should-fix and 8 notes, all fixed. The reviewer did not cover `ConvertLeadDialog.tsx` or `LeadHeader.tsx`. The orchestrator read the dialog's main logic only.
+  - The developer had it to test and then said "mark 11 as done" (2026-12-16).
+  - NOT verified: `npm run test:db`; e2e; real concurrent requests (retry and race behaviour); browser checks by the orchestrator; the reviewer's coverage of `ConvertLeadDialog.tsx` and `LeadHeader.tsx`.
+
+## 2026-12-16 - Feature 09: Lead Sources & Tags
+
+- Built the lead source list and the tag management pages in Settings, and tag colours shown wherever a tag appears. DB: migrations `20261216090000_add_lead_sources_and_tag_audit` (Prisma-generated) and `20261216090100_add_lead_sources_constraints` (raw SQL: name, lowercase and position CHECKs) are applied. 12 starting sources are seeded; the built-in key is on "Meta Ads", which replaces "Facebook and Instagram ads" (plan 09 Q2). Server (`server/src/`): `lead-sources/` module, tag management in `tags/` (rename, colour, merge, delete), audit rows for sources and tags, and `common/authorization/can-reassign.ts` deleted as unused. Client (`client/src/`): pages `settings/lead-sources` and `settings/tags`, `components/lead-sources/`, `components/tags/`, `components/common/TagBadge.tsx`, `components/common/TagPicker.tsx` (values by id, new names only for people with `LEADS.configure`), `lib/tag-colors.ts`, `store/api/leadSourcesApi.ts`, `store/api/tagsApi.ts`. The full file list was not supplied; this list is partial.
+- Decisions:
+  - Managing lead sources and tags needs `LEADS.configure`, which Admin and Super Admin already have. No new permission module (plan 09 Q1 A).
+  - Only people with `LEADS.configure` can create a tag from a company or contact form; the server refuses new names from everyone else (plan 09 Q4 B).
+  - Tags on a record are sent by id, with names only for new tags, so an open form cannot bring back a tag that was renamed or merged.
+  - Merge and delete add nothing to company or contact History; the change is logged once on the tag (plan 09 Q6 A).
+  - After the developer's first test, tags are coloured as a whole (soft background, darker text of the same hue, at least 4.5:1 in both themes) with no icon. A tag without a colour stays neutral. This replaces Q5 A for tags only.
+  - Lead sources are reordered by drag or by Move up and Move down; the "Built in" label is removed. Meta Ads can be renamed or deactivated but not deleted.
+- Validation:
+  - Server: `tsc`, `npm run lint` and `npm run build` pass. `npm test`: 117 of 117 pass (21 suites).
+  - Client: `npx tsc --noEmit`, `npm run lint` and `npm run build` pass.
+  - Rolled-back script on the dev database: rename, merge, delete, staff refusal, reorder, stale order, the built-in limit and the last-active limit gave the expected results. Row counts were unchanged afterwards.
+  - Manual: the developer tested the feature by hand and replied "start review" with three change requests (drag reorder, remove the "Built in" label, colour the whole tag). After those were built, the developer replied "09 is done" (2026-12-16). Per-item results were not reported, so none are claimed.
+  - invariant-reviewer: one pass, no blockers, 1 should-fix and 7 notes; all fixed except one note, which is deferred to feature 10: accounts and contacts write `EntityTag` directly, and one shared `TagsService` method should do it. The reviewer read code only and did not cover the list, tag badge, picker and merge files, which were changing while the review ran; the orchestrator read the main drag and colour code. The same pass covered feature 08's ownership and audit server code briefly (no blockers; return types added).
+  - NOT verified: `npm run test:db`; e2e; real concurrency (races, deadlock retry); the reviewer's coverage of the list, tag badge, picker and merge files; orchestrator browser checks; per-item manual results. The combined test pass list is in Open decisions.
+
+## 2026-12-15 - Feature 07a: Multi-select list filters
+
+- Contacts and Companies list filters take several values per field (any of them matches; fields combine with AND; scope unchanged). No Prisma changes. Server (`server/src/`): `GET /contacts` takes `ownerIds`, `tagIds`, `accountIds`, `roles` and `noAccount`; `GET /accounts` takes `ownerIds`, `tagIds`, `statuses` and `industries`; shared `toList` in `common/transforms.ts` with its spec. The old singular params are removed and now return 400. Client (`client/src/`): `components/common/MultiFilterSelect.tsx`, `lib/list-params.ts`, `listFilterChips` in `components/common/ActiveFilterChips.tsx`, rewritten `hooks/useSelectedFilterNames.ts` and `hooks/useUrlQuery.ts` (`setParams` accepts a function of the latest pending query and returns `latestParams`; the pending queue is dropped on leaving the route), and `OwnerFilterSelect`, `TagFilterSelect` and the filter panels. URL keys are unchanged and stay singular. The full file list was not supplied; this list is partial.
+- Decisions:
+  - Records (Active / Archived) stays single choice. Users and Teams keep their filters.
+  - Quick ticks are sent as add or remove changes built on the latest pending query, so two ticks in one field are not lost.
+  - Chips: one per value up to 3 values per field; more gives one "Owner: 5 selected" chip that clears the field.
+  - Standing rule for later lists is in `ui-rules.md` and `code-standards.md`.
+- Validation:
+  - Server: `tsc` exit 0, `npm run lint` clean, `npm run build` OK, `npm test` 98 of 98 pass (16 suites).
+  - Client: `npx tsc --noEmit` exit 0, `npm run lint` clean, `npm run build` OK.
+  - Manual: the developer tested the filters by hand and replied "filters work". Per-item results were not recorded, so none are claimed.
+  - Review: no separate invariant-reviewer pass was run. The orchestrator read the main server and client code. Marked done on the developer's decision, as an exception to the reviewer gate.
+  - NOT verified: `npm run test:db`; e2e; automated browser tests; multi-value filters never widen Own or Team scope; `accountIds` without `ACCOUNTS.view` returns nothing; `noAccount` together with `accountIds`. These are on the combined test pass list (Open decisions).
+
+## 2026-12-15 - Feature 07: Contacts
+
+- Built the Contacts model and screens. DB: migrations `20261215120000_add_contacts` (Prisma-generated) and `20261215120100_add_contacts_constraints` (raw SQL: partial unique index `Contact_one_primary_per_account`, 6 CHECKs, and `EntityTag` now requires exactly one of `accountId` or `contactId`); dev seed `prisma/seed/seed-dev-contacts.ts` (12 sample contacts, idempotent, dev only). Applied to the dev DB with `migrate diff` and `migrate deploy`, because `migrate dev` needs an interactive shell. Server (`server/src/`): `contacts/` (GET `/contacts`, `/contacts/duplicates`, `/contacts/:id`; POST, PATCH, archive and unarchive), `AccountsService.lockForLink`, `common/errors/field-error.ts`, `common/normalize/phone-search.ts`. Client (`client/src/`): `store/api/contactsApi.ts`, `components/contacts/*`, pages `/contacts` and `/contacts/[id]`, a teal nav item, and a Contacts tab on the company page. The full file list was not supplied; this list is partial.
+- Decisions:
+  - Plan 07 section 9: the developer accepted all recommended answers on 2026-12-15.
+  - Review fixes: role flags are decided from the request, not from a read taken before the lock; tags are written after the guarded row write (contacts and accounts); phone search re-checks the 3-digit minimum after zeros are stripped; the company Contacts tab shows an error with Retry when a page fails; a role box can be ticked again after a mis-click on a hidden or archived company; company, role and parent-company errors are linked with `aria-describedby`; filter chips keep the picked company, owner or tag name.
+  - Known limits (accepted): an unrecognised unique conflict returns a generic 409; a phone-like search searches phones only; after a reload a filter chip can show the generic label "Selected company" when the value is outside the first 50 options; the Contacts and Companies lists replace rows with an error if a background refresh of the current page fails.
+- Validation:
+  - Server: `tsc` exit 0, `npm run lint` clean, `npm run build` OK, `npm test` 94 of 94 pass. Run by the orchestrator after the review fixes.
+  - Client: `npx tsc --noEmit` exit 0, `npm run lint` clean, `npm run build` OK, with routes `/contacts` and `/contacts/[id]` built.
+  - Manual: the developer tested the manual test list as built and replied "start the review" when everything worked. Individual items were not recorded separately.
+  - invariant-reviewer: one pass, no blockers. 3 should-fix and 4 nits, all fixed after the manual test. The fixes were checked by typecheck, lint, build and unit tests. The developer then tested the fixes by hand and reported "tested all working fine" (2026-12-15).
+  - NOT verified: `npm run test:db`; the contacts e2e suites; automated browser tests; contact scope per role; primary races; the DB constraints; simultaneous tag edits; archive and unarchive by role; Companies regression after the shared code moved. All are on the combined test pass list (Open decisions).
+
+## 2026-12-15 - Feature 06: Accounts (shown as Companies)
+
+- Built the Accounts model and the Companies screens. Server (`server/src/`): `accounts/` (list, detail, create, edit, archive, unarchive, duplicate check, parent options), `tags/` (tag options and `resolveByNames`), `common/normalize/` (domain, company name, TRN, tag name, phone), `GET /users/owner-options` in `users/`. Generic helpers moved from `users/` to `common/db-helpers.ts` and `common/transforms.ts`. Migrations: `accounts/tags` (Prisma-generated) and `constraints` (raw SQL). Dev seed of 8 companies, dev only. Client (`client/src/`): `/companies` and `/companies/[id]`, with `/accounts` redirecting to them; `components/accounts/`, shared list and picker components in `components/common/`, `components/layout/ListPageLayout.tsx`, `lib/shell-padding.ts`, `lib/list-return.ts`, `hooks/useColumnVisibility.ts`, `hooks/useExitableDialog.ts`, `store/api/accountsApi.ts` and `tagsApi.ts`. The full file list was not supplied; this list is partial.
+- Decisions (developer, 2026-12-14/15):
+  - UI label is Company / Companies. Code, the `/accounts` API routes and the Prisma model stay `Account`.
+  - Dense, full-bleed lists. Filters are an inline collapsible panel of dropdowns. The columns menu is remembered in localStorage. Rows per page are in the URL (`size`). Pagination is always at the bottom.
+  - Create and edit use a wide side sheet with a "More details" section. An edit PATCH sends only the changed fields.
+  - Phones are validated with google-libphonenumber on both sides and stored as E.164. The client uses react-phone-input-2; libphonenumber-js was removed. Country is a dropdown defaulting to AE.
+  - Colour is used only on sidebar icons, the active nav item and the theme toggle icon. Tinted palettes and gradient buttons were rejected. The theme toggle cycles on click with a circle reveal. Page top padding was reduced.
+  - Owner filter uses `GET /users/owner-options`, so roles without `USERS.view` can still filter by owner.
+  - Domain 409 has no `fieldErrors`, so the client maps it by message. Tag links use `createMany` with `skipDuplicates`.
+  - Later or not decided: a global header search is a later idea, not planned. Saved filters with counts and bulk row selection were suggested for Leads and not decided.
+  - Lesson: `cacheComponents` keeps the previous route mounted but hidden (React Activity), so the shell must never use `:has()` to react to page content. Dialogs close in an effect cleanup. `useUrlQuery` ignores other routes.
+- Validation:
+  - Client: `npx tsc --noEmit`, `npm run lint`, `npm run build`: pass.
+  - Server: `tsc`, `npm run lint`, `npm run build`: pass. `npm test` (unit): 84 of 84 tests pass in 13 suites.
+  - Manual: the developer tested the list, create form and detail page as built, then the edit form and the other behaviour changed by the review fixes. Accepted on 2026-12-15.
+  - invariant-reviewer: first pass found 1 blocker (an edit could unlink a parent the user cannot see), 5 should-fix and 8 nits. Recheck found no blockers, 3 should-fix and 4 nits. All were fixed except one rare `useUrlQuery` case: a filter change dropped by a cancelled navigation can be applied with the next one.
+  - The last fix round (R1 to R7) was checked by tsc, lint, build and the orchestrator. It was not re-reviewed by invariant-reviewer.
+  - NOT verified: `npm run test:db`; the accounts scope and archive e2e; the concurrent edit and archive race; company name, TRN and tag normalizer specs; domain uniqueness; parent loops; the country default; phone validation through the API. No permission or scope tests were run. All of these are on the combined test pass list (Open decisions). Also not reported: behaviour at real data volumes.
+
+## 2026-12-14 - Feature 05: App Shell
+
+- Built the authenticated app shell and the page header system. Client only (`client/src/`), no API or Prisma changes. Files: `components/layout/` (`AppShell.tsx`, `AppSidebar.tsx`, `AppHeader.tsx`, `MobileBottomNav.tsx`, `UserMenu.tsx`, `ThemeToggle.tsx`, `SkipLink.tsx`, `BrandMark.tsx`, `ContentSurface.tsx`), `components/providers/ThemeProvider.tsx`, `components/settings/SettingsTabs.tsx`, `lib/navigation.ts` (`NAV_ITEMS`, route map `getPageMeta`, `isNavItemActive`), `hooks/useSignOut.ts`, `hooks/use-mobile.ts`. Replaced `components/auth/SignOutButton.tsx` (now `useSignOut`) and deleted `components/settings/SettingsNav.tsx`. The roles page uses a master-detail layout inside one `ContentSurface`. The file-level list of other pages changed was not supplied. shadcn primitives installed via the CLI: sidebar (with its sheet, tooltip and `hooks/use-mobile.ts`, which was rewritten with `useSyncExternalStore` to pass lint), avatar. The full file list was not supplied; this list is partial.
+- Decisions (developer, 2026-12-14). Plan Q1–Q11 accepted, then revised after the developer's manual test:
+  - The page title is shown only in the h-14 `AppHeader`, with no description. It is the page's only h1. Titles come from the `getPageMeta` route map in `lib/navigation.ts`, where the longest prefix wins. New pages add an entry there and render no h1.
+  - Settings uses top, URL-driven link tabs (`SettingsTabs`) instead of a side `SettingsNav`. The sidebar is the only vertical nav.
+  - `UserMenu` shows name, email and one role label (a Super Admin badge only).
+  - Shell background `bg-muted/40` with full-width content (no max-width). Main padding `px-4 pt-6 pb-24 sm:px-6 sm:pt-8 md:pb-6 lg:px-8 lg:pt-10`. Content sits in `ContentSurface` panels, which are never nested. No header separator.
+  - ui-rules.md and ui-tokens.md were updated by the orchestrator (header title `text-lg` exception). The sidebar cookie, keyboard shortcut and breakpoint are recorded in library-docs.md.
+- Validation:
+  - Client: `npx tsc --noEmit`, `npm run lint`, `npm run build`: pass. All protected routes built as Partial Prerender.
+  - No server changes, so no server checks were run for this feature.
+  - Manual: the developer tested persistent sign-in, theme switching and the layout by hand.
+  - No automated tests were written for 05.
+  - invariant-reviewer: one pass, no blockers. Should-fix items fixed: `SettingsTabs` focus ring; `ContentSurface` uses `bg-card`; `getPageMeta` uses longest-prefix matching. Nits fixed: the mobile Menu button has `aria-haspopup` and `aria-expanded` and a focus ring; `PermissionMatrixTable` module column is `sticky start-0` (RTL-safe); decorative icons are `aria-hidden`; a dead `disabled` prop on `UserMenu` was removed; prettier run on touched files.
+  - Left open by the reviewer: `DashboardPlaceholder` keeps `max-w-xl` until feature 26. 12 older client files have prettier drift (for example `LoginForm.tsx` and `ResetPasswordForm.tsx`). This is formatting only and is tracked under Open decisions.
+  - NOT verified: automated tests (none exist for 05), behaviour at real data volumes, and any server or DB behaviour (not touched).
+
+## 2026-12-14 - Feature 04: Users & Teams
+
+- Built the users and teams modules and their settings pages. Server (`server/src/`): `users/` (create with emailed 72 h invite links reusing `PasswordResetToken`, edit details, assign role and team, deactivate and reactivate, `GET /users/role-options`), `teams/` (create, rename, change manager, members, delete), `common/authorization/role-escalation.ts`, and a reporting-loop check (50 hops) under a per-company advisory lock. Deactivation revokes sessions and outstanding links in one transaction. Migration `20261214123003_add_user_password_set_at_and_lock_roles_module` adds `User.passwordSetAt` (with backfill) and resets the ROLES permission rows. Roles: `@SuperAdminOnly()` on all `/roles` routes, including the new `POST /roles/:id/default`. Client: routes `/settings/users`, `/settings/teams` and `/set-password`; `client/src/components/users/` (UserTable, UserStatusBadge, UserCombobox, dialogs), `client/src/components/teams/` (TeamTable, MemberPicker, dialogs), `client/src/components/common/` (ListPagination, OptionSelect), `client/src/components/auth/SuperAdminGate.tsx`, the invite variant of `ResetPasswordForm`, `client/src/store/api/usersApi.ts` and the teams and roles RTK Query endpoints. shadcn primitives installed via the CLI: dropdown-menu, combobox, input-group. The full file list was not supplied; this list is partial.
+- Decisions (developer, 2026-12-14):
+  - Q2 changed: Roles & Permissions are Super Admin only. The ROLES module is not configurable: the server rejects changes to it, its rows are forced to all-false, the migration resets them, the seed gives ADMIN no ROLES permission, and the matrix hides it. `SuperAdminGate` guards `/settings/roles`.
+  - Q3 changed: structure changes are permission-based (USERS create, edit and delete at any scope); scope decides which users and teams a user sees.
+  - Role assignment: a non-Super-Admin can assign only roles no wider than their own, never Super Admin, and can manage only users whose current role they could assign (`common/authorization/role-escalation.ts`).
+  - Review-time decision: team members see the whole team. The team detail lists all members, even those hidden on the Users page. Members carry `manageable`, and removing a non-manageable member returns 403.
+  - Other answers, as recommended: emailed 72 h invite links reuse `PasswordResetToken` (in dev without SMTP the link is logged); one team per user; `Team.managerId` required; single `name` field; deactivate only, no delete; no self role change and no self deactivation; a guard keeps at least one active Super Admin (counts only Super Admins with `passwordSetAt`); "Make default" is Super Admin only; `/settings/teams` is a separate page; no seeded users or teams; the users list shows Active and Invited by default.
+- Validation:
+  - Server: `npx tsc --noEmit`, `npm run build`, `npm run lint`: pass. `npm test`: 11 suites, 74 tests pass. These do not cover feature 04.
+  - Client: `npx tsc --noEmit`, `npm run lint`, `npm run build`: pass. Routes `/settings/users`, `/settings/teams` and `/set-password` built.
+  - Manual: the developer tested the feature by hand.
+  - invariant-reviewer: one pass, no blockers. Should-fix items fixed: changing a manager and deleting a team require managing the current manager; team delete runs in a transaction under the company lock (P2025 maps to 404, P2003 maps to 409); removing a non-manageable member returns 403 (it was a silent skip); role mutations invalidate Role OPTIONS, and user update invalidates User LIST. Nits fixed: the invite log uses the user id, not the email; the own-role select is disabled; the Role filter merges assignable roles with roles seen in results; Back and Forward sync the search box.
+  - Accepted limits: team pickers cap at 100 teams (the API maximum). A team-scoped creator can create a user they cannot see afterwards.
+  - NOT verified: `npm run test:db`. No automated tests were written for 04, so the plan's Test line (deactivated user cannot log in; team scope resolves) is not automated. `server/test/roles.e2e-spec.ts` and `server/test/seed.e2e-spec.ts` expect the old ROLES behaviour and will fail until updated. Not reported: behaviour against a real multi-user dataset, and invite delivery through production SMTP.
+
+## 2026-12-14 - Feature 03: Roles & Permissions
+
+- Status: marked `[x]` Done in `build-plan.md` on the developer's decision (2026-12-14), accepted on their manual test plus one reviewer pass. Automated DB tests were NOT run, so this is an accepted exception to the test gate, not a passing result.
+- Built the roles module and the permission matrix editor. Server (`server/src/`): `roles/` (`roles.module.ts`, `roles.controller.ts`, `roles.service.ts`, `roles.types.ts`, `dto/`; matrix CRUD, Super Admin only), global `PermissionGuard` (second `APP_GUARD`, default-deny), `@RequirePermission`, `common/authorization/` (`owner-scope.ts` for `ownerScope()`, `has-permission.ts`, `is-super-admin.ts`, `permission-matrix.ts`, `permission-action.ts`, `route-access.ts` for handler-first metadata resolution used by both guards), `AuthUser.teamScopeUserIds` (self, managed team members and direct reports, same company), `loadAuthUser` rejects a role from another company. No Prisma schema or migration changes. Client: `client/src/app/(protected)/settings/layout.tsx`, `settings/page.tsx`, `settings/roles/page.tsx`, `client/src/components/roles/` (RoleList, RoleEditor, PermissionMatrixTable, UnsavedChangesDialog), `client/src/components/settings/SettingsNav.tsx`, `client/src/components/auth/PermissionGate.tsx` and `AccessDenied.tsx`, `client/src/lib/navigation.ts` (`NAV_ITEMS`, rendered in 05), and `client/src/store/api/rolesApi.ts`. shadcn primitives installed via the CLI: table, checkbox, select, dialog, alert-dialog, textarea. Plan: `context/plans/03-roles-permissions.md`.
+- Decisions (developer, 2026-12-14): all Q1–Q15 recommendations from the plan were accepted.
+  - Q1: custom roles can be created and deleted; built-in roles cannot be deleted.
+  - Single company per deployment in v1.
+  - Every handler has exactly one of `@Public()`, `@AuthenticatedOnly()` or `@RequirePermission()`. The global guard denies by default.
+  - Role changes are logged as `[roles:<method>]` console lines. Audit rows come in feature 08.
+- Process change (developer, 2026-12-14). This replaces the "lean testing" process decision recorded in the 02a entry below. There is no automated test step per feature. The flow is: build → orchestrator `tsc`, lint, build and unit `npm test` → developer manual test → one invariant-reviewer pass → docs. A combined test pass on permissions/scope and money is offered before real staff or client data goes in (see Open decisions).
+- Forward notes for later features (from plan 03 §8, now in `build-plan.md`): 04 adds `GET /users/role-options` and the default-role / `isDefault` change; 05 renders `NAV_ITEMS`; 08 writes role change audit rows.
+- Validation:
+  - Server: `npx tsc --noEmit`, `npm run build`, `npm run lint`: pass. `npm test`: 11 suites, 74 tests pass. These do not cover feature 03.
+  - Client: `npx tsc --noEmit`, `npm run lint`, `npm run build`: pass. Routes `/settings` and `/settings/roles` built.
+  - Manual: the developer tested the feature by hand.
+  - invariant-reviewer: one pass, no blockers. Should-fix items fixed: class-level vs handler-level metadata could fail open (now handler-first, shared by both guards); `RoleEditor` showed stale data after switching roles (now uses `currentData`); `ownerScope` built on `scopeUserIds`; delete shows a `lockReason`; P2002 is mapped by target with one code retry; P2025 maps to 404; `ArrayUnique` is null-safe; the list loads `_count` only; `RolesService` is no longer exported; "This role no longer exists" message is shown.
+  - Skipped (cosmetic): a cached role's editable/deletable state can be stale after the caller's own ROLES permissions change. The server enforces the rule, so this is UX only.
+  - NOT verified: `npm run test:db`. `server/test/roles.e2e-spec.ts` and `server/test/owner-scope.e2e-spec.ts` were written but not run. Plan §7 unit specs `permission.guard.spec.ts` and `owner-scope.spec.ts` were not written. No guard test covers the built-in roles or the Own / Team / Company scopes yet. Not reported: behaviour against a real multi-user dataset.
+
+## 2026-12-14 - Feature 02a: Forgot Password
+
+- Status: marked `[x]` Done in `build-plan.md` on the developer's decision (2026-12-14), accepted on their manual test. The DB tests below were NOT run, so this is an accepted exception to the test gate, not a passing result.
+- Built the emailed one-time password reset. Server: a password-reset flow in `server/src/auth/` (request and reset endpoints, single-use token, 30-minute expiry, all sessions revoked on reset), `server/src/auth/auth.tokens.ts` (injection token; the reset link is built from the validated `CLIENT_URL`), `server/src/common/errors/describe-error.ts` (shared `describeError` / `describeMailError`, so Prisma and nodemailer messages never log email or token hash), `server/src/mail/` (SMTP via `SMTP_*` env vars; the reset link is logged to the console when SMTP is unset in dev), migration `20261214110517_add_password_reset_token` (3 CHECK constraints). Client: `client/src/components/auth/ForgotPasswordForm.tsx`, `ResetPasswordForm.tsx`, `PasswordRequirementList.tsx`, `AuthPageShell.tsx` (replaces the inline split layout in the login page), `client/src/app/(auth)/forgot-password/page.tsx`, `client/src/app/(auth)/reset-password/page.tsx`, `client/src/lib/constants.ts` (`INVALID_RESET_LINK`), and the `LoginForm` forgot-password slot. Server tests: `server/test/password-reset.e2e-spec.ts` and `password-reset-units.e2e-spec.ts` (DB suites, not run), plus the mail and password-reset unit specs. The exact full file list was not supplied.
+- Decisions:
+  - All Q1–Q21 recommendations from the feature plan were accepted.
+  - Q9: SMTP config stays in `SMTP_*` env vars for now. Moving it to a MAIL Setting is an open decision. `CLAUDE.md` Known-conflicts table has a row for this (developer decision, 2026-12-14).
+  - Dev without SMTP logs the reset link and the email to the server console, by design.
+  - The reset token is read from the URL fragment and stripped with `replaceState`. The reset page uses `no-referrer`, so the token does not leak in the Referer header.
+  - The cooldown race is closed with `pg_advisory_xact_lock` inside the transaction. `PasswordResetService` is no longer exported.
+  - Invalid or expired links show the shared `INVALID_RESET_LINK` message. The forgot-password form has a persistent `role="status"` live region so the confirmation is announced.
+  - Process decision (developer, 2026-12-14): lean testing for every feature. Test only permission/scope, money/invariant behaviour and one happy path per new endpoint. Run only the affected DB suites per feature. Run the full `test:db` at the end of each phase. One reviewer pass unless there is a blocker. (Superseded by the process change in the feature 03 entry above.)
+- Validation:
+  - Server: `npx tsc --noEmit`, `npm run build`, `npm run lint`: pass. `npm test`: 11 suites, 74 tests pass (includes the new mail and password-reset unit specs).
+  - Client: `npx tsc --noEmit`, `npm run lint`, `npm run build`: pass. Routes `/forgot-password` and `/reset-password` built.
+  - DB tests (`npm run test:db`): NOT run for 02a. `password-reset.e2e-spec.ts` and `password-reset-units.e2e-spec.ts` are written but not run. The developer stopped the test run.
+  - Manual: the developer's SMTP server delivered the reset email, and the password was reset successfully.
+  - invariant-reviewer: one pass, no blockers. Should-fix items fixed: Prisma and nodemailer error messages could log email or token hash (fixed with `describeError` / `describeMailError`). Nits fixed: cooldown race, reset link origin, `PasswordResetService` export, live region in `ForgotPasswordForm`, shared `INVALID_RESET_LINK`.
+  - Not verified: the DB e2e suites above, and `npm run test:db`. Not reported: the reset flow against production SMTP settings and production cookie or HTTPS behaviour.
+  - Open, pre-existing from 02: the refresh-session revoke `updateMany` under READ COMMITTED can miss a session rotated concurrently mid-statement in `changePassword` and reset. Fix later by locking the user row.
+
+## 2026-12-14 - Feature 02: Auth
+
+- Built password login, rotating refresh sessions, logout, password change, and the client auth flow. Server: `server/src/auth/` (Passport JWT, global `JwtAuthGuard`, `@Public()`, bcrypt), `server/src/app.setup.ts` (throttler wiring), migration `20261214080000_add_refresh_session_rotation_link`. Client: `client/src/app/(auth)/login/page.tsx`, `client/src/app/(protected)/layout.tsx`, `client/src/app/(protected)/profile/page.tsx`, `client/src/components/auth/` (LoginForm, LoginBrandPanel, PasswordInput, AuthGate, ChangePasswordForm, SignOutButton), `client/src/store/api/authApi.ts`, `client/src/store/api/baseApi.ts`, `client/src/store/slices/authSlice.ts`, `client/src/lib/` (api-error, safe-next-path, password-policy), `client/src/components/providers/StoreProvider.tsx`. Server tests: `server/test/auth.e2e-spec.ts`, `auth-units.e2e-spec.ts`, `token-service.e2e-spec.ts`, `jwt-extractor.e2e-spec.ts`.
+- Decisions:
+  - Access JWT lasts 15 minutes and is bound to a session. The refresh token is opaque, stored as a SHA-256 hash, slides over 7 days, and rotates on every refresh. Reuse is detected through `replacedById` with a 30-second grace window.
+  - Cookies: `vista_at` (path `/`) and `vista_rt` (path `/auth`). Both are httpOnly and SameSite=Lax, and Secure in production. Rate limiting uses `@nestjs/throttler` in memory with normalised IP trackers.
+  - `RefreshRaceException`: a 401 caused by a concurrent-refresh race does not clear cookies. This is the developer's decision for the two-tab case.
+  - Client: `userSignedOut` flag in `authSlice`. `hadToken` guard in `baseApi` for the single-flight refresh. `AuthGate` drops `next` after sign-out, which fixes a blank page on Back. `StoreProvider` is wrapped in Suspense because of Cache Components and `Math.random` in `configureStore`.
+  - Unknown routes return 404, not 401, because Nest runs no guards on unmatched routes.
+  - Login is a split layout (LoginBrandPanel plus the form column) with brand "Vista CRM", a "Staff sign-in" label, a PasswordInput with an eye toggle and a Caps Lock hint. `ui-rules.md` has a hero-type exception for this (developer decision, 2026-12-14).
+  - Password policy (developer decision): 8+ characters, with an uppercase letter, a lowercase letter, a digit and a symbol, and at most 72 UTF-8 bytes. The new password must differ from the current one. Client messages match the server verbatim. This answers the 12+ character question from plan 01.
+  - `spinner.tsx` removed. `sonner` and `next-themes` approved. `lucide-react` uninstalled in favour of Hugeicons.
+- Validation:
+  - Server: `tsc`, `npm run build`, `npm run lint`: pass.
+  - Server `npm test` (unit): 7 suites, 39 tests, pass.
+  - Server `npm run test:db` on the dev DB, every test in a rolled-back transaction: `auth.e2e` 39 pass (dev-count guard pass); `auth-units`, `token-service` and `jwt-extractor` 14 pass; `schema-constraints` pass (count not reported); `seed.e2e` 16/16 pass (dev-count guard pass).
+  - The first `seed.e2e` run failed its dev-count guard. The cause was the developer's own open browser tab rotating a refresh session, not a test leak. The re-run after the tabs were closed passed.
+  - Client: `npx tsc --noEmit`, `npm run lint`, `next build` (routes `/`, `/_not-found`, `/dashboard`, `/login`, `/profile`): pass.
+  - Manual: the developer confirmed login works in the browser.
+  - invariant-reviewer, two passes. Pass 1 found a blocker: an open redirect through `next=/%09/evil.com`. Fixed: `safe-next-path` rejects control characters and backslashes and requires the same origin after parsing. Pass 2: all should-fix items and nits fixed, no blockers remaining.
+  - Not verified: the production build with Secure cookies over HTTPS (not reported). Rate limits are in memory, so they are per instance and will not hold across multiple server instances (not reported). Behaviour of the two-tab race beyond the developer's report (not reported).
+
+## 2026-12-14 - Feature 01: Database Schema
+
+- Built the server database layer for six foundation tables (Company, User, CompanyRole, RolePermission, RefreshSession, Team) on Prisma 7.10.1 with enums SystemRole, PermissionModule (17 values) and PermissionScope. Migrations: `20261214073525_init_company_users_roles`, `20261214073740_add_company_users_roles_constraints` (raw SQL: partial unique index for one default role per company, plus CHECK constraints on role code, system flag, email normalisation, self-manager and token hash format). Migration `20261214073631_init_company_users_roles` is an empty stray that is applied; removing it needs a DB reset.
+- Seed (`runSeed`, idempotent): one company, five built-in roles (SUPER_ADMIN, ADMIN, MANAGER, SALES, SERVICE_STAFF), 17 permission rows for each of the four configurable roles (68 total), no rows for SUPER_ADMIN, default role SALES, Super Admin user from env.
+- Files touched (`server/`): `prisma.config.ts`, `prisma/schema.prisma`, `prisma/seed.ts`, `prisma/seed/built-in-roles.ts`, `prisma/seed/run-seed.ts`, `src/common/constants.ts` (BCRYPT_ROUNDS = 12), `src/main.ts` (`dotenv/config` import, `void bootstrap()`), `tsconfig.build.json`, `.gitignore`, `eslint.config.mjs`, `package.json` (prisma:generate, postinstall, test:db scripts), `test/helpers/db.ts`, `test/seed.e2e-spec.ts`, `test/schema-constraints.e2e-spec.ts`, `test/jest-db.json`, `test/jest-e2e.json` (excludes DB suites). No NestJS module, route or client code (by plan).
+- Decisions (developer, 2026-12-14):
+  - Five built-in roles; `canSend` is a ninth capability flag; default role for new users is SALES.
+  - RBAC follows the earlier vistahr app: Super Admin is identified by `systemRole = SUPER_ADMIN`, has full access through a code bypass, has no permission rows, is hidden from the matrix and locked. All other roles are configurable.
+  - No separate test database. DB tests run against the dev database inside transactions that always roll back. Residual risk: lock contention on the dev DB during the ~4.5 min run. Consider a Neon branch as an isolated test DB later.
+  - Prisma pinned to 7.10.1 because the npm `latest` tag pointed at 8.0.0-rc. Generator option `importFileExtension = ""` added so ts-node can run the seed.
+  - Feature 01 has no screen, by plan. The first visible UI is feature 02 (login).
+  - Raw-SQL constraints are in a separate migration, and the stray empty migration stays applied.
+  - Commit this feature separately from the earlier shadcn client scaffolding, which is still uncommitted.
+- Validation:
+  - `npx tsc --noEmit` (server): pass. `npm run build`: pass. `npm run lint`: 0 errors, 0 warnings. `npm test`: 1 suite, 1 test passed.
+  - `npm run test:db`: 2 suites, 21 tests passed (~273 s), run against the remote Neon dev DB inside rolled-back transactions. Dev counts before and after were identical: companies 1, roles 5, permission rows 68, users 1, teams 0, refresh sessions 0.
+  - `npx prisma migrate status`: 3 migrations, up to date.
+  - Seed run twice on the dev DB. Run 1 created 1 company, 5 roles (SUPER_ADMIN 0 permission rows; ADMIN, MANAGER, SALES, SERVICE_STAFF 17 each), default role SALES, 1 admin user. Run 2 created nothing and the admin password hash was unchanged.
+  - invariant-reviewer: 0 blockers. Should-fix items were fixed (runtime guard so test helpers cannot write outside the rollback transaction; `test:e2e` excludes DB suites; dev-DB test asserts per systemRole instead of totals). Nits fixed (falsy-throw handling, seed cast, seed no longer prints raw DB error text, floating promise).
+  - Not verified: `prisma migrate diff --from-migrations` (needs a shadow database URL; a live-DB-vs-schema diff was empty instead). `server/.env.example` contents were not checked (agents cannot read `.env.*`). Manual Prisma Studio check from plan section 7 not reported. No UI exists to check.
+
 ## Current status
 
-- Context documents drafted and revised for the finance client lifecycle (quotation, proforma, Tally invoice attach, recurring billing, services, reminder engine). No application code yet.
-- Next: Phase 1, feature 01 — Database Schema (see `build-plan.md`).
+- Features 01 (database schema) and 02 (auth) are done. Server auth and the client login, protected layout and change-password flow are in place.
+- Feature 02a (forgot password) is marked done on the developer's decision (2026-12-14), accepted on their manual test. Its DB e2e suites are written but not run; they run at the Phase 1 end-of-phase full `test:db`.
+- Feature 03 (roles & permissions) is marked done on the developer's decision (2026-12-14), accepted on their manual test plus one reviewer pass. Its DB e2e suites are written but not run, and its plan §7 unit specs are not written (see Open decisions).
+- Feature 04 (users & teams) is marked done on the developer's decision (2026-12-14), accepted on their manual test plus one reviewer pass. No automated tests were written for it. Its stale DB suites (`roles.e2e-spec.ts`, `seed.e2e-spec.ts`) need updating at the combined test pass (see Open decisions).
+- Feature 05 (app shell) is marked done on the developer's decision (2026-12-14), accepted on their manual test plus one reviewer pass. Client checks pass. No automated tests were written for it.
+- Phase 1 (foundation) is complete.
+- Feature 06 (accounts, shown to staff as Companies) is marked done on the developer's decision (2026-12-15), accepted on their manual test of the list, create form, detail page and edit form, including the review fixes, plus two reviewer passes. Its DB e2e, permission and scope tests are not run (see Open decisions).
+- Feature 07 (contacts) is marked done on the developer's decision (2026-12-15). Accepted on the developer's manual test ("start the review"), plus one reviewer pass. The review fixes were then tested by hand by the developer ("tested all working fine", 2026-12-15). Its DB, e2e and automated browser tests are not run (see Open decisions).
+- Feature 07a (multi-select list filters) is marked done on the developer's decision (2026-12-15), accepted on the developer's manual test ("filters work"). No reviewer pass was run for it. Its deferred scope and e2e checks are on the combined test pass list (see Open decisions).
+- Feature 08 (Ownership & Reassignment) is marked done on the developer's decision (2026-12-16), after an orchestrator code check with no blockers. No manual test results were reported, and no reviewer pass was run (see Open decisions). This completes Phase 2.
+- Feature 09 (lead sources and tags) is marked done on the developer's decision (2026-12-16), after the developer's manual test, three change requests that were built, and the developer's reply "09 is done". One invariant-reviewer pass with no blockers; one note (direct `EntityTag` writes in accounts and contacts) is deferred to feature 10. Per-item manual results were not reported. Its DB, e2e and race checks are not run (see Open decisions).
+- Feature 10 (Leads) is done based on the developer's CRUD check and approval to move on. The board view added on 2026-12-16 was reviewed with feature 12 (no blockers; all findings fixed) and the developer reported testing it on 2026-12-16 (no per-item results).
+- Feature 11 (Lead Conversion) is marked done on the developer's decision (2026-12-16). New companies and contacts keep the lead's assignee. Its database, e2e and concurrency checks are not run.
+- Feature 12 (Pipelines & Stages) is marked done on the developer's decision (2026-12-16), after the developer's test of Deal stages and the leads board. One invariant-reviewer pass with no blockers. Its database, e2e, concurrency and browser checks are not run (see Open decisions).
+- Next: 13 Deals (planning started; not built).
 
 ## Open decisions
 
@@ -25,4 +282,27 @@ Newest entries first. Each entry: date, what changed, validation performed (test
 - Exact UAE VAT/tax-invoice rules for invoice timing and content (confirm with the firm's accountants)
 - Which quotation/proforma/invoice template layout and numbering formats to use
 - Default reminder rule set (offsets, recipients) to seed
-- Attachment storage: local VPS disk vs S3-compatible bucket
+- Lead attachments are stored on the server's local disk (`STORAGE_PATH`, required and absolute in production) through `StorageProvider`. S3 remains a decision for feature 16.
+- Feature 11, unanswered: should coloured badges also be used for company statuses?
+- Feature 11, unanswered: should a lead's tags be copied to the new company and contact on conversion?
+- Feature 01 plan questions still open, non-blocking: permission modules for pipelines, audit log, dashboard and templates; `Company.timezone`; server tsconfig not strict; UUID and timestamptz conventions. Source: `context/plans/01-database-schema.md` section 9. (Answered and removed from this list: password policy, resolved in feature 02; client `src/` layout, resolved in `CLAUDE.md` on 2026-12-14; `Team.managerId` required and single `name` field, resolved in feature 04 on 2026-12-14; lead sources and tags permission, resolved in feature 09 on 2026-12-16 as `LEADS.configure`.)
+- Feature 04 follow-ups: a searchable team picker is needed if there are more than 100 teams (the API cap today).
+- Stray empty migration `20261214073631_init_company_users_roles` is applied. Removing it needs a DB reset.
+- Commit the shadcn client scaffold separately from features 01 and 02.
+- Move SMTP config from `SMTP_*` env vars to a MAIL Setting (deferred from feature 02a, Q9).
+- Cleanup job for expired reset tokens and expired or revoked refresh sessions.
+- Combined test pass on permissions/scope and money, offered by the developer (2026-12-14), before real staff or client data goes in. Scope: write plan 03 §7 unit specs `permission.guard.spec.ts` and `owner-scope.spec.ts`; run `server/test/roles.e2e-spec.ts` and `server/test/owner-scope.e2e-spec.ts`; run the 02a DB suites; run the full `npm run test:db`. Guard tests for each built-in role and each scope (Own / Team / Company) are still missing. Also (feature 04): update `server/test/roles.e2e-spec.ts` and `server/test/seed.e2e-spec.ts` for the ROLES lock (ROLES not configurable, Super Admin only), and write the feature 04 tests (deactivated user cannot log in; team scope resolves correctly). Feature 05 has no automated tests either.
+- Prettier drift cleanup: 12 older client files are not prettier-formatted (for example `LoginForm.tsx` and `ResetPasswordForm.tsx`). Formatting only. Run prettier on them in a separate commit.
+- Feature 05 follow-up: `DashboardPlaceholder` keeps `max-w-xl` until feature 26 replaces it with the real dashboard.
+- Feature 06 additions to the combined test pass (before real data goes in): accounts scope and archive e2e; the concurrent edit and archive race; company name, TRN and tag normalizer specs; domain uniqueness; parent loops; country default; phone validation through the API; permission and scope tests for the Companies routes.
+- Run the 02a DB e2e suites (`password-reset.e2e-spec.ts`, `password-reset-units.e2e-spec.ts`) at the Phase 1 end-of-phase full `test:db` run.
+- Fix the refresh-session revoke race (pre-existing from 02, carried into 02a): lock the user row in `changePassword` and reset so a concurrently rotated session cannot be missed.
+- Delete the Prisma 8 skill folders in `server/` (`.agents`, `.claude`, `.cursor`, `.devin`).
+- Feature 07 additions to the combined test pass (before real data goes in): contact scope per role; primary races (re-sending primary while it is being replaced, and moving a contact while it is being made primary); DB constraints (partial unique index, CHECKs, `EntityTag` exactly-one CHECK); simultaneous tag edits; archive and unarchive by role; Companies regression after the shared code moved; `test:db` and e2e for contacts.
+- Feature 07a additions to the combined test pass (before real data goes in): multi-value filters never widen Own or Team scope; `accountIds` without `ACCOUNTS.view` returns nothing; `noAccount` together with `accountIds`; `test:db` and e2e for the multi-value params.
+- Feature 08 additions to the combined test pass (before real data goes in): the deferred list in plan 08 section 7 (routes per role and scope, hidden ids, new owner rules, contacts moved with a company, hand-over over several batches, races and deadlock retry, audit rollback and append-only triggers, no secrets in payloads, hidden company names in History). `server/test/helpers/db.ts` clean-up must be updated first, because `AuditLog` blocks deleting users and companies.
+- Feature 09 additions to the combined test pass (before real data goes in): the deferred list in plan 09 section 7 (every new route per role and scope, other-tenant ids, races and the deadlock retry, merge where a record has both tags, source limits and database checks, a new tag name without `LEADS.configure`, the seed, `test:db` and e2e). Feature 10 moved company, contact and lead tag links into `TagsService.replaceLinks`.
+- Feature 12 additions to the combined test pass (before real data goes in): `test:db` and e2e for pipelines and stages; real concurrent requests for stage reorder and remove; real concurrent moves on the leads board; a browser pass of the stage table and the board.
+- Feature 08: the audit log keeps old and new values, personal details included, and cannot be edited. Decide how to handle a client's data erasure request before real data goes in.
+- Feature 07 known limits, to revisit: the generic 409 for unrecognised unique conflicts; phone-like search covers phones only; the generic "Selected company" chip label after a reload.
+- Phase 3 (when reached): Meta lead-ads intake and inbound webhooks, modelled on the vistamanage leads module. Developer reminder, not yet in `build-plan.md`.

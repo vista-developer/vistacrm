@@ -1,0 +1,295 @@
+"use client";
+
+import { useState } from "react";
+import {
+  ActiveFilterChips,
+  listFilterChips,
+  type FilterChip,
+} from "@/components/common/ActiveFilterChips";
+import {
+  FilterSelect,
+  SEARCH_THRESHOLD,
+  type SelectOption,
+} from "@/components/common/FilterSelect";
+import { FilterPanel } from "@/components/common/FilterPanel";
+import { MultiFilterSelect } from "@/components/common/MultiFilterSelect";
+import { OwnerFilterSelect } from "@/components/common/OwnerFilterSelect";
+import { TagFilterSelect } from "@/components/common/TagFilterSelect";
+import type { useSelectedFilterNames } from "@/hooks/useSelectedFilterNames";
+import {
+  isUuid,
+  joinListParam,
+  listFieldHandlers,
+  parseListParam,
+  type SetParams,
+} from "@/lib/list-params";
+import { LEAD_STATUS_LABEL } from "@/lib/leads";
+import { useListLeadSourceOptionsQuery } from "@/store/api/leadSourcesApi";
+import type { LeadStatus } from "@/types";
+
+const NOUN = { singular: "lead", plural: "leads" };
+
+export type FilterNames = ReturnType<typeof useSelectedFilterNames>;
+
+export type LeadFilterValues = {
+  statuses: LeadStatus[];
+  sources: string[];
+  owners: string[];
+  tags: string[];
+  archived: boolean;
+};
+
+const STATUS_ORDER: LeadStatus[] = [
+  "NEW",
+  "ATC",
+  "CONTACTED",
+  "QUALIFIED",
+  "UNQUALIFIED",
+  "CONVERTED",
+];
+/** The URL spells statuses in lower case ("atc"). */
+const toParam = (status: LeadStatus) => status.toLowerCase();
+const STATUS_OPTIONS: SelectOption[] = STATUS_ORDER.map((s) => ({
+  value: toParam(s),
+  label: LEAD_STATUS_LABEL[s],
+}));
+const RECORD_OPTIONS: SelectOption[] = [
+  { value: "active", label: "Active" },
+  { value: "archived", label: "Archived" },
+];
+
+function isStatusParam(value: string): boolean {
+  return STATUS_OPTIONS.some((o) => o.value === value);
+}
+function statusLabel(param: string): string {
+  return STATUS_OPTIONS.find((o) => o.value === param)?.label ?? param;
+}
+
+/** Reads the filters from a URL query. Invalid and duplicate values are dropped. */
+export function readLeadFilters(params: URLSearchParams): LeadFilterValues {
+  return {
+    statuses: parseListParam(params.get("status"), isStatusParam).flatMap(
+      (p) => STATUS_ORDER.find((s) => toParam(s) === p) ?? [],
+    ),
+    sources: parseListParam(params.get("source"), isUuid),
+    owners: parseListParam(params.get("owner"), isUuid),
+    tags: parseListParam(params.get("tag"), isUuid),
+    archived: params.get("view") === "archived",
+  };
+}
+
+/** Number of fields in use (not values). */
+export function countActiveFilters(values: LeadFilterValues): number {
+  return (
+    [values.statuses, values.sources, values.owners, values.tags].filter(
+      (v) => v.length > 0,
+    ).length + (values.archived ? 1 : 0)
+  );
+}
+
+/** API values for the lead list filters (comma-joined). */
+export function leadFilterApiParams(values: LeadFilterValues) {
+  return {
+    statuses: joinListParam(values.statuses),
+    sourceIds: joinListParam(values.sources),
+    ownerIds: joinListParam(values.owners),
+    tagIds: joinListParam(values.tags),
+  };
+}
+
+/** Source names (inactive ones marked) for options and chips. */
+function useSourceNames() {
+  const { data, isLoading } = useListLeadSourceOptionsQuery({
+    includeInactive: true,
+  });
+  const items = data?.items ?? [];
+  const options: SelectOption[] = items.map((s) => ({
+    value: s.id,
+    label: s.isActive ? s.name : `${s.name} (Inactive)`,
+  }));
+  const nameOf = (id: string): string =>
+    options.find((o) => o.value === id)?.label ??
+    (isLoading ? "Loading…" : "Selected source");
+  return { options, nameOf };
+}
+
+function useFieldHandlers(setParams: SetParams, names: FilterNames) {
+  return {
+    status: listFieldHandlers(setParams, "status", { accept: isStatusParam }),
+    source: listFieldHandlers(setParams, "source", { accept: isUuid }),
+    owner: listFieldHandlers(setParams, "owner", {
+      accept: isUuid,
+      onPick: (id, label) => names.pick("owner", id, label),
+    }),
+    tag: listFieldHandlers(setParams, "tag", {
+      accept: isUuid,
+      onPick: (id, label) => names.pick("tag", id, label),
+    }),
+  };
+}
+
+export function LeadFilterChips({
+  values,
+  names,
+  setParams,
+  onClearAll,
+  className,
+}: {
+  values: LeadFilterValues;
+  names: FilterNames;
+  setParams: SetParams;
+  onClearAll: () => void;
+  className?: string;
+}) {
+  const fields = useFieldHandlers(setParams, names);
+  const sources = useSourceNames();
+  const chips: FilterChip[] = [
+    ...listFilterChips({
+      key: "status",
+      label: "Status",
+      values: values.statuses.map(toParam),
+      nameOf: statusLabel,
+      ...fields.status,
+    }),
+    ...listFilterChips({
+      key: "source",
+      label: "Source",
+      values: values.sources,
+      nameOf: sources.nameOf,
+      ...fields.source,
+    }),
+    ...listFilterChips({
+      key: "owner",
+      label: "Assigned to",
+      values: values.owners,
+      nameOf: names.ownerName,
+      ...fields.owner,
+    }),
+    ...listFilterChips({
+      key: "tag",
+      label: "Tag",
+      values: values.tags,
+      nameOf: names.tagName,
+      ...fields.tag,
+    }),
+  ];
+  if (values.archived) {
+    chips.push({
+      key: "view",
+      label: "Records: Archived",
+      onRemove: () => setParams({ view: null }),
+    });
+  }
+  return (
+    <ActiveFilterChips
+      chips={chips}
+      onClearAll={onClearAll}
+      className={className}
+    />
+  );
+}
+
+function SourceSection({
+  options,
+  selected,
+  nameOf,
+  handlers,
+}: {
+  options: SelectOption[];
+  selected: string[];
+  nameOf: (id: string) => string;
+  handlers: ReturnType<typeof listFieldHandlers>;
+}) {
+  const [search, setSearch] = useState("");
+  return (
+    <MultiFilterSelect
+      label="Source"
+      allLabel="All sources"
+      options={options}
+      selected={selected}
+      nameOf={nameOf}
+      onToggle={handlers.onToggle}
+      onClear={handlers.onClear}
+      search={{
+        value: search,
+        onChange: setSearch,
+        show: options.length > SEARCH_THRESHOLD,
+        serverSide: false,
+        placeholder: "Search sources",
+      }}
+    />
+  );
+}
+
+export function LeadFilterPanel({
+  values,
+  names,
+  showOwnerFilter,
+  myId,
+  total,
+  isUpdating,
+  setParams,
+  onClearAll,
+}: {
+  values: LeadFilterValues;
+  names: FilterNames;
+  showOwnerFilter: boolean;
+  myId: string | undefined;
+  total: number | undefined;
+  isUpdating: boolean;
+  setParams: SetParams;
+  onClearAll: () => void;
+}) {
+  const fields = useFieldHandlers(setParams, names);
+  const sources = useSourceNames();
+  return (
+    <FilterPanel
+      activeCount={countActiveFilters(values)}
+      total={total}
+      isUpdating={isUpdating}
+      noun={NOUN}
+      onClearAll={onClearAll}
+    >
+      <MultiFilterSelect
+        label="Status"
+        allLabel="All statuses"
+        options={STATUS_OPTIONS}
+        selected={values.statuses.map(toParam)}
+        nameOf={statusLabel}
+        onToggle={fields.status.onToggle}
+        onClear={fields.status.onClear}
+      />
+      <SourceSection
+        options={sources.options}
+        selected={values.sources}
+        nameOf={sources.nameOf}
+        handlers={fields.source}
+      />
+      {showOwnerFilter ? (
+        <OwnerFilterSelect
+          module="LEADS"
+          selected={values.owners}
+          myId={myId}
+          nameOf={names.ownerName}
+          onToggle={fields.owner.onToggle}
+          onClear={fields.owner.onClear}
+        />
+      ) : null}
+      <TagFilterSelect
+        selected={values.tags}
+        nameOf={names.tagName}
+        onToggle={fields.tag.onToggle}
+        onClear={fields.tag.onClear}
+      />
+      <FilterSelect
+        label="Records"
+        options={RECORD_OPTIONS}
+        value={values.archived ? "archived" : "active"}
+        defaultValue="active"
+        onChange={(next) =>
+          setParams({ view: next === "archived" ? "archived" : null })
+        }
+      />
+    </FilterPanel>
+  );
+}

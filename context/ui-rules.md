@@ -12,20 +12,23 @@ The developer's already-configured shadcn theme. `client/components.json`, gener
 - Use installed primitives first (button, input, label, card, table, dialog, sheet, select, combobox, tabs, badge, dropdown-menu, popover, calendar, textarea, switch, scroll-area, skeleton, sonner)
 - Keep generated geometry; no page-local shape overrides on generated controls
 - Compose around primitives; never edit a primitive for a page-local need
-- Lucide icons at the size inherited from the primitive
+- Hugeicons icons at the size inherited from the primitive
 - Named exports for reusable components (Next route entries may default-export)
 
 ## Layout rules
 
 - Mobile-first
-- Protected pages: sticky top header (global search, notifications, profile) + full-width content `w-full px-4 py-6 sm:px-6 lg:px-8`; collapsible desktop sidebar
+- Protected pages (developer decision, 2026-12-14): sticky top header that carries the page title (the page's only `h1`, from `getPageMeta` in `lib/navigation.ts`; title only, no description), plus profile menu and theme toggle; global search and notifications join it in later features. Collapsible desktop sidebar is the only vertical navigation. Content sits on a soft `bg-muted/40` shell, full available width (no max-width) with generous padding, inside white `ContentSurface` panels that are never nested. Calm and spacious: avoid cards inside cards.
+- Sub-sections of a page area (e.g. Settings → Users, Teams, Roles) are URL-driven horizontal link tabs at the top of the content (`SettingsTabs`), not a side sub-nav.
 - Mobile: fixed bottom navigation (Dashboard, Leads, Deals, Tasks, Menu); the Menu drawer carries Accounts, Contacts, Clients, Billing, Services, Reports and Settings by permission
-- Record detail pages: header (name, status, owner, primary actions) + two-column layout on desktop — left tabs (Overview, Timeline, Tasks, Files), right summary/related records; stacked on mobile
+- Record detail pages: header (name, status, owner, primary actions) + two-column layout on desktop — left tabs (Overview, Timeline, Tasks, Files), right summary/related records; stacked on mobile `BackButton` sits above the title card and returns to the list as the user left it.
 - Deals board: horizontal scroll of stage columns with snap on mobile; a list view toggle must always exist as the accessible alternative to drag-and-drop
-- Login is a single focused card without protected navigation
+- Login is a split auth page without protected navigation: `LoginBrandPanel` (primary-coloured, `lg` and up only) beside a single focused form column (developer decision, 2026-12-14). Auth pages may use larger hero type (`text-4xl` form heading, `text-5xl`/`text-6xl` brand headline) as the only exception to the typography table; the form's `h1` stays the first heading.
 - Tables scroll horizontally on small screens instead of compressing columns
 
 ## Lists and filters
+
+- Record lists follow the Companies list (developer decisions, 2026-12-15): `ListPageLayout` is full-bleed and dense with no card or table frame, only the rows scroll, and the column header and pagination stay in view. Toolbar left: search, refresh, Filters, Columns; right: the one primary action. Filters open inline below the toolbar as dropdowns (search inside when there are more than 8 options); active filters show as removable chips while the panel is closed. Every filter field is multi-select (`MultiFilterSelect`): values in one field are OR, fields are AND; only a view switch such as Records: Active / Archived is single choice. Pagination includes rows per page.
 
 - Every list has server-side pagination, search, sort and filters; filter state lives in the URL query
 - Owner filter defaults to the current user for Reps and "All in scope" for Managers/Admins
@@ -33,6 +36,8 @@ The developer's already-configured shadcn theme. `client/components.json`, gener
 - Bulk actions (reassign, tag, archive, export) appear only when rows are selected and the user has permission
 
 ## Forms
+
+- Record create/edit forms use a wide right side sheet (`AccountFormSheet` pattern, developer decision, 2026-12-15): two columns, main fields first, the rest under "More details", only required fields marked. Edit sends only the changed fields and loads fresh data on opening.
 
 - Every input has a visible associated label
 - Validation and API errors next to the field, `role="alert"`
@@ -45,7 +50,7 @@ The developer's already-configured shadcn theme. `client/components.json`, gener
 ## Navigation and authorization
 
 - Navigation is role-aware for usability; NestJS guards are the security boundary
-- Active nav uses foreground emphasis and a subtle muted background
+- The active sidebar row uses a light tint of that item's own icon colour (the same tint as its idle icon box) with a darker label of the same colour; an item without a colour gets a muted row (developer decision, 2026-12-16)
 - Mobile bottom nav exposes the same authorized primary destinations as desktop
 - Skip link and semantic `header`, `nav`, `main` landmarks in the protected shell
 
@@ -69,7 +74,7 @@ The developer's already-configured shadcn theme. `client/components.json`, gener
 - Money is right-aligned with `tabular-nums` and always shows currency (e.g. `AED 1,299.00`)
 - Document states (Quotation, Proforma, Billing cycle, Service cycle) use Badge with text label; overdue also shows an icon
 - Deal and client detail pages use Tabs: Overview, Quotations, Billing, Services, Documents, Timeline
-- Account detail (`/accounts/[id]`) uses the standard record tabs (Overview, Timeline, Tasks, Files) plus Contacts and Deals; when the account is onboarded it shows a link to its `/clients/[id]` page
+- Account detail, shown to staff as Company (`/companies/[id]`; label "Company", developer decision 2026-12-14) uses the standard record tabs (Overview, Timeline, Tasks, Files) plus Contacts and Deals; when the account is onboarded it shows a link to its `/clients/[id]` page
 - Onboarding is a multi-step Dialog or Sheet (Client → Billing mode → Services → Review) using generated form, Select, RadioGroup, Calendar/Popover and Checkbox components
 - Package comparison for quotations may reuse the Starter / Essential / Premium card pattern (included/not-included rows with check/x icons) built from Card + Badge + Button
 - `/settings/reminders` is a table of rules with a Dialog editor (subject, offset, time, channels, recipients, active Switch)

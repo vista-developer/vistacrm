@@ -1,0 +1,135 @@
+import type {
+  PermissionAction,
+  PermissionModule,
+  PermissionScope,
+  RolePermissionEntry,
+} from "@/types";
+
+export type ModuleGroup =
+  | "Sales"
+  | "Finance"
+  | "Delivery"
+  | "Work"
+  | "Administration";
+
+/** Roles & permissions are Super Admin only, so ROLES is never shown in the matrix. */
+export const MATRIX_HIDDEN_MODULES: PermissionModule[] = ["ROLES"];
+
+export const MODULE_GROUPS: ModuleGroup[] = [
+  "Sales",
+  "Finance",
+  "Delivery",
+  "Work",
+  "Administration",
+];
+
+type ModuleMeta = { label: string; description: string; group: ModuleGroup };
+
+/** Typed as a full Record so a new PermissionModule fails typecheck until labelled. */
+export const PERMISSION_MODULE_META: Record<PermissionModule, ModuleMeta> = {
+  LEADS: { label: "Leads", description: "Prospects before they become companies", group: "Sales" },
+  CONTACTS: { label: "Contacts", description: "People at companies", group: "Sales" },
+  ACCOUNTS: {
+    label: "Companies",
+    description: "All outside companies; also gates the Clients view",
+    group: "Sales",
+  },
+  DEALS: { label: "Deals", description: "Sales opportunities and pipeline", group: "Sales" },
+  QUOTATIONS: { label: "Quotations", description: "Quotes sent to prospects", group: "Sales" },
+  PROFORMAS: { label: "Proformas", description: "Proforma invoices", group: "Sales" },
+  BILLING: {
+    label: "Billing",
+    description: "Billing cycles, payments and tax invoices",
+    group: "Finance",
+  },
+  CLIENT_SERVICES: {
+    label: "Client services",
+    description: "Services delivered to clients; Own means assigned to you",
+    group: "Delivery",
+  },
+  CATALOG: {
+    label: "Catalog",
+    description: "Services and packages. Scope does not apply",
+    group: "Delivery",
+  },
+  REMINDERS: {
+    label: "Reminders",
+    description: "Billing reminder rules. Scope does not apply",
+    group: "Delivery",
+  },
+  ACTIVITIES: { label: "Activities", description: "Calls, meetings and notes", group: "Work" },
+  TASKS: { label: "Tasks", description: "To-dos and follow-ups", group: "Work" },
+  REPORTS: { label: "Reports", description: "Reports and dashboards", group: "Administration" },
+  USERS: { label: "Users", description: "Team members and teams", group: "Administration" },
+  ROLES: {
+    label: "Roles",
+    description: "Roles and permissions. Scope does not apply",
+    group: "Administration",
+  },
+  SETTINGS: {
+    label: "Settings",
+    description: "Company settings. Scope does not apply",
+    group: "Administration",
+  },
+  IMPORTS: {
+    label: "Imports",
+    description: "Bulk data imports. Scope does not apply",
+    group: "Administration",
+  },
+};
+
+/** Enum order, matching the API response order. */
+export const PERMISSION_MODULES = Object.keys(
+  PERMISSION_MODULE_META,
+) as PermissionModule[];
+
+export const CAPABILITIES: { action: PermissionAction; label: string }[] = [
+  { action: "view", label: "View" },
+  { action: "create", label: "Add" },
+  { action: "edit", label: "Edit" },
+  { action: "delete", label: "Delete" },
+  { action: "import", label: "Import" },
+  { action: "export", label: "Export" },
+  { action: "assign", label: "Assign" },
+  { action: "send", label: "Send" },
+  { action: "configure", label: "Configure" },
+];
+
+export const SCOPE_LABELS: Record<PermissionScope, string> = {
+  OWN: "Own",
+  TEAM: "Team",
+  COMPANY: "Company",
+};
+
+export const SCOPES: PermissionScope[] = ["OWN", "TEAM", "COMPANY"];
+
+function blankEntry(module: PermissionModule): RolePermissionEntry {
+  return {
+    module,
+    scope: "OWN",
+    view: false,
+    create: false,
+    edit: false,
+    delete: false,
+    import: false,
+    export: false,
+    assign: false,
+    send: false,
+    configure: false,
+  };
+}
+
+export function emptyPermissions(): RolePermissionEntry[] {
+  return PERMISSION_MODULES.map(blankEntry);
+}
+
+/** Always returns one entry per module, in enum order. Missing modules are all false. */
+export function normalizePermissions(
+  entries: RolePermissionEntry[],
+): RolePermissionEntry[] {
+  const byModule = new Map(entries.map((e) => [e.module, e]));
+  return PERMISSION_MODULES.map((m) => {
+    const found = byModule.get(m);
+    return found ? { ...blankEntry(m), ...found } : blankEntry(m);
+  });
+}

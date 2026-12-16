@@ -1,10 +1,54 @@
 import { Module } from '@nestjs/common';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
 import { AppController } from './app.controller';
-import { AppService } from './app.service';
+import { AccountsModule } from './accounts/accounts.module';
+import { AuthModule } from './auth/auth.module';
+import { ContactsModule } from './contacts/contacts.module';
+import { HttpExceptionFilter } from './common/filters/http-exception.filter';
+import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
+import { ResponseInterceptor } from './common/interceptors/response.interceptor';
+import { createValidationPipe } from './common/validation.pipe';
+import { PermissionGuard } from './common/guards/permission.guard';
+import { ActivitiesModule } from './activities/activities.module';
+import { AttachmentsModule } from './attachments/attachments.module';
+import { ConversionModule } from './conversion/conversion.module';
+import { DealsModule } from './deals/deals.module';
+import { LeadsModule } from './leads/leads.module';
+import { OwnershipModule } from './ownership/ownership.module';
+import { PipelinesModule } from './pipelines/pipelines.module';
+import { PrismaModule } from './prisma/prisma.module';
+import { RolesModule } from './roles/roles.module';
+import { SettingsModule } from './settings/settings.module';
+import { LeadSourcesModule } from './lead-sources/lead-sources.module';
+import { TagsModule } from './tags/tags.module';
+import { UsersModule } from './users/users.module';
 
 @Module({
-  imports: [],
+  imports: [
+    PrismaModule,
+    AuthModule,
+    RolesModule,
+    UsersModule,
+    TagsModule,
+    LeadSourcesModule,
+    PipelinesModule,
+    SettingsModule,
+    AccountsModule,
+    ContactsModule,
+    DealsModule,
+    LeadsModule,
+    ConversionModule,
+    ActivitiesModule,
+    AttachmentsModule,
+    OwnershipModule,
+  ],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [
+    { provide: APP_PIPE, useFactory: createValidationPipe },
+    { provide: APP_FILTER, useClass: HttpExceptionFilter },
+    { provide: APP_INTERCEPTOR, useClass: ResponseInterceptor },
+    { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: PermissionGuard },
+  ],
 })
 export class AppModule {}
