@@ -6,7 +6,7 @@ The executable schema is `server/prisma/schema.prisma`. This document records mo
 
 CRM Platform supports one company per deployment in v1. A `Company` row anchors every company-owned model, and authenticated services derive `companyId` from the server-verified user, never from request input.
 
-Company-scoped models: `User`, `CompanyRole`, `RolePermission`, `RefreshSession`, `PasswordResetToken`, `Team`, `Lead`, `LeadSource`, `Account`, `Contact`, `Pipeline`, `PipelineStage`, `Deal`, `DealStageHistory`, `Activity`, `Task`, `Attachment`, `Tag`, `EntityTag`, `Notification`, `ImportJob`, `AuditLog`, `Setting`.
+Company-scoped models: `User`, `CompanyRole`, `RolePermission`, `RefreshSession`, `PasswordResetToken`, `Team`, `Lead`, `LeadSource`, `Account`, `Contact`, `Pipeline`, `PipelineStage`, `Deal`, `DealStageHistory`, `Activity`, `FollowUp`, `Attachment`, `Tag`, `EntityTag`, `Notification`, `ImportJob`, `AuditLog`, `Setting`.
 
 ## Authentication and roles
 
@@ -29,10 +29,10 @@ Company-scoped models: `User`, `CompanyRole`, `RolePermission`, `RefreshSession`
 - `Deal`: title, `accountId` (required), `primaryContactId?`, `pipelineId`, `stageId`, `amount Decimal(14,2)?` (price of one billing period), `billingInterval` (shared enum `BillingInterval`: `ONE_TIME`, `MONTHLY`, `QUARTERLY`, `YEARLY`), `currency` (default from the `CURRENCY` Setting), `expectedCloseDate` DATE, `closedAt?`, `lostReason?` (enum `DealLostReason`), `lostNote?`.
 - `DealStageHistory`: dealId, fromStageId?, toStageId, changedById, changedAt. Append-only, enforced by a trigger. The only exception is `DealsService.deleteForUndo`, which names one deal in the transaction-local setting `vista.deleting_deal_id`.
 
-## Activity, tasks, attachments
+## Activity, follow-ups, attachments
 
-- `Activity`: `type` (`CALL`, `MEETING`, `EMAIL`, `NOTE`), subject, body, `occurredAt`, `authorId`, and `editedAt`. Links: `leadId`, `accountId`, `contactId`, `dealId`. Checks: `Activity_one_home` (a lead entry may also carry the company and contact its conversion added, never a deal; any other entry has exactly one link), `Activity_has_body`, `Activity_subject_type` (subject only on meetings and emails).
-- `Task`: title, description, `assigneeId`, `dueAt`, `status` (`OPEN`, `DONE`, `CANCELLED`), `completedAt?`, nullable record links. Indexed `(assigneeId, status, dueAt)`.
+- `Activity`: `type` (`CALL`, `MEETING`, `EMAIL`, `WHATSAPP`, `NOTE`), subject, body, `occurredAt`, `authorId`, and `editedAt`. Links: `leadId`, `accountId`, `contactId`, `dealId`. Checks: `Activity_one_home` (a lead entry may also carry the company and contact its conversion added, never a deal; any other entry has exactly one link), `Activity_has_body`, `Activity_subject_type` (subject only on meetings and emails).
+- `FollowUp`: type (`CALL`, `WHATSAPP`, `EMAIL`, `MEETING`, `OTHER`), optional title, `assigneeId`, `dueAt` + `allDay` (all day is stored as 23:59 company time), `status` (`WAITING`, `OPEN`, `DONE`, `CANCELLED`), `outcome?`, `closedAt?`, `closedById?`, exactly one record link (CHECK). Plan steps carry `planId`, `planStep` and the `daysOff` they started with; a partial unique index allows one `OPEN` step per plan. It has an assignee instead of an owner, and is cancelled instead of archived. `Lead.nextFollowUpAt` is a copy of the earliest open one.
 - `Attachment`: private storage key, sanitized display name, detected MIME type, byte size, uploader, and a lead link in feature 10. The database requires at least one record link.
 - `LeadSource`: name (company-unique, ignoring case), `position` (picker order), `isActive`, nullable `systemKey` (`META_LEAD_ADS`; such a source can be renamed or deactivated, never deleted). At least one source stays active. Seeded with 12 starting sources only when the list is empty.
 - `Tag` is company-unique by name, with an optional `color` palette key (`blue`, `violet`, `teal`, `amber`, `rose`, `green`); `EntityTag` links a tag to exactly one record via typed nullable FKs.
@@ -42,13 +42,13 @@ Company-scoped models: `User`, `CompanyRole`, `RolePermission`, `RefreshSession`
 - `Notification`: per-user in-app notices with `(userId, dedupeKey)` uniqueness, type, title, body, link target, `readAt`.
 - `ImportJob`: entity, status (`PENDING`, `PROCESSING`, `COMPLETED`, `FAILED`), total/inserted/skipped/failed counts, capped `errors Json`, storage key, creator.
 - `AuditLog`: company, nullable actor, action, entity, entity ID, optional before and after JSON, and timestamp. The entity ID has no foreign key so history survives deletion of a role, team, tag or lead source (`AuditEntity` includes `LEAD`, `LEAD_SOURCE` and `TAG`). A tag merge or delete is recorded once, not in each record's History. App writes use the same transaction as the change. Edit payloads include only approved fields whose stored values changed. Passwords, hashes, tokens and reset links are excluded. Database triggers reject updates, deletes and truncation.
-- `Setting`: `(companyId, key)` unique, JSON value. Keys: `COMPANY_BRANDING`, `CURRENCY`, `DEFAULT_LEAD_OWNER`, `TASK_REMINDER_WINDOW`.
+- `Setting`: `(companyId, key)` unique, JSON value. Keys: `COMPANY_BRANDING`, `CURRENCY`, `DEFAULT_LEAD_OWNER`, `FOLLOW_UP_PLAN` (on/off, start statuses, days off, steps; no row means the default). Reminder timing is settled in feature 17.
 
 ## Indexing rules
 
 - Every owned table indexes `(companyId, ownerId)` and `(companyId, archivedAt)`.
 - Search-heavy columns (names, normalized email/phone/domain) are indexed; consider `pg_trgm` only after measuring.
-- Foreign keys used for timelines (`leadId`, `contactId`, `accountId`, `dealId` on Activity/Task/Attachment) are individually indexed.
+- Foreign keys used for timelines (`leadId`, `contactId`, `accountId`, `dealId` on Activity/FollowUp/Attachment) are individually indexed.
 
 ## Migration policy
 
@@ -85,7 +85,7 @@ Company-scoped models: `User`, `CompanyRole`, `RolePermission`, `RefreshSession`
 ## Reminders
 
 - `ReminderRule`: subject, optional `serviceId`/`packageId` filter, `offsetDays`, `sendTime`, `channels` (enum array), `recipientRoles` (enum array), `templateKey?`, `isActive`.
-- `ReminderEvent`: ruleId, subject, subject entity type + id (typed nullable FKs: `leadId`, `taskId`, `quotationId`, `billingCycleId`, `serviceCycleId` with CHECK exactly one), recipient (userId or contactId + email snapshot), `fireAt`, status (`PENDING`, `SENT`, `SKIPPED`, `FAILED`), attempts, `lastError`, unique `dedupeKey`.
+- `ReminderEvent`: ruleId, subject, subject entity type + id (typed nullable FKs: `leadId`, `followUpId`, `quotationId`, `billingCycleId`, `serviceCycleId` with CHECK exactly one), recipient (userId or contactId + email snapshot), `fireAt`, status (`PENDING`, `SENT`, `SKIPPED`, `FAILED`), attempts, `lastError`, unique `dedupeKey`.
 - Default rules are seeded (e.g. payment 7 days before / on due / 3 and 7 days overdue; VAT filing 14 and 3 days before; lead follow-up on due time) and editable in `/settings/reminders`.
 
 ## Settings keys (added)

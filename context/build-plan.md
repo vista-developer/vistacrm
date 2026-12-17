@@ -111,9 +111,9 @@ Implementation order: Database schema → Auth → Roles & permissions → Users
 - Note (from feature 10): lead notes (`LeadNotes`) and the lead's Activity tab already exist, so this feature covers notes for other records and the calls, meetings, emails and combined timeline.
 - [x] Done (developer decision, 2026-12-17: the developer tested it and replied "14 is done"; no per-item results reported). Server: `tsc` 0, eslint clean, `npm run build` passes, jest 324 of 324 (39 suites). Client: `npx tsc --noEmit` 0, lint 0, `npm run build` passes. One invariant-reviewer pass: no blockers; 2 should-fix and 8 nits, all fixed except one nit (two components in `ActivityEntry.tsx`). The layout changes asked for after the plan were not re-reviewed. Migration `20261217150000_add_activities_to_all_records` applied to the dev DB; migrate status up to date, no drift. Not run: `npm run test:db`, e2e, concurrency races. Plan: `context/plans/14-activities-timeline.md`. Records: `progress-tracker.md` (2026-12-17, Feature 14).
 
-### 15 Tasks & Lead Follow-ups
-- Tasks, `nextFollowUpAt` on leads, follow-up scheduling dialog, `/tasks` views
-- [ ] Done
+### 15 Follow-ups
+- One concept, follow-ups, instead of tasks (developer decision, 2026-12-17): `/follow-ups`, a card on every record, `nextFollowUpAt` on leads, and an automatic plan that starts when a new lead becomes Attempted to contact or Contacted, set under Settings > Follow-ups. [Feature plan](plans/15-follow-ups.md)
+- [x] Done (developer decision, 2026-12-17: the developer tested it by hand and confirmed it; no per-item results reported). Server: `tsc` 0, eslint clean, `npm run build` passes, jest 418 of 418 (44 suites). Client: `npx tsc --noEmit` 0, lint 0, `npm run build` passes. One invariant-reviewer pass: no blockers; 4 should-fix, all fixed. Migration `20261217170000_add_follow_ups`. Not run: `npm run test:db`, e2e, real concurrency, `seed-dev-follow-ups.ts`. Plan: `context/plans/15-follow-ups.md`. Records: `progress-tracker.md` (2026-12-17, Feature 15).
 
 ### 16 Attachments
 - Extend private files beyond leads, decide on S3, and handle leftover files.
@@ -126,7 +126,7 @@ Implementation order: Database schema → Auth → Roles & permissions → Users
 
 ### 17 Reminder Engine Core
 - `ReminderRule`/`ReminderEvent`, planner, BullMQ dispatcher, `InAppChannel`, `EmailChannel` via `MailService`, resolver interface, send-time revalidation, `/settings/reminders` UI
-- First subjects: `LEAD_FOLLOW_UP`, `TASK_DUE`
+- First subjects: `FOLLOW_UP_DUE` (open follow-ups only)
 - **Test:** rule edit affects only pending events; duplicate planning creates no duplicates; completed subject is skipped
 - [ ] Done
 

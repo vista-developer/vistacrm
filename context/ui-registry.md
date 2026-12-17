@@ -1982,6 +1982,142 @@ Last updated: 2026-12-17
 
 **Pattern notes:** Exports `DEFAULT_TIME_ZONE` ("Asia/Dubai"), `dateFormatters(timeZone)` (`{ day, clock }` formatters) and `companyParts(at, timeZone)` (`{ date: "YYYY-MM-DD", time: "HH:mm" }`). The dialog and the API use these values. The server turns the date and time into the stored instant; the browser never does that conversion itself.
 
+### ChoiceButtons
+
+Files: `client/src/components/common/ChoiceButtons.tsx` (exports `ChoiceButtons`, `Choice`)
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `Button variant="outline"`; the chosen one adds `border-foreground/50 bg-muted font-semibold` |
+| Primary text | Button label (inherited) |
+| Secondary text | None |
+| Spacing | Group `flex flex-wrap gap-1.5`; `size` `sm` (default) or `xs`; icon `data-icon="inline-start"` |
+| Interactive states | `role="group"` with `aria-label`; each button has `aria-pressed`; `disabled` passes through; `firstFieldMarker` sets `data-first-field` on the chosen button (or the first one when none is chosen) |
+| Feedback | The chosen button has a heavier border, a muted fill and bold text, so it is not told by colour alone |
+| Accent | None |
+
+**Pattern notes:** A short row of buttons where exactly one is chosen: a type, a quick date, a view. Takes `options` of `{ value, label, icon? }`. Use it for a few visible choices; use a select for longer lists. Used by `FinishFollowUpDialog` for the quick dates of the next follow-up.
+
+### PersonSelect
+
+Files: `client/src/components/common/PersonSelect.tsx`
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `Combobox` from `components/ui/combobox`; no surface of its own |
+| Primary text | Person name (`ComboboxItem`), truncated |
+| Secondary text | Role name and " · Invited", `text-xs text-muted-foreground`; empty text "Searching…", "People could not be loaded.", "No one found." or the caller's `emptyText` |
+| Spacing | Option stacked in `flex min-w-0 flex-col` |
+| Interactive states | `ComboboxInput` with placeholder "Search people" and `showClear` when a value is set; `disabled`, `invalid` (`aria-invalid`) and `describedBy` pass through |
+| Feedback | The empty text says why nothing shows; typed text goes to `onSearchChange` |
+| Accent | None |
+
+**Pattern notes:** The single-person picker with server search (`filter={null}`). The caller debounces the text, asks the server and passes the answer as `items`. Built on by `OwnerSelect` and `FollowUpAssigneeSelect`. Filters use `OwnerFilterSelect` instead. Do not add client-side filtering.
+
+### FollowUpDateBadge
+
+Files: `client/src/components/follow-ups/FollowUpDateBadge.tsx`
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Overdue, Today, Done and Cancelled: shadcn `Badge` with `border-0` and `bg-due-overdue`, `bg-due-today`, `bg-due-done` or `bg-due-cancelled`. Later dates: `Badge variant="secondary"` |
+| Primary text | Solid badges `text-due-foreground` (white in both themes); text from `describeDue` in `lib/follow-ups` |
+| Secondary text | Later dates in the standard `secondary` badge text ("Tomorrow", "18 Dec", "18 Dec, 2:30 PM") |
+| Spacing | `h-6 px-2.5`; solid badges add `gap-1.5` for the icon |
+| Interactive states | None; the badge is not a control |
+| Feedback | Label and icon together: `Alert02Icon` (Overdue), `Clock01Icon` (Today), `CheckmarkCircle02Icon` (Done), `CancelCircleIcon` (Cancelled); icons `aria-hidden` |
+| Accent | `--due-*` tokens in `globals.css`: `due-overdue` = `lead-unqualified`, `due-today` = `lead-atc`, `due-done` = `lead-converted`, `due-cancelled` = `lead-junk`, plus `due-foreground`. Used only through this badge |
+
+**Pattern notes:** Use it wherever a follow-up's due date shows. Dates and "today" use the company time zone (`useCompanyTimeZone`, `useCompanyToday`). Pass `allDay` so a timed follow-up shows its time. Do not colour a date anywhere else.
+
+### RecordFollowUps (follow-ups card)
+
+Files: `client/src/components/follow-ups/RecordFollowUps.tsx` (uses `FollowUpRow`, `useFollowUpDialogs`, `useRecordFollowUps`, `useStartFollowUpPlan`)
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `ContentSurface` (`min-w-0`); the plan and the other follow-ups are split by `border-t border-border/60` |
+| Primary text | Heading `h2` `text-lg font-semibold tracking-tight` "Next follow-ups" with `tabIndex={-1}`, so focus can fall back to it |
+| Secondary text | "Step N of M" `text-xs text-muted-foreground`; "Nothing planned." `text-sm text-muted-foreground`; "Show finished" / "Hide finished" |
+| Spacing | Header `flex items-center justify-between gap-2`; lists `divide-y divide-border/60`; "Show more" and "Show finished" are ghost `sm` |
+| Interactive states | "Add" is `outline sm` with an icon and `aria-label="Add follow-up"`, shown with the record's edit right and `TASKS` create. The plan menu (`ghost icon-sm`, "Follow-up plan options") holds **Stop plan** (destructive). "Show finished" has `aria-expanded`. "Show more" loads `RECORD_FOLLOW_UPS_PAGE` more |
+| Feedback | Loading `Skeleton` labelled "Loading follow-ups"; error `Alert variant="destructive"` "Follow-ups could not be loaded" with Retry; after the last plan step without an answer, "No answer after N follow-ups." with **Mark as unqualified** (`outline sm`) |
+| Accent | None; the ticks come from `FollowUpRow` |
+
+**Pattern notes:** The card at the top of the right column on the four record Overviews, above "Notes and calls". On a lead the automatic plan comes first, in order, and only the current step can be ticked; then the follow-ups people added. The card only reads. Every change goes through `useFollowUpDialogs`, which also renders the dialogs (`handlers.dialogs`). `canEdit` is the record's own edit right. The empty state offers **Start follow-up plan** only when the plan allows it. Do not add a second follow-up list to a record.
+
+### FinishFollowUpDialog
+
+Files: `client/src/components/follow-ups/FinishFollowUpDialog.tsx`
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `Dialog` inside `ScrollDialogContent`; the close button is hidden while saving |
+| Primary text | Title from `finishHeading` ("Finish call" and so on); description: record name and the step's title, `wrap-anywhere` |
+| Secondary text | "What happened?" label with "(optional)" `text-muted-foreground`; "Next:" `text-muted-foreground` |
+| Spacing | Form `grid gap-4`; footer is `DialogFooter` |
+| Interactive states | Textarea when `actions.log`. For a next step already in the plan, a "Change" ghost `sm` button opens its fields; otherwise `ChoiceButtons` (None, Tomorrow, In 3 days, In a week, Pick a date) when `actions.planNext`. Footer with `actions.outcome`: outline **No answer** and solid **Reached them** (save at once). Otherwise outline **Cancel** and solid **Mark as done** |
+| Feedback | `aria-live="polite"` wrapper with a destructive `Alert` for server errors; field errors through `FollowUpFields`; success toast "Call logged. Next one Fri 18 Dec." (the wording follows the type, "Follow-up done" when nothing is logged); a second click while saving does nothing |
+| Accent | Solid primary buttons (`data-finish-primary`) |
+
+**Pattern notes:** Opened by the tick of a follow-up. Keep `item` set until `onExited`. The form is keyed by `session`, so each opening starts fresh. Initial focus goes to the first field, or to the primary button. For a call or message on a lead, the two outcome buttons are the usual exit; other types use **Mark as done**.
+
+### Settings row (SettingRow)
+
+Files: `client/src/components/settings/follow-ups/FollowUpPlanForm.tsx` (`SettingRow`, not exported)
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None; the rows sit in a `divide-y` list, and the form footer has `border-t pt-6` |
+| Primary text | Setting name `h3 text-sm font-medium` |
+| Secondary text | Hint `text-sm text-muted-foreground`, linked with `aria-describedby` |
+| Spacing | Row `grid gap-x-12 gap-y-4 py-6 first:pt-0 md:grid-cols-[18rem_minmax(0,1fr)]`, stacked below `md`; controls `min-w-0` on the right |
+| Interactive states | Set by the controls (`Switch`, `Checkbox`, `Input`, `Button`); the row is a `role="group"` labelled by its name |
+| Feedback | Step errors sit under their step with `role="alert"`; a 409 offers Reload |
+| Accent | None |
+
+**Pattern notes:** One setting per row: its name and hint on the left, its controls on the right, stacked on a phone. Copy it for a new settings page rather than making a new layout. Move it to `components/common` once a second page needs it. The footer keeps Save at the bottom right, disabled until something changed.
+
+### Switch (shadcn, installed)
+
+Files: `client/src/components/ui/switch.tsx` (added with the shadcn CLI; not edited)
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `Switch` defaults |
+| Primary text | None |
+| Secondary text | None |
+| Spacing | shadcn default |
+| Interactive states | `aria-labelledby` points at the setting's name in `SettingRow`; `disabled` while saving |
+| Feedback | On and off shown by the track; the setting's hint says what each state does |
+| Accent | shadcn default (primary when on) |
+
+**Pattern notes:** The on and off control for a setting. First used for "Start follow-ups automatically" in `FollowUpPlanForm`. Always give it a visible name. Do not edit `components/ui`.
+
+### Show view select in a filter panel
+
+Files: `client/src/components/follow-ups/FollowUpFilters.tsx` (`FollowUpFilterPanel`, `FollowUpFilterChips`, `chooseFollowUpView`)
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Inside `FilterPanel`; trigger is `FilterSelect` (outline) |
+| Primary text | Selected view: "Due", "Upcoming" or "Done" |
+| Secondary text | Field label "Show" `text-xs text-muted-foreground` |
+| Spacing | First field of the panel grid |
+| Interactive states | Single choice, applied at once. Not the default (Due): the trigger takes the `emphasized` look, and the URL key `view` is dropped for Due |
+| Feedback | A chip "Show: Upcoming" (or "Show: Done") in `ActiveFilterChips` when not Due; removing it returns to Due. A change of view clears the sort |
+| Accent | None |
+
+**Pattern notes:** When a list has views (which rows are shown), the view is a "Show" select, the first field of the filter panel. It is not a button row above the search (developer decision, 2026-12-17). Use `FilterSelect` with `defaultValue`, and a chip for any non-default value. Changing the view resets the sort.
+
 ## Planned patterns (register when built)
 
 - `StatusBadge` — maps lead/deal/task state to `status-*` tokens

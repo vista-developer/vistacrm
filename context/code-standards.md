@@ -29,7 +29,7 @@ Implementation rules for the entire project. The AI agent follows these in every
 
 ## NestJS Conventions
 
-- One module per domain concern (`leads`, `contacts`, `accounts`, `deals`, `pipelines`, `activities`, `tasks`, `attachments`, `imports`, `search`, `notifications`, `audit`, `ownership`, `reports`, `dashboard`, `auth`, `users`, `roles`, `tags`, `lead-sources`)
+- One module per domain concern (`leads`, `contacts`, `accounts`, `deals`, `pipelines`, `activities`, `follow-ups`, `follow-up-plan`, `attachments`, `imports`, `search`, `notifications`, `audit`, `ownership`, `reports`, `dashboard`, `auth`, `users`, `roles`, `tags`, `lead-sources`)
 - Controllers: routing and DTO validation only
 - Services: all business logic, scope rules, orchestration
 - DTOs use `class-validator`; every request body validated
@@ -90,7 +90,7 @@ Timelines are the one exception: `{ items, nextCursor }` (see `common/timeline-p
 
 ## Prisma
 
-- Schema changes only via `prisma migrate dev`
+- Schema changes only via a migration: `prisma migrate dev`, or hand-written SQL applied with `prisma migrate deploy` when it needs checks, triggers or partial indexes
 - Every owned model has indexed `companyId` and `ownerId`
 - Use `select`/`include` deliberately; no over-fetching
 - Descriptive migration names
@@ -113,7 +113,7 @@ Timelines are the one exception: `{ items, nextCursor }` (see `common/timeline-p
 
 - One `baseApi` (`store/api/baseApi.ts`) with `fetchBaseQuery`, JWT from `authSlice` in `prepareHeaders`
 - One injected endpoints file per backend module via `baseApi.injectEndpoints()`
-- Tag types defined once: `Quotation`, `Proforma`, `Engagement`, `BillingCycle`, `Payment`, `TaxInvoice`, `ClientService`, `ServiceCycle`, `Service`, `ServicePackage`, `ReminderRule`, `Client`, `Lead`, `LeadSource`, `Contact`, `Account`, `Deal`, `DealStageHistory`, `Tag`, `Pipeline`, `Activity`, `Task`, `Attachment`, `Notification`, `ImportJob`, `Dashboard`, `User`, `Team`, `Role`
+- Tag types defined once: `Quotation`, `Proforma`, `Engagement`, `BillingCycle`, `Payment`, `TaxInvoice`, `ClientService`, `ServiceCycle`, `Service`, `ServicePackage`, `ReminderRule`, `Client`, `Lead`, `LeadSource`, `Contact`, `Account`, `Deal`, `DealStageHistory`, `Tag`, `Pipeline`, `Activity`, `FollowUp`, `Attachment`, `Notification`, `ImportJob`, `Dashboard`, `User`, `Team`, `Role`
 - Every query provides tags; every mutation invalidates the right ones
 - Slices hold client-only state; components use generated hooks only
 
@@ -182,7 +182,6 @@ Never hardcode keys, URLs or secrets. `NEXT_PUBLIC_` is browser-exposed: never u
 Business values are defined once in `server/src/common/constants.ts` and imported.
 
 ```typescript
-export const TASK_REMINDER_WINDOW_MINUTES = 30;
 export const IMPORT_MAX_ROWS = 5000;
 export const BILLING_CYCLE_HORIZON = 3;
 export const REMINDER_MAX_ATTEMPTS = 5;
@@ -240,7 +239,7 @@ Before installing anything: does shadcn/ui, NestJS or Next.js already cover it? 
 - Add features through the seams in `architecture.md → Extensibility rules`: catalog data, reminder subjects/resolvers, domain events, provider interfaces, permission modules, `Setting` keys.
 - Cross-module communication uses domain events or exported service interfaces — never another module's Prisma tables or private classes.
 - Money: `Decimal` end to end; totals computed on the server from line items; never trust client totals.
-- Dates for due dates, periods and issue dates are DATE (company timezone); timestamps for events.
+- Dates for due dates (except `FollowUp.dueAt`, a timestamp with `allDay`), periods and issue dates are DATE (company timezone); timestamps for events.
 - Every scheduled/BullMQ processor is idempotent and safe to run twice.
 - Email and PDF code sits behind `MailService` / `PdfService` so templates and transports can change without touching business modules.
 - New subjects, statuses and enums are added to the shared enum and every `switch` over them must be exhaustive (use a `never` check).

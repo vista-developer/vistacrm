@@ -9,7 +9,7 @@
 | Database           | PostgreSQL                                         | Primary datastore                                         |
 | Auth               | Passport (JWT strategy) + bcrypt + Guards          | Access + refresh token auth, permission guards            |
 | Validation         | class-validator / class-transformer                | DTO validation on every request                           |
-| Background jobs    | BullMQ + Redis                                     | CSV imports, task reminders, notification fan-out         |
+| Background jobs    | BullMQ + Redis                                     | CSV imports, follow-up reminders, notification fan-out         |
 | Frontend framework | Next.js (App Router)                               | UI shell — pages, layouts, route protection               |
 | State management   | Redux Toolkit + RTK Query                          | Client state; RTK Query owns every server read/write      |
 | Styling            | Tailwind CSS v4 + shadcn/ui                        | UI components and styling                                 |
@@ -66,7 +66,8 @@
 │       ├── clients/         → read-only views of onboarded accounts (no own table)
 │       ├── pipelines/       → pipelines, stages
 │       ├── activities/      → notes, calls, meetings, emails and the timeline of every record
-│       ├── tasks/           → tasks + reminder processor
+│       ├── follow-ups/      → calls, messages and meetings due on a record
+│       ├── follow-up-plan/  → the automatic plan on a lead
 │       ├── attachments/     → scoped file, metadata and streaming routes
 │       ├── storage/         → private disk through StorageProvider
 │       ├── imports/         → CSV import jobs (BullMQ processor)
@@ -79,8 +80,8 @@
 │       └── package.json
 │
 └── client/                                  → Next.js frontend
-    ├── app/{(auth)/login, dashboard, leads, contacts, accounts, clients, deals, tasks, reports, settings, profile}
-    ├── components/{ui, layout, leads, contacts, accounts, clients, deals, activities, tasks, reports}
+    ├── app/{(auth)/login, dashboard, leads, contacts, accounts, clients, deals, follow-ups, reports, settings, profile}
+    ├── components/{ui, layout, leads, contacts, accounts, clients, deals, activities, follow-ups, reports}
     ├── store/{index.ts, api/*Api.ts, slices/{authSlice,uiSlice}.ts}
     ├── lib/{utils.ts, constants.ts}
     ├── types/index.ts
@@ -255,7 +256,7 @@ One generic engine handles every reminder in the product. Features add subjects 
 
 | Concept         | Meaning                                                                                                                                                                                     |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Subject         | What is reminded about: `LEAD_FOLLOW_UP`, `TASK_DUE`, `QUOTATION_EXPIRY`, `QUOTATION_NO_RESPONSE`, `PAYMENT_DUE`, `PAYMENT_OVERDUE`, `SERVICE_DUE`, `SERVICE_OVERDUE`, `DOCUMENT_REQUEST`   |
+| Subject         | What is reminded about: `FOLLOW_UP_DUE` (open follow-ups only), `QUOTATION_EXPIRY`, `QUOTATION_NO_RESPONSE`, `PAYMENT_DUE`, `PAYMENT_OVERDUE`, `SERVICE_DUE`, `SERVICE_OVERDUE`, `DOCUMENT_REQUEST`   |
 | `ReminderRule`  | Admin-configured: subject, optional service/package filter, `offsetDays` (negative = before, positive = after due), time of day, channels (`IN_APP`, `EMAIL`), recipient roles, active flag |
 | Recipient roles | `CLIENT_BILLING_CONTACT`, `CLIENT_PRIMARY_CONTACT`, `OWNER`, `ASSIGNEE`, `REPORTING_MANAGER`, `ADMINS`                                                                                      |
 | `ReminderEvent` | A concrete scheduled reminder: rule, subject entity + id, recipient, `fireAt`, status (`PENDING`, `SENT`, `SKIPPED`, `FAILED`), `dedupeKey` unique                                          |
@@ -351,7 +352,7 @@ See `db-schema.md` for the full model list and scoping rules. Summary:
 | `ClientService` / `ServiceCycle`                     | Service sold to a client and its dated occurrences (e.g. VAT return Q1)                           |
 | `ReminderRule` / `ReminderEvent`                     | Configurable rules and generated, deduplicated reminder instances                                 |
 | `Activity`                                           | Type (CALL/MEETING/EMAIL/NOTE), subject, body, occurredAt, author, nullable links to core records |
-| `Task`                                               | Assignee, due date, status, optional linked record                                                |
+| `FollowUp`                                           | Assignee, due date, status, exactly one linked record; automatic plan steps on leads             |
 | `Attachment`                                         | Private storage key, filename, MIME, size, linked record                                          |
 | `Tag` / `EntityTag`                                  | Company tags applied to core records                                                              |
 | `Notification`                                       | Per-user, `(userId, dedupeKey)` unique                                                            |
@@ -390,7 +391,8 @@ Rules the AI agent must never violate:
 - A deal reaches WON only through its first recorded payment; manual moves to WON are rejected while no payment exists.
 - A deal's stage must belong to the deal's pipeline. Every stage change writes `DealStageHistory`; LOST requires `lostReason`; terminal stages set `closedAt`, and reopening clears it and records history.
 - `DealStageHistory` and `AuditLog` are append-only — no update or delete paths. One exception: when undoing a lead conversion deletes a deal, that deal's whole stage history is deleted with it, in the same transaction. `AuditLog` has no exception.
-- Activities and tasks link to core records through typed nullable FKs. A DB CHECK gives every activity exactly one home record (tasks may be standalone).
+- Activities and follow-ups link to core records through typed nullable FKs. A DB CHECK gives each exactly one record. On conversion, open follow-ups that people added move to the deal; undo moves them back.
+- `FollowUpPlanService` starts and stops a lead's automatic plan inside the transaction that changes its status. It never writes `Lead`; `LeadsService` saves `nextFollowUpAt` without touching `updatedAt`.
 - Records are archived (`archivedAt`) rather than hard-deleted unless the entity explicitly allows deletion; archived records are excluded from lists and reports by default. One exception: undoing a lead conversion may permanently delete the company, contact and deal that the same conversion created, only while nothing else uses them, with an `AuditLog` row for each. Any feature that links new records to a company, contact or deal must add them to that module's `undoFacts`.
 - Money uses `Decimal`, never floats. Forecast = sum(amount × stage probability) over open deals.
 - Attachments stream only after permission + scope checks on the parent record.

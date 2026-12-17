@@ -44,6 +44,8 @@ Status colors are independent from `primary`. Use existing semantic tokens and s
 | Converted, in negotiation                | `status-accent`   |
 | Archived, cancelled, neutral             | `status-neutral`  |
 
+Follow-up date badges use the solid `due-*` tokens with white text: `due-overdue`, `due-today`, `due-done`, `due-cancelled` (developer decision, 2026-12-17). Later dates use the neutral secondary badge.
+
 Stage badges use the `stage-*` tokens above. The deals board colours its columns the same way (plan 13 confirms the details).
 
 ## Typography

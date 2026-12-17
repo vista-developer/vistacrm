@@ -36,6 +36,25 @@ Newest entries first. Each entry: date, what changed, validation performed (test
 - Validation: tests run, typecheck/lint/build results, manual checks. State explicitly what was NOT verified.
 ```
 
+## 2026-12-17 - Feature 15: Follow-ups
+
+- Built follow-ups as one concept: a `FollowUp` (call, WhatsApp, email, meeting or other; a date, and all day or a time) on a lead, company, contact or deal. It has a card on each record's Overview and a `/follow-ups` list. A new lead marked Attempted to contact or Contacted gets an automatic plan (Day 1 to 5 by default, Saturday and Sunday off, set under Settings > Follow-ups). Finishing a follow-up can log it, set No answer or Reached them on the lead, and plan the next one. `Lead.nextFollowUpAt` feeds the lead header, list sort and filter, and the board card. Convert, undo, archive, reassign and handover carry open follow-ups. `WHATSAPP` is added as an activity type. The permission module stays `TASKS`, labelled "Follow-ups". Migration `20261217170000_add_follow_ups`. Plan: `context/plans/15-follow-ups.md`.
+- Client files confirmed to exist: `components/follow-ups/` (`RecordFollowUps`, `FinishFollowUpDialog`, `FollowUpDateBadge`, `FollowUpFilters`, `FollowUpsManagement`, and the dialogs), `components/settings/follow-ups/` (`FollowUpPlanForm`, `FollowUpPlanManagement`), `components/common/ChoiceButtons.tsx`, `components/common/PersonSelect.tsx`, `components/ui/switch.tsx`. The full file list was not supplied; this list is partial.
+- Decisions:
+  - An automatic plan still starts on a new lead that already has its own follow-up (plan 15 section 9, question 1, built as recommended). The lead then has two open follow-ups, and either can be cancelled.
+  - An automatic step belongs to the lead's owner and cannot be given away; reassign the lead instead. Only the current step can be finished or moved, and "Reached them" does not stop the plan. Qualified does.
+  - Developer changes after testing: the settings page has no type per step (every step is a call); each setting is a row, with its name and hint on the left and its controls on the right; on `/follow-ups`, Due, Upcoming and Done are a "Show" select in the filter panel, not buttons.
+- Validation:
+  - Server: `tsc` exit 0, eslint clean, `npm run build` passes, `npm test` 418 of 418 pass (44 suites).
+  - Client: `npx tsc --noEmit` exit 0, lint 0, `npm run build` passes.
+  - Real services on the dev DB, in rolled-back transactions: start, stop and undo; double finish; days off in all four combinations; a changed next date; hidden records; another tenant; convert and undo; reassign; handover; archive; the settings conflict. Row counts were unchanged afterwards.
+  - Browser, with a faked API, at desktop width and at 390 px.
+  - invariant-reviewer, one pass: no blockers; 4 should-fix, all fixed (settings 409 wiped edits; a second plan started after finishing the only step; a cancelled step hid a finished plan; permission re-checked after the lock). The lead header, `RecordNotes` and `DealLead` layout from feature 14 were reviewed in the same pass. A re-review of the fixes is not recorded.
+  - Manual: the developer tested it and confirmed it on 2026-12-17. No per-item results were reported, so none are claimed.
+  - NOT verified: `npm run test:db`; e2e; real concurrency (status against status, finish, archive, convert, undo, reassign, handover); `seed-dev-follow-ups.ts` (written, not run); which plan section 7 unit specs were written (not reported).
+  - Open items from the review, left open: after a lead goes back to New with the plan switched off, its one remaining step can wrongly count as a finished plan; a 24rem column stays empty for a reader with neither TASKS nor ACTIVITIES view; the outcome buttons are disabled only while saving; the hidden "Added by" column is not in the plan.
+  - Status: `[x]` in `build-plan.md`.
+
 ## 2026-12-17 - Feature 14: Activities & Timeline
 
 - Built one timeline per lead, company, contact and deal: notes, calls, meetings, emails and record changes, newest first, with cursor paging. Staff log, edit and delete calls, meetings and emails, and add notes, on all four records (plan `context/plans/14-activities-timeline.md`). A company's timeline also gathers the entries of its contacts, its deals and the leads converted into it, only where the reader may open that record. Deal undo counts activities as use. The old `/history` routes and the lead notes routes are removed.
@@ -346,7 +365,8 @@ Newest entries first. Each entry: date, what changed, validation performed (test
 - Feature 11a (undo conversion) is marked done on the developer's test ("undo is done", 2026-12-17), with the validation and one reviewer pass recorded in its 2026-12-17 entry. Its `test:db`, e2e and concurrency checks are not run.
 - Leads and deals UI round (2026-12-17; not a build-plan feature): StepPath, DatePicker, PhoneInput everywhere, convert dialog redesign (deal always created), lead status JUNK. One invariant-reviewer pass: no blockers, all findings fixed (see its entry; the fixes were not re-reviewed).
 - Feature 14 (Activities & Timeline) is marked done on the developer's decision (2026-12-17): "14 is done". One invariant-reviewer pass with no blockers; one nit left open (two components in `ActivityEntry.tsx`), and the post-plan layout changes were not re-reviewed. Its `test:db`, e2e and concurrency checks are not run (see Open decisions).
-- Next: 15 Tasks & Lead Follow-ups.
+- Feature 15 (Follow-ups) is marked done on the developer's test and confirmation (2026-12-17). One invariant-reviewer pass with no blockers; 4 should-fix, all fixed; four open review items are listed under Open decisions. `test:db`, e2e, concurrency and the dev seed are not run (see Open decisions).
+- Next: 16 Attachments.
 
 ## Open decisions
 
@@ -384,3 +404,5 @@ Newest entries first. Each entry: date, what changed, validation performed (test
 - Feature 14 additions to the combined test pass (before real data goes in): the unit specs in plan 14 section 7 (`timeline-page`, `activity-access`, `company-time`, `audit`) are not itemised in the record; every timeline and activity route per role and scope; other-tenant ids; the database checks, including `Activity_one_home`; the races listed in the 2026-12-17 entry; `test:db` and e2e for activities; the dev seed run on a clean DB.
 - Feature 14 open items: split `client/src/components/activities/ActivityEntry.tsx` (two components in one file, a reviewer nit left open); reviewer re-check of the post-plan layout changes (tabs top right, Overview notes panel, deal Lead card).
 - Feature 14, answered and kept for later: Service staff cannot add entries to companies or contacts, because only people who can edit a record can add them (plan 14, section 9, question 1). Revisit in feature 24, when Service staff get their own client work.
+- Feature 15 open items: after a lead goes back to New with the plan switched off, its one remaining step can wrongly count as a finished plan (fix before the combined pass); a 24rem column stays empty for a reader with neither TASKS nor ACTIVITIES view; the outcome buttons are disabled only while saving; the hidden "Added by" column is not in the plan.
+- Feature 15 additions to the combined test pass (before real data goes in): the deferred list in plan 15 section 7 (every follow-up route per built-in role and scope; other-tenant ids; the database checks, including `FollowUp_one_open_step`; starting a plan without `TASKS.create`; hidden records in responses and search; late finishing on a real clock; races for status against status, finish, archive, convert, undo, reassign and handover); `test:db` and e2e; `seed-dev-follow-ups.ts` on a clean DB; and the plan 15 section 7 unit specs.

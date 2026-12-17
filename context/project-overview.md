@@ -64,7 +64,7 @@ Built-in roles are seeded defaults. Roles & Permissions are managed by the Super
 /contacts, /contacts/[id]
 /billing                        → Billing cycles: due, overdue, paid; payments; proforma; tax invoices
 /services                       → Service cycles board (VAT filing due this month, etc.), by assignee
-/tasks                          → Tasks and follow-ups
+/follow-ups                     → Follow-ups
 /reports                        → Funnel, revenue, receivables ageing, service compliance
 /settings/pipelines             → Pipelines and stages
 /settings/services              → Service catalog and packages
@@ -76,7 +76,7 @@ Built-in roles are seeded defaults. Roles & Permissions are managed by the Super
 /profile
 ```
 
-Navigation is role-aware: Dashboard, Leads, Accounts, Contacts, Deals, Clients, Billing, Services, Tasks, Reports, Settings. Mobile uses a fixed bottom navigation for primary destinations with a Menu drawer for the rest.
+Navigation is role-aware: Dashboard, Leads, Accounts, Contacts, Deals, Clients, Billing, Services, Follow-ups, Reports, Settings. Mobile uses a fixed bottom navigation for primary destinations with a Menu drawer for the rest.
 
 ---
 
@@ -84,7 +84,7 @@ Navigation is role-aware: Dashboard, Leads, Accounts, Contacts, Deals, Clients, 
 
 ### Lead follow-up
 - Lead has owner, source, status (NEW, ATC = Attempted to contact, CONTACTED, QUALIFIED, UNQUALIFIED, JUNK = never a real customer: spam, wrong details, job seeker, competitor, affiliate, CONVERTED) and `nextFollowUpAt`
-- Scheduling a follow-up creates a follow-up task; reminders go to the owner (and optionally the reporting manager when overdue) per reminder rules
+- A new lead marked ATC or CONTACTED gets a plan of follow-ups by itself (set in Settings); staff can add their own; reminders go to the owner (and optionally the reporting manager when overdue) per reminder rules
 - Duplicate check on email, phone and company domain before create
 
 ### Qualification and conversion
@@ -146,7 +146,7 @@ Navigation is role-aware: Dashboard, Leads, Accounts, Contacts, Deals, Clients, 
 - Money: `BillingCycle`, `Payment`, `TaxInvoice` (record of the Tally invoice + file)
 - Delivery: `Engagement`, `ClientService`, `ServiceCycle`
 - Catalog: `Service`, `ServicePackage`, `ServicePackagePrice`
-- Cross-cutting: `ReminderRule`, `ReminderEvent`, `Notification`, `Activity`, `Task`, `Attachment`, `AuditLog`
+- Cross-cutting: `ReminderRule`, `ReminderEvent`, `Notification`, `Activity`, `FollowUp`, `Attachment`, `AuditLog`
 - Everything is company-scoped and, for owned records, owner-scoped
 
 ---
@@ -161,7 +161,7 @@ Navigation is role-aware: Dashboard, Leads, Accounts, Contacts, Deals, Clients, 
 - Payments (manual), tax invoice attach (Tally), invoice emailing
 - Engagements: one-time or recurring, billing cycles, client services, service cycles
 - Configurable reminder engine (in-app + email) for follow-ups, quotes, payments, services
-- Activities, tasks, attachments, notes, audit log
+- Activities, follow-ups, attachments, notes, audit log
 - Dashboard, receivables and service reports, CSV import/export, global search
 
 ## Features Out of Scope (v1, designed for later)
