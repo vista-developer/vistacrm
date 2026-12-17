@@ -22,3 +22,14 @@ export function describeMailError(error: unknown): string {
     typeof e.responseCode === 'number' ? ` responseCode=${e.responseCode}` : '';
   return `${e.name}${code}${responseCode}`;
 }
+
+/**
+ * Storage and file system errors log name + code only: Node puts the path, and
+ * so the storage key, in the message (plan 16, 5.7).
+ */
+export function describeStorageError(error: unknown): string {
+  if (!(error instanceof Error)) return 'unknown error';
+  const e = error as Error & { code?: unknown };
+  const code = typeof e.code === 'string' ? ` code=${e.code}` : '';
+  return `${e.name}${code}`;
+}

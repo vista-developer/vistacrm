@@ -64,7 +64,6 @@ export type LeadDetail = Omit<LeadListItem, 'actions'> & {
   createdBy: UserRef | null;
   actions: LeadListItem['actions'] & {
     addNote: boolean;
-    addFile: boolean;
     undoConversion: boolean;
   };
 };

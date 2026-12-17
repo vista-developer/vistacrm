@@ -29,6 +29,9 @@ import { usePermission } from "@/hooks/usePermission";
 import { RecordActivity } from "@/components/activities/RecordActivity";
 import { RecordNotes } from "@/components/activities/RecordNotes";
 import { RecordFollowUps } from "@/components/follow-ups/RecordFollowUps";
+import { RecordFileDrop } from "@/components/files/RecordFileDrop";
+import { RecordFiles } from "@/components/files/RecordFiles";
+import { useRecordFiles } from "@/hooks/useRecordFiles";
 import { useExitableDialog } from "@/hooks/useExitableDialog";
 import { useUnarchiveContact } from "@/hooks/useUnarchiveContact";
 import { isApiError } from "@/lib/api-error";
@@ -142,6 +145,12 @@ export function ContactDetailView({ id }: { id: string }) {
     isFetching,
     refetch,
   } = useGetContactQuery(id);
+  // Owned here, not in the hidden Overview, so queued uploads survive a tab switch.
+  const files = useRecordFiles({
+    entity: "CONTACTS",
+    id,
+    canUpload: contact?.actions.edit ?? false,
+  });
   const missing =
     isApiError(error) && (error.status === 404 || error.status === 400);
   const { unarchive, isLoading: unarchiving } = useUnarchiveContact();
@@ -345,37 +354,39 @@ export function ContactDetailView({ id }: { id: string }) {
         <TabsContent value="overview" keepMounted>
           {/* Kept mounted but asleep, so a half-written note survives a look at another tab. */}
           <Activity mode={shownTab === "overview" ? "visible" : "hidden"}>
-            <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_24rem]">
+            <RecordFileDrop
+              files={files}
+              className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_24rem]"
+            >
               <div className="grid min-w-0 gap-4">
                 <ContentSurface>
                   <Overview contact={contact} />
                 </ContentSurface>
                 <Summary contact={contact} />
               </div>
-              {canViewFollowUps || canReadNotes ? (
-                <div className="grid min-w-0 gap-4">
-                  {canViewFollowUps ? (
-                    <RecordFollowUps
-                      key={contact.id}
-                      entity="CONTACTS"
-                      recordId={contact.id}
-                      recordName={contact.name}
-                      ownerId={contact.owner.id}
-                      canEdit={actions.edit}
-                    />
-                  ) : null}
-                  {canReadNotes ? (
-                    <RecordNotes
-                      key={contact.id}
-                      entity="CONTACTS"
-                      recordId={contact.id}
-                      recordName={contact.name}
-                      canAdd={canAddNotes && actions.edit}
-                    />
-                  ) : null}
-                </div>
-              ) : null}
-            </div>
+              <div className="grid min-w-0 gap-4">
+                {canViewFollowUps ? (
+                  <RecordFollowUps
+                    key={contact.id}
+                    entity="CONTACTS"
+                    recordId={contact.id}
+                    recordName={contact.name}
+                    ownerId={contact.owner.id}
+                    canEdit={actions.edit}
+                  />
+                ) : null}
+                {canReadNotes ? (
+                  <RecordNotes
+                    key={contact.id}
+                    entity="CONTACTS"
+                    recordId={contact.id}
+                    recordName={contact.name}
+                    canAdd={canAddNotes && actions.edit}
+                  />
+                ) : null}
+                <RecordFiles />
+              </div>
+            </RecordFileDrop>
           </Activity>
         </TabsContent>
         <TabsContent value="activity" className="min-w-0">

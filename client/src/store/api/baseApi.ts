@@ -8,6 +8,7 @@ import {
   type FetchBaseQueryMeta,
 } from "@reduxjs/toolkit/query/react";
 import { AUTH_PATHS, getApiBaseUrl, TAG_TYPES } from "@/lib/constants";
+import { uploadAwareFetch } from "@/lib/upload-fetch";
 import { signedOut, tokenReceived } from "@/store/slices/authSlice";
 import type { RootState } from "@/store";
 import type { ApiError, RefreshResponse } from "@/types";
@@ -21,6 +22,7 @@ function getRawQuery() {
   rawQuery ??= fetchBaseQuery({
     baseUrl: getApiBaseUrl(),
     credentials: "include",
+    fetchFn: uploadAwareFetch,
     prepareHeaders: (headers, { getState }) => {
       const token = (getState() as RootState).auth.accessToken;
       if (token) headers.set("Authorization", `Bearer ${token}`);

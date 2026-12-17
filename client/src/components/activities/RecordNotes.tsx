@@ -21,14 +21,12 @@ export function RecordNotes({
   recordId,
   recordName,
   canAdd,
-  onAttach,
   noteRef,
 }: {
   entity: ReassignEntity;
   recordId: string;
   recordName: string;
   canAdd: boolean;
-  onAttach?: () => void;
   noteRef?: RefObject<HTMLTextAreaElement | null>;
 }) {
   const headingId = useId();
@@ -78,7 +76,6 @@ export function RecordNotes({
             entity={entity}
             recordId={recordId}
             noteRef={noteRef}
-            onAttach={onAttach}
             onLog={log}
           />
         </div>

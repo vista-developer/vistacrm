@@ -111,6 +111,7 @@ export const dealsApi = baseApi.injectEndpoints({
         DEAL_LIST,
         OWNED,
         "FollowUp",
+        "Attachment",
       ],
     }),
     unarchiveDeal: builder.mutation<DealDetail, string>({
@@ -124,6 +125,7 @@ export const dealsApi = baseApi.injectEndpoints({
         DEAL_LIST,
         OWNED,
         "FollowUp",
+        "Attachment",
       ],
     }),
   }),

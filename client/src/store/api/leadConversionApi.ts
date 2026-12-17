@@ -76,7 +76,7 @@ export const leadConversionApi = baseApi.injectEndpoints({
           ? [
               { type: "Lead", id },
               "Activity",
-              { type: "Attachment", id: `LEAD:${id}` },
+              "Attachment",
               { type: "Lead", id: "LIST" },
               { type: "Lead", id: "DUPLICATES" },
               CONVERSIONS,
@@ -113,7 +113,7 @@ export const leadConversionApi = baseApi.injectEndpoints({
       invalidatesTags: (_result, _error, { id }) => [
         { type: "Lead", id },
         "Activity",
-        { type: "Attachment", id: `LEAD:${id}` },
+        "Attachment",
         { type: "Lead", id: "LIST" },
         { type: "Lead", id: "DUPLICATES" },
         CONVERSIONS,

@@ -9,6 +9,7 @@ import {
 } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Attachment01Icon } from "@hugeicons/core-free-icons";
+import { useFilePicker } from "@/components/files/RecordFileDrop";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { isApiError } from "@/lib/api-error";
@@ -35,22 +36,21 @@ function submitWithShortcut(event: KeyboardEvent<HTMLTextAreaElement>) {
 
 /**
  * The note box and the buttons to log a call, meeting or email. The draft stays when saving
- * fails; Ctrl or Cmd plus Enter adds the note. `onAttach` shows the attach-files button (leads).
+ * fails; Ctrl or Cmd plus Enter adds the note. The paperclip shows inside a record's file drop area: it adds files to the record, not to the note.
  */
 export function ActivityComposer({
   entity,
   recordId,
   noteRef,
-  onAttach,
   onLog,
 }: {
   entity: ReassignEntity;
   recordId: string;
   noteRef?: RefObject<HTMLTextAreaElement | null>;
-  onAttach?: () => void;
   onLog: (type: LoggedType) => void;
 }) {
   const id = useId();
+  const picker = useFilePicker();
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
@@ -97,13 +97,13 @@ export function ActivityComposer({
         </p>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        {onAttach && (
+        {picker?.files.canUpload && (
           <Button
             type="button"
             variant="ghost"
             size="icon-sm"
-            aria-label="Attach files to lead"
-            onClick={onAttach}
+            aria-label="Attach files"
+            onClick={picker.choose}
           >
             <HugeiconsIcon icon={Attachment01Icon} />
           </Button>

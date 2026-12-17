@@ -30,6 +30,9 @@ import { useListLeadConversionsQuery } from "@/store/api/leadConversionApi";
 import { RecordActivity } from "@/components/activities/RecordActivity";
 import { RecordNotes } from "@/components/activities/RecordNotes";
 import { RecordFollowUps } from "@/components/follow-ups/RecordFollowUps";
+import { RecordFileDrop } from "@/components/files/RecordFileDrop";
+import { RecordFiles } from "@/components/files/RecordFiles";
+import { useRecordFiles } from "@/hooks/useRecordFiles";
 import { useExitableDialog } from "@/hooks/useExitableDialog";
 import { AccountFormSheet } from "@/components/accounts/AccountFormSheet";
 import { AccountStatusBadge } from "@/components/accounts/AccountStatusBadge";
@@ -184,6 +187,12 @@ export function AccountDetailView({ id }: { id: string }) {
     isFetching,
     refetch,
   } = useGetAccountQuery(id);
+  // Owned here, not in the hidden Overview, so queued uploads survive a tab switch.
+  const files = useRecordFiles({
+    entity: "ACCOUNTS",
+    id,
+    canUpload: account?.actions.edit ?? false,
+  });
   const missing =
     isApiError(error) && (error.status === 404 || error.status === 400);
   const { unarchive, isLoading: unarchiving } = useUnarchiveAccount();
@@ -263,11 +272,12 @@ export function AccountDetailView({ id }: { id: string }) {
 
   const { actions } = account;
   // A tab can vanish (access changed); never stay on an empty one.
-  const shownTab = 
+  const shownTab =
     (tab === "contacts" && !canViewContacts) ||
     (tab === "deals" && !canViewDeals) ||
     (tab === "lead-records" && !hasLeadRecords)
-      ? "overview" : tab;
+      ? "overview"
+      : tab;
 
   return (
     <Tabs
@@ -395,37 +405,39 @@ export function AccountDetailView({ id }: { id: string }) {
         <TabsContent value="overview" keepMounted>
           {/* Kept mounted but asleep, so a half-written note survives a look at another tab. */}
           <Activity mode={shownTab === "overview" ? "visible" : "hidden"}>
-            <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_24rem]">
+            <RecordFileDrop
+              files={files}
+              className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_24rem]"
+            >
               <div className="grid min-w-0 gap-4">
                 <ContentSurface>
                   <Overview account={account} />
                 </ContentSurface>
                 <Summary account={account} />
               </div>
-              {canViewFollowUps || canReadNotes ? (
-                <div className="grid min-w-0 gap-4">
-                  {canViewFollowUps ? (
-                    <RecordFollowUps
-                      key={account.id}
-                      entity="ACCOUNTS"
-                      recordId={account.id}
-                      recordName={account.name}
-                      ownerId={account.owner.id}
-                      canEdit={actions.edit}
-                    />
-                  ) : null}
-                  {canReadNotes ? (
-                    <RecordNotes
-                      key={account.id}
-                      entity="ACCOUNTS"
-                      recordId={account.id}
-                      recordName={account.name}
-                      canAdd={canAddNotes && actions.edit}
-                    />
-                  ) : null}
-                </div>
-              ) : null}
-            </div>
+              <div className="grid min-w-0 gap-4">
+                {canViewFollowUps ? (
+                  <RecordFollowUps
+                    key={account.id}
+                    entity="ACCOUNTS"
+                    recordId={account.id}
+                    recordName={account.name}
+                    ownerId={account.owner.id}
+                    canEdit={actions.edit}
+                  />
+                ) : null}
+                {canReadNotes ? (
+                  <RecordNotes
+                    key={account.id}
+                    entity="ACCOUNTS"
+                    recordId={account.id}
+                    recordName={account.name}
+                    canAdd={canAddNotes && actions.edit}
+                  />
+                ) : null}
+                <RecordFiles />
+              </div>
+            </RecordFileDrop>
           </Activity>
         </TabsContent>
         <TabsContent value="activity" className="min-w-0">

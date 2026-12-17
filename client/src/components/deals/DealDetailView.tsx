@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useExitableDialog } from "@/hooks/useExitableDialog";
+import { useRecordFiles, type RecordFiles } from "@/hooks/useRecordFiles";
 import { useMoveDealStage } from "@/hooks/useMoveDealStage";
 import { useUnarchiveDeal } from "@/hooks/useUnarchiveDeal";
 import { isApiError } from "@/lib/api-error";
@@ -38,6 +39,12 @@ export function DealDetailView({ id }: { id: string }) {
   } = useGetDealQuery(id);
   const missing =
     isApiError(error) && (error.status === 404 || error.status === 400);
+  // Owned here, not in the hidden Overview, so queued uploads survive a tab switch.
+  const files = useRecordFiles({
+    entity: "DEALS",
+    id,
+    canUpload: deal?.actions.edit ?? false,
+  });
 
   return (
     <Tabs
@@ -113,7 +120,7 @@ export function DealDetailView({ id }: { id: string }) {
           ) : null}
           <TabsContent value="overview" keepMounted>
             <Activity mode={tab === "overview" ? "visible" : "hidden"}>
-              <DealWorkspace key={deal.id} deal={deal} />
+              <DealWorkspace key={deal.id} deal={deal} files={files} />
             </Activity>
           </TabsContent>
           <TabsContent value="activity" className="min-w-0">
@@ -132,7 +139,13 @@ export function DealDetailView({ id }: { id: string }) {
   );
 }
 
-function DealWorkspace({ deal }: { deal: DealDetail }) {
+function DealWorkspace({
+  deal,
+  files,
+}: {
+  deal: DealDetail;
+  files: RecordFiles;
+}) {
   const stageOptions = useListStageOptionsQuery();
   const stages = stageOptions.data ?? [];
   const moveStage = useMoveDealStage();
@@ -216,7 +229,7 @@ function DealWorkspace({ deal }: { deal: DealDetail }) {
           if (lostStage) lose.show({ deal, stage: lostStage });
         }}
       />
-      <DealOverview deal={deal} />
+      <DealOverview deal={deal} files={files} />
       <DealFormSheet
         open={edit.open}
         session={edit.session}

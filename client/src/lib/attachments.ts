@@ -6,10 +6,7 @@ import {
   Pdf01Icon,
   Xls01Icon,
 } from "@hugeicons/core-free-icons";
-import {
-  ATTACHMENTS_PER_RECORD_MAX,
-  ATTACHMENT_MAX_BYTES,
-} from "@/lib/constants";
+import { ATTACHMENT_MAX_BYTES } from "@/lib/constants";
 
 type HugeIcon = typeof File02Icon;
 
@@ -26,14 +23,27 @@ export const ALLOWED_EXTENSIONS = [
   "csv",
 ] as const;
 
-/** Value for the file input's `accept`. The server still checks the content. */
-export const ACCEPT_ATTRIBUTE = ALLOWED_EXTENSIONS.map((e) => `.${e}`).join(",");
+/**
+ * Value for the file input's `accept`. Types and extensions together, because phones offer the
+ * photo library only for types. The server still checks the content.
+ */
+export const ACCEPT_ATTRIBUTE = [
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.ms-excel",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "text/csv",
+  ...ALLOWED_EXTENSIONS.map((e) => `.${e}`),
+].join(",");
 
 export const FILE_TYPE_MESSAGE =
   "Use a PDF, JPG, PNG, WebP, Word, Excel or CSV file";
 export const FILE_SIZE_MESSAGE = "Files can be up to 10 MB";
 export const FILE_EMPTY_MESSAGE = "This file is empty";
-export const FILE_LIMIT_MESSAGE = `A lead can have up to ${ATTACHMENTS_PER_RECORD_MAX} files`;
 
 export function fileExtension(name: string): string {
   const dot = name.lastIndexOf(".");
@@ -74,4 +84,18 @@ export function fileKind(fileName: string, contentType: string): {
   if (ext === "csv")
     return { icon: Csv01Icon, className: "text-nav-green", label: "CSV" };
   return { icon: File02Icon, className: "text-muted-foreground", label: "File" };
+}
+
+/** "Photo 2026-12-17 14.05.jpg", so a photo taken in the app can be told apart. */
+export function photoFileName(now = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `Photo ${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())} ${p(now.getHours())}.${p(now.getMinutes())}.jpg`;
+}
+
+/** The part of a stored name before its extension, and the extension (without the dot). */
+export function splitFileName(name: string): { base: string; ext: string } {
+  const dot = name.lastIndexOf(".");
+  return dot <= 0
+    ? { base: name, ext: "" }
+    : { base: name.slice(0, dot), ext: name.slice(dot + 1) };
 }

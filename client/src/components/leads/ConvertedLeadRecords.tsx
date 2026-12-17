@@ -4,20 +4,13 @@ import Link from "next/link";
 import { useState } from "react";
 import { ListPagination } from "@/components/common/ListPagination";
 import { OptionSelect } from "@/components/common/OptionSelect";
-import { LeadFiles } from "@/components/leads/LeadFiles";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useLeadFiles } from "@/hooks/useLeadFiles";
 import {
   useListLeadConversionsQuery,
   type ConversionTarget,
 } from "@/store/api/leadConversionApi";
-
-function SourceRecords({ leadId }: { leadId: string }) {
-  const files = useLeadFiles(leadId, false);
-  return <LeadFiles leadId={leadId} files={files} embedded />;
-}
 
 export function ConvertedLeadRecords({ id, entity }: ConversionTarget) {
   const [page, setPage] = useState(1);
@@ -53,7 +46,7 @@ export function ConvertedLeadRecords({ id, entity }: ConversionTarget) {
   const lead =
     data.items.find((option) => option.id === selectedId) ?? data.items[0];
   return (
-    <div className="grid min-w-0 gap-5">
+    <div className="grid min-w-0 gap-4">
       {lead ? (
         <>
           <div className="flex flex-wrap items-center gap-2">
@@ -80,7 +73,6 @@ export function ConvertedLeadRecords({ id, entity }: ConversionTarget) {
               Open lead
             </Button>
           </div>
-          <SourceRecords key={lead.id} leadId={lead.id} />
         </>
       ) : (
         <p className="text-sm text-muted-foreground">

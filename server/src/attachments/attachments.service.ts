@@ -10,48 +10,80 @@ import {
   PayloadTooLargeException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { AccountsService } from '../accounts/accounts.service';
 import { AuditService } from '../audit/audit.service';
+import type {
+  AuditEntry,
+  FileAuditPayload,
+  FileRecordPrefix,
+} from '../audit/audit.types';
 import { hasPermission } from '../common/authorization/has-permission';
+import {
+  homeOf,
+  moduleOf,
+  ownWhere,
+  timelineWhere,
+  type RecordHome,
+  type TimelineScopes,
+} from '../common/authorization/record-links';
 import {
   ATTACHMENT_MAX_BYTES,
   ATTACHMENTS_PER_RECORD_MAX,
   DEFAULT_TX_OPTIONS,
+  type ReassignEntity,
 } from '../common/constants';
 import { hasCode, isDeadlock } from '../common/db-helpers';
-import { describeError } from '../common/errors/describe-error';
+import {
+  describeError,
+  describeStorageError,
+} from '../common/errors/describe-error';
 import { fieldError } from '../common/errors/field-error';
 import { FORBIDDEN_MESSAGE } from '../common/guards/permission.guard';
 import type { AuthUser } from '../common/types/auth-user';
 import type { RecordAccess } from '../common/types/record-access';
-import { PermissionModule, Prisma } from '../generated/prisma/client';
+import { ContactsService } from '../contacts/contacts.service';
+import { DealsService } from '../deals/deals.service';
+import { Prisma } from '../generated/prisma/client';
 import { LeadsService } from '../leads/leads.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { FileCleanupService } from '../storage/file-cleanup.service';
 import {
   STORAGE_PROVIDER,
   StorageFileMissingError,
+  type OpenedFile,
   type StorageProvider,
 } from '../storage/storage.types';
+import {
+  attachmentActions,
+  mayDeleteFile,
+  mayRename,
+} from './attachment-access';
 import type {
   FileDownload,
-  LeadAttachment,
   Paginated,
+  RecordFile,
   UploadedFileData,
 } from './attachments.types';
+import type { ListFilesDto, RenameFileDto } from './dto/file-fields.dto';
 import {
   cleanFileName,
   contentDisposition,
   detectFileType,
+  extensionOfKey,
+  fileKindOf,
   isPreviewableType,
   MSG_FILE_TYPE,
+  renamedFileName,
 } from './file-type';
 
 const MSG_NOT_FOUND = 'File not found';
 const MSG_GONE = 'This file is no longer available';
 const MSG_NO_FILE = 'Choose a file';
-const MSG_LIMIT = `A lead can have up to ${ATTACHMENTS_PER_RECORD_MAX} files`;
+const MSG_NO_NAME = 'Enter a file name';
+const MSG_LIMIT = `A record can have up to ${ATTACHMENTS_PER_RECORD_MAX} files`;
 const MSG_NOT_SAVED = 'The file could not be saved. Try again';
 const MSG_CHANGED =
-  'This lead was just changed by someone else. Reload and try again';
+  'This record was just changed by someone else. Reload and try again';
 const MSG_LOAD_FAILED = 'Failed to load files';
 const MSG_SAVE_FAILED = 'Failed to save file';
 
@@ -62,17 +94,120 @@ const ATTACHMENT_SELECT = {
   byteSize: true,
   uploadedById: true,
   createdAt: true,
+  leadId: true,
+  accountId: true,
+  contactId: true,
+  dealId: true,
   uploadedBy: { select: { id: true, name: true, isActive: true } },
+  lead: { select: { name: true, archivedAt: true, status: true } },
+  account: { select: { name: true, archivedAt: true } },
+  contact: {
+    select: { firstName: true, lastName: true, archivedAt: true },
+  },
+  deal: { select: { title: true, archivedAt: true } },
 } satisfies Prisma.AttachmentSelect;
 
 type AttachmentRow = Prisma.AttachmentGetPayload<{
   select: typeof ATTACHMENT_SELECT;
 }>;
 
+/** The link column a file of this home carries. One link, never more. */
+function linkData(
+  home: RecordHome,
+): Pick<
+  Prisma.AttachmentUncheckedCreateInput,
+  'leadId' | 'accountId' | 'contactId' | 'dealId'
+> {
+  switch (home.entity) {
+    case 'LEADS':
+      return { leadId: home.id };
+    case 'ACCOUNTS':
+      return { accountId: home.id };
+    case 'CONTACTS':
+      return { contactId: home.id };
+    case 'DEALS':
+      return { dealId: home.id };
+    default: {
+      const unreachable: never = home.entity;
+      return unreachable;
+    }
+  }
+}
+
+function folderOf(entity: ReassignEntity): string {
+  switch (entity) {
+    case 'LEADS':
+      return 'leads';
+    case 'ACCOUNTS':
+      return 'accounts';
+    case 'CONTACTS':
+      return 'contacts';
+    case 'DEALS':
+      return 'deals';
+    default: {
+      const unreachable: never = entity;
+      return unreachable;
+    }
+  }
+}
+
+function prefixOf(entity: ReassignEntity): FileRecordPrefix {
+  switch (entity) {
+    case 'LEADS':
+      return 'lead';
+    case 'ACCOUNTS':
+      return 'account';
+    case 'CONTACTS':
+      return 'contact';
+    case 'DEALS':
+      return 'deal';
+    default: {
+      const unreachable: never = entity;
+      return unreachable;
+    }
+  }
+}
+
+/** Ids and the kind only: never a file name or a storage key. */
+function fileEntry(
+  entity: ReassignEntity,
+  verb: 'added' | 'renamed' | 'opened',
+  entityId: string,
+  after: FileAuditPayload,
+): AuditEntry {
+  const action = `${prefixOf(entity)}.file_${verb}` as const;
+  return { action, entityId, after };
+}
+
+function fileDeletedEntry(
+  entity: ReassignEntity,
+  entityId: string,
+  before: FileAuditPayload & { uploadedById: string },
+): AuditEntry {
+  const action = `${prefixOf(entity)}.file_deleted` as const;
+  return { action, entityId, before };
+}
+
 /**
- * Files on leads. The lead is reached only through `RecordAccess`; this module
- * reads and writes the Attachment table and nothing else. No disk access
- * happens while a row is locked, and no file name enters a log.
+ * Database errors by name and code; every other error (storage errors quote
+ * the path, and so the key) by name and code only. Never a message.
+ */
+function describeSafe(error: unknown): string {
+  return error instanceof Error && error.name.startsWith('PrismaClient')
+    ? describeError(error)
+    : describeStorageError(error);
+}
+
+function fullName(firstName: string, lastName: string | null): string {
+  return lastName ? `${firstName} ${lastName}` : firstName;
+}
+
+/**
+ * Files on leads, companies, contacts and deals (plan 16). Each record is
+ * reached only through its module (`RecordAccess` and `viewWhere`); this
+ * service reads and writes the Attachment table and nothing else. Storage is
+ * never touched while a record row is locked, and no file name or storage key
+ * enters an audit row, a log or an error.
  */
 @Injectable()
 export class AttachmentsService {
@@ -81,10 +216,20 @@ export class AttachmentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
-    @Inject(LeadsService) private readonly leads: RecordAccess,
+    private readonly cleanup: FileCleanupService,
+    @Inject(LeadsService) private readonly leads: LeadsService,
+    @Inject(AccountsService) private readonly accounts: AccountsService,
+    @Inject(ContactsService) private readonly contacts: ContactsService,
+    @Inject(DealsService) private readonly deals: DealsService,
     @Inject(STORAGE_PROVIDER) private readonly storage: StorageProvider,
   ) {}
 
+  // --- conversion (called by ConversionService inside its transaction) --------
+
+  /**
+   * The lead's files get the new company and contact as extra links. They stay
+   * homed on the lead, and the links never grant visibility (5.3).
+   */
   async linkLeadConversion(
     tx: Prisma.TransactionClient,
     user: AuthUser,
@@ -98,7 +243,7 @@ export class AttachmentsService {
     });
   }
 
-  /** As the notes' version: files are never deleted and storage is not touched. */
+  /** As the activities' version: files are never deleted and storage is not touched. */
   async unlinkLeadConversion(
     tx: Prisma.TransactionClient,
     user: AuthUser,
@@ -116,180 +261,70 @@ export class AttachmentsService {
     });
   }
 
+  // --- reads -------------------------------------------------------------------
+
+  /** The record's own files and those the timeline rule gathers (5.3). */
   async list(
     user: AuthUser,
-    leadId: string,
-  ): Promise<Paginated<LeadAttachment>> {
+    entity: ReassignEntity,
+    recordId: string,
+    query: ListFilesDto,
+  ): Promise<Paginated<RecordFile>> {
+    const id = recordId.toLowerCase();
     try {
-      const { readOnly } = await this.leads.assertCanView(user, leadId);
+      await this.access(entity).assertCanView(user, id);
       const where: Prisma.AttachmentWhereInput = {
-        companyId: user.companyId,
-        leadId,
+        AND: [
+          { companyId: user.companyId },
+          timelineWhere(entity, id, this.scopes(user)),
+        ],
       };
-      const [total, rows] = await Promise.all([
-        this.prisma.attachment.count({ where }),
-        this.prisma.attachment.findMany({
-          where,
-          orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-          take: ATTACHMENTS_PER_RECORD_MAX,
-          select: ATTACHMENT_SELECT,
-        }),
-      ]);
-      return {
-        items: rows.map((row) => this.toAttachment(user, row, readOnly)),
-        total,
-        page: 1,
-        limit: ATTACHMENTS_PER_RECORD_MAX,
-      };
+      const total = await this.prisma.attachment.count({ where });
+      const skip = (query.page - 1) * query.limit;
+      const rows =
+        skip >= total
+          ? []
+          : await this.prisma.attachment.findMany({
+              where,
+              orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+              skip,
+              take: query.limit,
+              select: ATTACHMENT_SELECT,
+            });
+      const items: RecordFile[] = [];
+      for (const row of rows) {
+        const file = this.toRecordFile(user, row);
+        if (file !== null) items.push(file);
+      }
+      return { items, total, page: query.page, limit: query.limit };
     } catch (error) {
       throw this.fail('list', error, MSG_LOAD_FAILED);
     }
   }
 
-  async upload(
-    user: AuthUser,
-    leadId: string,
-    file: UploadedFileData | undefined,
-  ): Promise<LeadAttachment> {
-    const id = randomUUID();
-    let key: string | null = null;
-    try {
-      // 1. Everything that can be refused is refused before anything is on disk.
-      const { readOnly } = await this.leads.assertCanView(user, leadId);
-      if (readOnly) await this.refuseReadOnly(user, leadId);
-      if (file === undefined || file.buffer.length === 0) {
-        throw fieldError('file', MSG_NO_FILE);
-      }
-      if (file.buffer.length > ATTACHMENT_MAX_BYTES) {
-        throw new PayloadTooLargeException('File too large');
-      }
-      const detected = detectFileType(file.originalname, file.buffer);
-      if (detected === null) throw fieldError('file', MSG_FILE_TYPE);
-      const fileName = cleanFileName(file.originalname, detected.ext);
-      if ((await this.countFiles(user, leadId)) >= ATTACHMENTS_PER_RECORD_MAX) {
-        throw new ConflictException(MSG_LIMIT);
-      }
-
-      // 2. Save the file, outside any transaction.
-      const storageKey = `attachments/${user.companyId}/leads/${leadId}/${randomUUID()}.${detected.ext}`;
-      try {
-        await this.storage.save(storageKey, file.buffer, detected.contentType);
-      } catch (error) {
-        this.logger.error(
-          `[attachments:upload] disk write failed lead=${leadId}: ${describeError(error)}`,
-        );
-        throw new InternalServerErrorException(MSG_NOT_SAVED);
-      }
-      key = storageKey;
-
-      // 3. The row, under the lead lock, which also makes the limit exact.
-      const row = await this.write(async (tx) => {
-        await this.leads.lockForChange(tx, user, leadId);
-        const count = await tx.attachment.count({
-          where: { companyId: user.companyId, leadId },
-        });
-        if (count >= ATTACHMENTS_PER_RECORD_MAX) {
-          throw new ConflictException(MSG_LIMIT);
-        }
-        const created = await tx.attachment.create({
-          data: {
-            id,
-            companyId: user.companyId,
-            storageKey,
-            fileName,
-            contentType: detected.contentType,
-            byteSize: file.buffer.length,
-            uploadedById: user.id,
-            leadId,
-          },
-          select: ATTACHMENT_SELECT,
-        });
-        await this.audit.record(tx, user, [
-          {
-            action: 'lead.file_added',
-            entityId: leadId,
-            after: { attachmentId: created.id, fileName },
-          },
-        ]);
-        return created;
-      });
-      this.logger.log(
-        `[attachments:upload] actor=${user.id} lead=${leadId} attachment=${row.id}`,
-      );
-      return this.toAttachment(user, row, false);
-    } catch (error) {
-      // 4. Keep the file only when the row is really there.
-      const survivor =
-        key === null ? null : await this.settleAfterFailure(id, key, leadId);
-      if (survivor !== null) return this.toAttachment(user, survivor, false);
-      throw this.fail('upload', error, MSG_SAVE_FAILED);
-    }
-  }
-
-  async remove(
-    user: AuthUser,
-    leadId: string,
-    attachmentId: string,
-  ): Promise<{ id: string }> {
-    try {
-      const storageKey = await this.write(async (tx) => {
-        await this.leads.lockForChange(tx, user, leadId);
-        const existing = await tx.attachment.findFirst({
-          where: { id: attachmentId, companyId: user.companyId, leadId },
-          select: {
-            id: true,
-            fileName: true,
-            storageKey: true,
-            uploadedById: true,
-          },
-        });
-        if (!existing) throw new NotFoundException(MSG_NOT_FOUND);
-        if (
-          existing.uploadedById !== user.id &&
-          !hasPermission(user, PermissionModule.LEADS, 'delete')
-        ) {
-          throw new ForbiddenException(FORBIDDEN_MESSAGE);
-        }
-        const removed = await tx.attachment.deleteMany({
-          where: { id: attachmentId, companyId: user.companyId, leadId },
-        });
-        if (removed.count === 0) throw new NotFoundException(MSG_NOT_FOUND);
-        await this.audit.record(tx, user, [
-          {
-            action: 'lead.file_deleted',
-            entityId: leadId,
-            before: { attachmentId, fileName: existing.fileName },
-          },
-        ]);
-        return existing.storageKey;
-      });
-      // After commit: a failure here leaves a file nobody can reach, not a failed request.
-      try {
-        await this.storage.delete(storageKey);
-      } catch (error) {
-        this.logger.error(
-          `[attachments:delete] file not removed from disk attachment=${attachmentId}: ${describeError(error)}`,
-        );
-      }
-      this.logger.log(
-        `[attachments:delete] actor=${user.id} lead=${leadId} attachment=${attachmentId}`,
-      );
-      return { id: attachmentId };
-    } catch (error) {
-      throw this.fail('delete', error, MSG_SAVE_FAILED);
-    }
-  }
-
-  /** Allowed on archived and converted leads: only the view permission and scope count. */
+  /**
+   * Allowed on archived and converted records: only the view permission and
+   * scope count. The content is opened before anything is written or sent, so
+   * a missing file is a clean 404; `file_opened` is written before the first
+   * byte, and a file whose opening cannot be recorded is not sent.
+   */
   async download(
     user: AuthUser,
-    leadId: string,
-    attachmentId: string,
+    entity: ReassignEntity,
+    recordId: string,
+    fileId: string,
   ): Promise<FileDownload> {
+    const id = recordId.toLowerCase();
+    // A holder, so the catch below sees what the try opened.
+    const held: { opened: OpenedFile | null } = { opened: null };
     try {
-      await this.leads.assertCanView(user, leadId);
+      await this.access(entity).assertCanView(user, id);
       const row = await this.prisma.attachment.findFirst({
-        where: { id: attachmentId, companyId: user.companyId, leadId },
+        where: {
+          id: fileId.toLowerCase(),
+          companyId: user.companyId,
+          ...ownWhere(entity, id),
+        },
         select: {
           id: true,
           fileName: true,
@@ -298,10 +333,8 @@ export class AttachmentsService {
         },
       });
       if (!row) throw new NotFoundException(MSG_NOT_FOUND);
-      let opened;
       try {
-        // Opened before any header is sent, so a missing file is a clean 404.
-        opened = await this.storage.open(row.storageKey);
+        held.opened = await this.storage.open(row.storageKey);
       } catch (error) {
         if (error instanceof StorageFileMissingError) {
           this.logger.error(
@@ -311,6 +344,13 @@ export class AttachmentsService {
         }
         throw error;
       }
+      const opened = held.opened;
+      await this.audit.record(this.prisma, user, [
+        fileEntry(entity, 'opened', id, {
+          attachmentId: row.id,
+          kind: fileKindOf(row.contentType),
+        }),
+      ]);
       return {
         stream: opened.stream,
         contentType: row.contentType,
@@ -321,65 +361,353 @@ export class AttachmentsService {
         ),
       };
     } catch (error) {
+      held.opened?.stream.destroy();
       throw this.fail('download', error, MSG_LOAD_FAILED);
     }
   }
 
-  // --- helpers ---------------------------------------------------------------
+  // --- writes ------------------------------------------------------------------
 
-  /** Gives the exact 409 of a read-only lead (archived or converted) without a write. */
-  private async refuseReadOnly(user: AuthUser, leadId: string): Promise<void> {
+  async upload(
+    user: AuthUser,
+    entity: ReassignEntity,
+    recordId: string,
+    file: UploadedFileData | undefined,
+  ): Promise<RecordFile> {
+    const id = recordId.toLowerCase();
+    const home: RecordHome = { entity, id };
+    const attachmentId = randomUUID();
+    // Set once the clean-up row exists: from then on a failure must settle it.
+    let reserved: string | null = null;
+    try {
+      // 1. Everything that can be refused is refused before anything is stored.
+      const { readOnly } = await this.access(entity).assertCanView(user, id);
+      if (!hasPermission(user, moduleOf(entity), 'edit')) {
+        throw new ForbiddenException(FORBIDDEN_MESSAGE);
+      }
+      if (readOnly) await this.refuseReadOnly(user, entity, id);
+      if (file === undefined || file.buffer.length === 0) {
+        throw fieldError('file', MSG_NO_FILE);
+      }
+      if (file.buffer.length > ATTACHMENT_MAX_BYTES) {
+        throw new PayloadTooLargeException('File too large');
+      }
+      const detected = detectFileType(file.originalname, file.buffer);
+      if (detected === null) throw fieldError('file', MSG_FILE_TYPE);
+      const fileName = cleanFileName(file.originalname, detected.ext);
+      if ((await this.countFiles(user, home)) >= ATTACHMENTS_PER_RECORD_MAX) {
+        throw new ConflictException(MSG_LIMIT);
+      }
+
+      // 2. The database knows the content may go, until the row is saved.
+      const storageKey = `attachments/${user.companyId}/${folderOf(entity)}/${id}/${randomUUID()}.${detected.ext}`;
+      await this.cleanup.expect(storageKey);
+      reserved = storageKey;
+
+      // 3. Save the content. No transaction is open.
+      try {
+        await this.storage.save(storageKey, file.buffer, detected.contentType);
+      } catch (error) {
+        this.logger.error(
+          `[attachments:upload] storage write failed record=${id}: ${describeStorageError(error)}`,
+        );
+        throw new InternalServerErrorException(MSG_NOT_SAVED);
+      }
+
+      // 4. One transaction. Lock order: home record, Attachment, FileCleanup, audit.
+      const row = await this.write(async (tx) => {
+        await this.access(entity).lockForChange(tx, user, id);
+        const count = await tx.attachment.count({
+          where: { companyId: user.companyId, ...ownWhere(entity, id) },
+        });
+        if (count >= ATTACHMENTS_PER_RECORD_MAX) {
+          throw new ConflictException(MSG_LIMIT);
+        }
+        const created = await tx.attachment.create({
+          data: {
+            id: attachmentId,
+            companyId: user.companyId,
+            storageKey,
+            fileName,
+            contentType: detected.contentType,
+            byteSize: file.buffer.length,
+            uploadedById: user.id,
+            ...linkData(home),
+          },
+          select: ATTACHMENT_SELECT,
+        });
+        if (!(await this.cleanup.settleWithin(tx, storageKey))) {
+          // The job took it during a very slow upload: the content may be gone.
+          throw new InternalServerErrorException(MSG_NOT_SAVED);
+        }
+        await this.audit.record(tx, user, [
+          fileEntry(entity, 'added', id, {
+            attachmentId,
+            kind: fileKindOf(detected.contentType),
+          }),
+        ]);
+        return created;
+      });
+      this.logger.log(
+        `[attachments:upload] actor=${user.id} entity=${entity} record=${id} attachment=${attachmentId}`,
+      );
+      const saved = this.toRecordFile(user, row);
+      if (saved === null) throw new InternalServerErrorException(MSG_NOT_SAVED);
+      return saved;
+    } catch (error) {
+      if (reserved !== null) {
+        const survivor = await this.settleFailedUpload(
+          user,
+          attachmentId,
+          reserved,
+        );
+        if (survivor !== null) return survivor;
+      }
+      throw this.fail('upload', error, MSG_SAVE_FAILED);
+    }
+  }
+
+  async rename(
+    user: AuthUser,
+    entity: ReassignEntity,
+    recordId: string,
+    fileId: string,
+    dto: RenameFileDto,
+  ): Promise<RecordFile> {
+    const id = recordId.toLowerCase();
+    const attachmentId = fileId.toLowerCase();
+    try {
+      const row = await this.write(async (tx) => {
+        await this.access(entity).lockForChange(tx, user, id);
+        const existing = await tx.attachment.findFirst({
+          where: {
+            id: attachmentId,
+            companyId: user.companyId,
+            ...ownWhere(entity, id),
+          },
+          select: { ...ATTACHMENT_SELECT, storageKey: true },
+        });
+        if (!existing) throw new NotFoundException(MSG_NOT_FOUND);
+        if (!mayRename(user, entity, existing.uploadedById)) {
+          throw new ForbiddenException(FORBIDDEN_MESSAGE);
+        }
+        const ext = extensionOfKey(existing.storageKey);
+        const fileName = renamedFileName(dto.fileName, ext);
+        if (fileName === null) throw fieldError('fileName', MSG_NO_NAME);
+        // The same name in the stored form (`Scan.PDF` gives `Scan.pdf`) is no
+        // change.
+        if (fileName === renamedFileName(existing.fileName, ext)) {
+          return existing;
+        }
+        const written = await tx.attachment.updateMany({
+          where: {
+            id: attachmentId,
+            companyId: user.companyId,
+            ...ownWhere(entity, id),
+          },
+          data: { fileName },
+        });
+        if (written.count === 0) throw new NotFoundException(MSG_NOT_FOUND);
+        await this.audit.record(tx, user, [
+          fileEntry(entity, 'renamed', id, {
+            attachmentId,
+            kind: fileKindOf(existing.contentType),
+          }),
+        ]);
+        return { ...existing, fileName };
+      });
+      this.logger.log(
+        `[attachments:rename] actor=${user.id} entity=${entity} record=${id} attachment=${attachmentId}`,
+      );
+      const renamed = this.toRecordFile(user, row);
+      if (renamed === null) throw new NotFoundException(MSG_NOT_FOUND);
+      return renamed;
+    } catch (error) {
+      throw this.fail('rename', error, MSG_SAVE_FAILED);
+    }
+  }
+
+  /**
+   * Needs Delete on the home's module, and Edit through `lockForChange`. The
+   * row, its clean-up row and the audit row commit together; the content is
+   * removed after the commit and, if that fails, by the job.
+   */
+  async remove(
+    user: AuthUser,
+    entity: ReassignEntity,
+    recordId: string,
+    fileId: string,
+  ): Promise<{ id: string }> {
+    const id = recordId.toLowerCase();
+    const attachmentId = fileId.toLowerCase();
+    try {
+      if (!mayDeleteFile(user, entity)) {
+        throw new ForbiddenException(FORBIDDEN_MESSAGE);
+      }
+      const storageKey = await this.write(async (tx) => {
+        await this.access(entity).lockForChange(tx, user, id);
+        const existing = await tx.attachment.findFirst({
+          where: {
+            id: attachmentId,
+            companyId: user.companyId,
+            ...ownWhere(entity, id),
+          },
+          select: {
+            storageKey: true,
+            contentType: true,
+            uploadedById: true,
+          },
+        });
+        if (!existing) throw new NotFoundException(MSG_NOT_FOUND);
+        const removed = await tx.attachment.deleteMany({
+          where: {
+            id: attachmentId,
+            companyId: user.companyId,
+            ...ownWhere(entity, id),
+          },
+        });
+        if (removed.count === 0) throw new NotFoundException(MSG_NOT_FOUND);
+        await this.cleanup.dueNowWithin(tx, existing.storageKey);
+        await this.audit.record(tx, user, [
+          fileDeletedEntry(entity, id, {
+            attachmentId,
+            kind: fileKindOf(existing.contentType),
+            uploadedById: existing.uploadedById,
+          }),
+        ]);
+        return existing.storageKey;
+      });
+      // After the commit. A failure leaves a private file nobody can reach, for
+      // the job to remove; the request still succeeds.
+      try {
+        await this.cleanup.remove(storageKey);
+      } catch (error) {
+        this.logger.error(
+          `[attachments:delete] content not removed attachment=${attachmentId}: ${describeSafe(error)}`,
+        );
+      }
+      this.logger.log(
+        `[attachments:delete] actor=${user.id} entity=${entity} record=${id} attachment=${attachmentId}`,
+      );
+      return { id: attachmentId };
+    } catch (error) {
+      throw this.fail('delete', error, MSG_SAVE_FAILED);
+    }
+  }
+
+  // --- helpers -----------------------------------------------------------------
+
+  /**
+   * After a failed upload (5.4, step 5). Claiming the clean-up row means the
+   * saving transaction can no longer settle it, so the content may go. Row
+   * not found: the transaction did commit and only the answer was lost, or the
+   * job already finished; the file row tells which. Returns the saved file in
+   * the first case, otherwise null.
+   */
+  private async settleFailedUpload(
+    user: AuthUser,
+    attachmentId: string,
+    storageKey: string,
+  ): Promise<RecordFile | null> {
+    try {
+      if (await this.cleanup.claim(storageKey)) {
+        await this.cleanup.remove(storageKey);
+        return null;
+      }
+      const row = await this.prisma.attachment.findFirst({
+        where: { id: attachmentId, companyId: user.companyId },
+        select: ATTACHMENT_SELECT,
+      });
+      return row === null ? null : this.toRecordFile(user, row);
+    } catch (error) {
+      this.logger.error(
+        `[attachments:upload] could not settle the upload attachment=${attachmentId}: ${describeSafe(error)}`,
+      );
+      return null;
+    }
+  }
+
+  /** Gives the exact 409 of a read-only record (archived or converted) without a write. */
+  private async refuseReadOnly(
+    user: AuthUser,
+    entity: ReassignEntity,
+    id: string,
+  ): Promise<void> {
     await this.prisma.$transaction(
-      (tx) => this.leads.lockForChange(tx, user, leadId),
+      (tx) => this.access(entity).lockForChange(tx, user, id),
       DEFAULT_TX_OPTIONS,
     );
   }
 
-  private countFiles(user: AuthUser, leadId: string): Promise<number> {
+  private countFiles(user: AuthUser, home: RecordHome): Promise<number> {
     return this.prisma.attachment.count({
-      where: { companyId: user.companyId, leadId },
+      where: { companyId: user.companyId, ...ownWhere(home.entity, home.id) },
     });
   }
 
-  /**
-   * After a failed upload transaction: row absent means the file is deleted;
-   * row present means the commit went through and only the answer was lost, so
-   * the file stays; a failed lookup keeps the file and logs it.
-   */
-  private async settleAfterFailure(
-    id: string,
-    key: string,
-    leadId: string,
-  ): Promise<AttachmentRow | null> {
-    let row: AttachmentRow | null;
-    try {
-      row = await this.prisma.attachment.findUnique({
-        where: { id },
-        select: ATTACHMENT_SELECT,
-      });
-    } catch (error) {
-      this.logger.error(
-        `[attachments:upload] could not check the row, file kept lead=${leadId} attachment=${id}: ${describeError(error)}`,
-      );
-      return null;
+  private access(entity: ReassignEntity): RecordAccess {
+    switch (entity) {
+      case 'LEADS':
+        return this.leads;
+      case 'ACCOUNTS':
+        return this.accounts;
+      case 'CONTACTS':
+        return this.contacts;
+      case 'DEALS':
+        return this.deals;
+      default: {
+        const unreachable: never = entity;
+        return unreachable;
+      }
     }
-    if (row !== null) return row;
-    try {
-      await this.storage.delete(key);
-    } catch (error) {
-      this.logger.error(
-        `[attachments:upload] unused file not removed lead=${leadId} attachment=${id}: ${describeError(error)}`,
-      );
-    }
-    return null;
   }
 
-  private toAttachment(
-    user: AuthUser,
-    row: AttachmentRow,
-    readOnly: boolean,
-  ): LeadAttachment {
-    const mine = row.uploadedById === user.id;
+  private scopes(user: AuthUser): TimelineScopes {
+    return {
+      leads: this.leads.viewWhere(user),
+      accounts: this.accounts.viewWhere(user),
+      contacts: this.contacts.viewWhere(user),
+      deals: this.deals.viewWhere(user),
+    };
+  }
+
+  /**
+   * One file as the reader sees it. The home is proved visible by the query
+   * that returned the row (or by the record's own access check), so its name
+   * may be shown. Actions follow the home. Never carries the storage key.
+   */
+  private toRecordFile(user: AuthUser, row: AttachmentRow): RecordFile | null {
+    const home = homeOf(row);
+    if (home === null) return null;
+    let name = '';
+    let readOnly: boolean;
+    switch (home.entity) {
+      case 'LEADS':
+        name = row.lead?.name ?? '';
+        readOnly =
+          row.lead === null ||
+          row.lead.archivedAt !== null ||
+          row.lead.status === 'CONVERTED';
+        break;
+      case 'ACCOUNTS':
+        name = row.account?.name ?? '';
+        readOnly = row.account === null || row.account.archivedAt !== null;
+        break;
+      case 'CONTACTS':
+        name = row.contact
+          ? fullName(row.contact.firstName, row.contact.lastName)
+          : '';
+        readOnly = row.contact === null || row.contact.archivedAt !== null;
+        break;
+      case 'DEALS':
+        name = row.deal?.title ?? '';
+        readOnly = row.deal === null || row.deal.archivedAt !== null;
+        break;
+      default: {
+        const unreachable: never = home.entity;
+        return unreachable;
+      }
+    }
     return {
       id: row.id,
       fileName: row.fileName,
@@ -388,12 +716,8 @@ export class AttachmentsService {
       uploadedBy: row.uploadedBy,
       createdAt: row.createdAt.toISOString(),
       previewable: isPreviewableType(row.contentType),
-      actions: {
-        delete:
-          !readOnly &&
-          hasPermission(user, PermissionModule.LEADS, 'edit') &&
-          (mine || hasPermission(user, PermissionModule.LEADS, 'delete')),
-      },
+      home: { entity: home.entity, id: home.id, name },
+      actions: attachmentActions(user, home.entity, row.uploadedById, readOnly),
     };
   }
 
@@ -418,7 +742,7 @@ export class AttachmentsService {
     if (hasCode(error, 'P2003') || isDeadlock(error)) {
       return new ConflictException(MSG_CHANGED);
     }
-    this.logger.error(`[attachments:${method}] ${describeError(error)}`);
+    this.logger.error(`[attachments:${method}] ${describeSafe(error)}`);
     return new InternalServerErrorException(fallbackMessage);
   }
 }

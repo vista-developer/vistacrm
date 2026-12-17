@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, useEffect, useRef, useState, type DragEvent } from "react";
+import { Activity, useEffect, useRef, useState } from "react";
 import { skipToken } from "@reduxjs/toolkit/query";
 import { toast } from "sonner";
 import { BackButton } from "@/components/common/BackButton";
@@ -10,8 +10,9 @@ import { ArchiveLeadDialog } from "@/components/leads/ArchiveLeadDialog";
 import { RecordActivity } from "@/components/activities/RecordActivity";
 import { RecordNotes } from "@/components/activities/RecordNotes";
 import { RecordFollowUps } from "@/components/follow-ups/RecordFollowUps";
+import { RecordFileDrop } from "@/components/files/RecordFileDrop";
+import { RecordFiles } from "@/components/files/RecordFiles";
 import { LeadMobileActions } from "@/components/leads/LeadContactActions";
-import { LeadFiles } from "@/components/leads/LeadFiles";
 import {
   LeadFormSheet,
   type LeadFormField,
@@ -29,13 +30,12 @@ import { useChangeLeadStatus } from "@/hooks/useChangeLeadStatus";
 import { useCompanyTimeZone } from "@/hooks/useCompanyTimeZone";
 import { useCompanyToday } from "@/hooks/useCompanyToday";
 import { useExitableDialog } from "@/hooks/useExitableDialog";
-import { useLeadFiles } from "@/hooks/useLeadFiles";
+import { useRecordFiles, type RecordFiles as RecordFilesState } from "@/hooks/useRecordFiles";
 import { usePermission } from "@/hooks/usePermission";
 import { useRecordFollowUps } from "@/hooks/useRecordFollowUps";
 import { useStartFollowUpPlan } from "@/hooks/useStartFollowUpPlan";
 import { useUnarchiveLead } from "@/hooks/useUnarchiveLead";
 import { isApiError } from "@/lib/api-error";
-import { ACCEPT_ATTRIBUTE } from "@/lib/attachments";
 import { firstOpen, followUpHint } from "@/lib/follow-ups";
 import {
   leadNextStep,
@@ -61,7 +61,11 @@ export function LeadDetailView({ id }: { id: string }) {
   const missing =
     isApiError(error) && (error.status === 404 || error.status === 400);
   // Owned here, not in the hidden Overview, so queued uploads survive a tab switch.
-  const files = useLeadFiles(id, lead?.actions.addFile ?? false);
+  const files = useRecordFiles({
+    entity: "LEADS",
+    id,
+    canUpload: lead?.actions.edit ?? false,
+  });
   return (
     <Tabs
       value={tab}
@@ -159,7 +163,7 @@ function LeadWorkspace({
   files,
 }: {
   lead: LeadDetail;
-  files: ReturnType<typeof useLeadFiles>;
+  files: RecordFilesState;
 }) {
   const canReadNotes = usePermission("ACTIVITIES", "view");
   const canViewAccounts = usePermission("ACCOUNTS", "view");
@@ -199,10 +203,7 @@ function LeadWorkspace({
     nextFollowUp ? followUpHint(nextFollowUp, timeZone, today) : null,
   );
   const { start: startPlan, isStarting } = useStartFollowUpPlan(lead.id);
-  const fileInput = useRef<HTMLInputElement>(null);
   const noteRef = useRef<HTMLTextAreaElement>(null);
-  const dragLevel = useRef(0);
-  const [dragging, setDragging] = useState(false);
   const [statusBusy, setStatusBusy] = useState(false);
   const statusLock = useRef(false);
   const changeStatus = useChangeLeadStatus();
@@ -223,22 +224,7 @@ function LeadWorkspace({
   const { hide: hideUnqualify } = unqualify;
 
   useEffect(() => {
-    const protect = (event: globalThis.DragEvent) => {
-      if (
-        event.dataTransfer?.types.includes("Files") ||
-        event.dataTransfer?.files.length
-      )
-        event.preventDefault();
-      if (event.type === "drop") {
-        setDragging(false);
-        dragLevel.current = 0;
-      }
-    };
-    window.addEventListener("dragover", protect);
-    window.addEventListener("drop", protect);
     return () => {
-      window.removeEventListener("dragover", protect);
-      window.removeEventListener("drop", protect);
       hideEdit();
       setConverting(false);
       setUndoing(false);
@@ -246,8 +232,6 @@ function LeadWorkspace({
       hideReassign();
       hideUnqualify();
       toast.dismiss("lead-first-contact");
-      setDragging(false);
-      dragLevel.current = 0;
     };
   }, [hideEdit, hideArchive, hideReassign, hideUnqualify]);
 
@@ -278,47 +262,10 @@ function LeadWorkspace({
     }
   }
 
-  function enter(event: DragEvent<HTMLDivElement>) {
-    if (!event.dataTransfer.types.includes("Files")) return;
-    event.preventDefault();
-    if (lead.actions.addFile) {
-      dragLevel.current++;
-      setDragging(true);
-    }
-  }
-
-  function leave(event: DragEvent<HTMLDivElement>) {
-    if (!event.dataTransfer.types.includes("Files")) return;
-    dragLevel.current = Math.max(0, dragLevel.current - 1);
-    if (dragLevel.current === 0) setDragging(false);
-  }
-
-  function drop(event: DragEvent<HTMLDivElement>) {
-    event.preventDefault();
-    event.stopPropagation();
-    dragLevel.current = 0;
-    setDragging(false);
-    if (lead.actions.addFile)
-      files.addFiles(Array.from(event.dataTransfer.files));
-  }
-
-  const openUpload = lead.actions.addFile
-    ? () => fileInput.current?.click()
-    : undefined;
   return (
-    <div
-      className="relative flex min-w-0 flex-col gap-4 pb-16 md:pb-0"
-      onDragEnter={enter}
-      onDragLeave={leave}
-      onDragOver={(event) => {
-        if (event.dataTransfer.types.includes("Files")) {
-          event.preventDefault();
-          event.dataTransfer.dropEffect = lead.actions.addFile
-            ? "copy"
-            : "none";
-        }
-      }}
-      onDrop={drop}
+    <RecordFileDrop
+      files={files}
+      className="flex flex-col gap-4 pb-16 md:pb-0"
     >
       <LeadHeader
         lead={lead}
@@ -368,35 +315,12 @@ function LeadWorkspace({
               recordId={lead.id}
               recordName={lead.name}
               canAdd={showNote}
-              onAttach={openUpload}
               noteRef={noteRef}
             />
           )}
-          <LeadFiles leadId={lead.id} files={files} onUpload={openUpload} />
+          <RecordFiles />
         </div>
       </div>
-      <input
-        type="file"
-        ref={fileInput}
-        className="hidden"
-        tabIndex={-1}
-        accept={ACCEPT_ATTRIBUTE}
-        multiple
-        onChange={(event) => {
-          files.addFiles(Array.from(event.currentTarget.files ?? []));
-          event.currentTarget.value = "";
-        }}
-      />
-      {dragging && (
-        <div
-          className="pointer-events-none fixed inset-4 z-40 grid place-items-center rounded-2xl border-2 border-dashed border-primary"
-          aria-hidden="true"
-        >
-          <p className="rounded-lg bg-background px-5 py-3 text-lg font-semibold shadow-sm">
-            Drop to attach
-          </p>
-        </div>
-      )}
       <LeadMobileActions
         lead={lead}
         onContact={afterContact}
@@ -442,6 +366,6 @@ function LeadWorkspace({
         onClose={unqualify.hide}
         onExited={unqualify.clear}
       />
-    </div>
+    </RecordFileDrop>
   );
 }

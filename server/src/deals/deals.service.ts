@@ -396,6 +396,9 @@ export class DealsService implements OwnedRecords, RecordAccess {
         _count: {
           select: {
             activities: { where: notFromLead(ctx.leadId) },
+            // Files added to the deal itself. A lead's files are never linked
+            // to a deal (one home), so only the deal's own count.
+            attachments: { where: notFromLead(ctx.leadId) },
             followUps: {
               where: {
                 OR: [
@@ -423,7 +426,10 @@ export class DealsService implements OwnedRecords, RecordAccess {
       stage: row.stage.type,
       otherLeads: row.sourceLead !== null && row.sourceLead.id !== ctx.leadId,
       // Later modules (quotations, payments) add their relation here.
-      otherRecords: row._count.activities > 0 || row._count.followUps > 0,
+      otherRecords:
+        row._count.activities > 0 ||
+        row._count.attachments > 0 ||
+        row._count.followUps > 0,
     };
   }
 

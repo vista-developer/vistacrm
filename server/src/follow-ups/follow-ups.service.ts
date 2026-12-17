@@ -13,8 +13,8 @@ import { ActivitiesService } from '../activities/activities.service';
 import {
   homeOf,
   moduleOf,
-  type ActivityHome,
-} from '../activities/activity-access';
+  type RecordHome as ActivityHome,
+} from '../common/authorization/record-links';
 import { diffFields } from '../audit/audit-diff';
 import { AuditService } from '../audit/audit.service';
 import {

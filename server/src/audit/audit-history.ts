@@ -10,6 +10,7 @@ import {
   type HistoryValue,
   type Via,
 } from './audit.types';
+import { asFileKind, fileKindOfName, type FileKind } from '../common/file-kind';
 import { UNDO_KINDS, type UndoKind } from '../common/undo';
 import { ActivityType } from '../generated/prisma/client';
 import type { UserRef } from '../users/users.types';
@@ -36,6 +37,7 @@ const VERB_TO_HISTORY: Record<string, HistoryAction> = {
   activity_edited: 'ACTIVITY_EDITED',
   activity_deleted: 'ACTIVITY_DELETED',
   file_added: 'FILE_ADDED',
+  file_renamed: 'FILE_RENAMED',
   file_deleted: 'FILE_DELETED',
 };
 
@@ -190,6 +192,30 @@ function changesOf(
   return changes;
 }
 
+/**
+ * The kind of file a file row is about. New rows store it; lead rows written
+ * before file names were kept out of history (plan 16, 5.7) have the extension
+ * of the name instead, which is read here and never sent.
+ */
+function fileKindOf(
+  kind: HistoryAction,
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+): FileKind | null {
+  if (
+    kind !== 'FILE_ADDED' &&
+    kind !== 'FILE_RENAMED' &&
+    kind !== 'FILE_DELETED'
+  ) {
+    return null;
+  }
+  const payload = kind === 'FILE_DELETED' ? before : after;
+  const stored = asFileKind(payload.kind);
+  if (stored !== null) return stored;
+  const oldName = asString(payload.fileName);
+  return oldName === null ? null : fileKindOfName(oldName);
+}
+
 /** Display form of stored rows. Unknown actions and keys are dropped. */
 export function toHistoryItems(
   rows: HistoryRow[],
@@ -233,12 +259,7 @@ export function toHistoryItems(
         kind === 'REASSIGNED' && VIA_VALUES.some((v) => v === via)
           ? (via as Via)
           : null,
-      fileName:
-        kind === 'FILE_ADDED'
-          ? asString(after.fileName)
-          : kind === 'FILE_DELETED'
-            ? asString(before.fileName)
-            : null,
+      fileKind: fileKindOf(kind, before, after),
       deletedKinds:
         kind === 'CONVERSION_UNDONE' ? deletedKindsOf(after.deleted) : [],
       activityType: activityTypeOf(row.action, kind, before, after),

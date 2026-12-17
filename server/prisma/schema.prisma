@@ -571,6 +571,7 @@ model Attachment {
   leadId       String?  @db.Uuid
   accountId    String?  @db.Uuid
   contactId    String?  @db.Uuid
+  dealId       String?  @db.Uuid
   createdAt    DateTime @default(now()) @db.Timestamptz(3)
 
   company    Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
@@ -578,7 +579,9 @@ model Attachment {
   lead       Lead?    @relation(fields: [leadId], references: [id], onDelete: Restrict)
   account    Account? @relation(fields: [accountId], references: [id], onDelete: Restrict)
   contact    Contact? @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  deal       Deal?    @relation(fields: [dealId], references: [id], onDelete: Restrict)
 
+  @@index([dealId, createdAt])
   @@index([accountId, createdAt])
   @@index([contactId, createdAt])
   @@index([leadId, createdAt])
@@ -722,6 +725,7 @@ model Deal {
   sourceLead     Lead?              @relation("ConvertedDeal")
   activities     Activity[]
   followUps      FollowUp[]
+  attachments    Attachment[]
 
   @@index([companyId, ownerId])
   @@index([companyId, archivedAt])
@@ -842,4 +846,15 @@ model FollowUp {
   @@index([convertedFromLeadId])
   @@index([createdById])
   @@index([closedById])
+}
+
+// Content that must be removed from storage. Written before an upload and with a delete.
+// No companyId or relations: the key carries the company, and the API never returns these rows.
+model FileCleanup {
+  storageKey String   @id
+  runAfter   DateTime @db.Timestamptz(3)
+  attempts   Int      @default(0)
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([runAfter])
 }

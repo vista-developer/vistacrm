@@ -38,6 +38,7 @@ const CHANGE_MARKER = {
   UNARCHIVED: Archive02Icon,
   REASSIGNED: UserSwitchIcon,
   FILE_ADDED: Attachment01Icon,
+  FILE_RENAMED: Attachment01Icon,
   FILE_DELETED: Attachment01Icon,
 } satisfies Partial<Record<HistoryAction, typeof Add01Icon>>;
 

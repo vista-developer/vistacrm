@@ -617,3 +617,141 @@ describe('follow-up actions in audit (plan 15, 5.8)', () => {
     });
   });
 });
+
+describe('file actions in audit (plan 16, 5.7)', () => {
+  const actor = { id: 'actor', companyId: 'tenant' };
+  const entities = [
+    ['lead', 'LEAD'],
+    ['account', 'ACCOUNT'],
+    ['contact', 'CONTACT'],
+    ['deal', 'DEAL'],
+  ] as const;
+
+  it('maps the four actions of every record to its entity', () => {
+    for (const [prefix, entity] of entities) {
+      for (const verb of ['added', 'renamed', 'deleted', 'opened'] as const) {
+        expect(ACTION_ENTITY[`${prefix}.file_${verb}` as AuditAction]).toBe(
+          entity,
+        );
+      }
+    }
+  });
+
+  it('shows added, renamed and deleted in History, never opened', () => {
+    for (const [prefix, entity] of entities) {
+      const shown = RECORD_HISTORY_ACTIONS[entity];
+      expect(shown).toContain(`${prefix}.file_added`);
+      expect(shown).toContain(`${prefix}.file_renamed`);
+      expect(shown).toContain(`${prefix}.file_deleted`);
+      expect(shown).not.toContain(`${prefix}.file_opened`);
+    }
+  });
+
+  it('writes ids and the kind only, whatever else is passed', () => {
+    const rows = buildAuditRows(actor, [
+      {
+        action: 'deal.file_added',
+        entityId: 'd',
+        after: { attachmentId: 'a1', kind: 'PDF' },
+      },
+      {
+        action: 'account.file_renamed',
+        entityId: 'c',
+        after: { attachmentId: 'a2', kind: 'IMAGE' },
+      },
+      {
+        action: 'contact.file_deleted',
+        entityId: 'p',
+        before: { attachmentId: 'a3', kind: 'WORD', uploadedById: 'u' },
+      },
+      {
+        action: 'lead.file_opened',
+        entityId: 'l',
+        after: { attachmentId: 'a4', kind: 'EXCEL' },
+      },
+    ]);
+    expect(rows.map((row) => row.action)).toEqual([
+      'deal.file_added',
+      'account.file_renamed',
+      'contact.file_deleted',
+      'lead.file_opened',
+    ]);
+    expect(rows.map((row) => row.entity)).toEqual([
+      'DEAL',
+      'ACCOUNT',
+      'CONTACT',
+      'LEAD',
+    ]);
+    expect(rows[2]?.before).toEqual({
+      attachmentId: 'a3',
+      kind: 'WORD',
+      uploadedById: 'u',
+    });
+    expect(JSON.stringify(rows)).not.toMatch(/fileName|storageKey|\.pdf/i);
+  });
+
+  it('shows a new row as a kind and an old lead row by the extension of its name, without the name', () => {
+    const items = toHistoryItems(
+      [
+        {
+          id: 'new',
+          action: 'deal.file_added',
+          createdAt: new Date(0),
+          actorId: null,
+          before: null,
+          after: { attachmentId: 'a1', kind: 'IMAGE' },
+        },
+        {
+          id: 'renamed',
+          action: 'lead.file_renamed',
+          createdAt: new Date(0),
+          actorId: null,
+          before: null,
+          after: { attachmentId: 'a1', kind: 'WORD' },
+        },
+        {
+          id: 'old-added',
+          action: 'lead.file_added',
+          createdAt: new Date(0),
+          actorId: null,
+          before: null,
+          after: { attachmentId: 'a2', fileName: 'Passport Ahmed Khan.pdf' },
+        },
+        {
+          id: 'old-deleted',
+          action: 'lead.file_deleted',
+          createdAt: new Date(0),
+          actorId: null,
+          before: { attachmentId: 'a3', fileName: 'Salary.XLSX' },
+          after: null,
+        },
+        {
+          id: 'unknown',
+          action: 'lead.file_added',
+          createdAt: new Date(0),
+          actorId: null,
+          before: null,
+          after: { attachmentId: 'a4', fileName: 'readme' },
+        },
+        {
+          id: 'opened',
+          action: 'lead.file_opened',
+          createdAt: new Date(0),
+          actorId: null,
+          before: null,
+          after: { attachmentId: 'a5', kind: 'PDF' },
+        },
+      ],
+      new Map(),
+      new Map(),
+    );
+    expect(items.map((item) => [item.action, item.fileKind])).toEqual([
+      ['FILE_ADDED', 'IMAGE'],
+      ['FILE_RENAMED', 'WORD'],
+      ['FILE_ADDED', 'PDF'],
+      ['FILE_DELETED', 'EXCEL'],
+      ['FILE_ADDED', null],
+    ]);
+    expect(JSON.stringify(items)).not.toMatch(/Passport|Salary|fileName/);
+  });
+});

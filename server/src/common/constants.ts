@@ -177,10 +177,18 @@ export const ACTIVITY_MIN_YEAR = 2000;
 /** Clock drift allowed when checking that an activity has already happened. */
 export const ACTIVITY_FUTURE_TOLERANCE_MS = 60_000;
 export const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
-export const ATTACHMENTS_PER_RECORD_MAX = 20;
+export const ATTACHMENTS_PER_RECORD_MAX = 100;
+export const ATTACHMENT_LIST_DEFAULT_LIMIT = 10;
+export const ATTACHMENT_LIST_MAX_LIMIT = 100;
 export const ATTACHMENT_FILE_NAME_MAX_LENGTH = 150;
 /** Leftover half-written uploads older than this are removed on start. */
 export const STORAGE_TMP_MAX_AGE_HOURS = 24;
+/** Clean-up of stored content that has no row (plan 16, 5.4). */
+export const FILE_CLEANUP_GRACE_MS = 60 * 60 * 1000;
+export const FILE_CLEANUP_BATCH = 50;
+export const FILE_CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
+export const FILE_CLEANUP_FIRST_RUN_MS = 60 * 1000;
+export const FILE_CLEANUP_MAX_BACKOFF_HOURS = 24;
 
 /** Deals (plan 13). */
 export const DEAL_TITLE_MAX_LENGTH = 160;

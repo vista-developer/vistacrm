@@ -40,14 +40,16 @@ import { LeadSourcesService } from '../lead-sources/lead-sources.service';
 import { LeadsService } from '../leads/leads.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
-  activityActions,
   homeOf,
-  mayDelete,
   ownWhere,
   timelineWhere,
+  type TimelineScopes,
+} from '../common/authorization/record-links';
+import {
+  activityActions,
+  mayDelete,
   visibleWhere,
   type ActivityHome,
-  type TimelineScopes,
 } from './activity-access';
 import {
   checkActivityEdit,

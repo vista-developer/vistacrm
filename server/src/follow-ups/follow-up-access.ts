@@ -7,7 +7,7 @@
  * that record to everyone who may view it. A record the reader may not open
  * never reveals its name, type or id.
  */
-import { moduleOf } from '../activities/activity-access';
+import { moduleOf } from '../common/authorization/record-links';
 import { hasPermission } from '../common/authorization/has-permission';
 import { isInScope, ownerScope } from '../common/authorization/owner-scope';
 import {

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { readStoragePath } from '../common/config/env';
+import { FileCleanupService } from './file-cleanup.service';
 import { LocalDiskStorage } from './local-disk-storage';
 import { STORAGE_PROVIDER } from './storage.types';
 
@@ -16,7 +17,8 @@ import { STORAGE_PROVIDER } from './storage.types';
         return new LocalDiskStorage(path);
       },
     },
+    FileCleanupService,
   ],
-  exports: [STORAGE_PROVIDER],
+  exports: [STORAGE_PROVIDER, FileCleanupService],
 })
 export class StorageModule {}

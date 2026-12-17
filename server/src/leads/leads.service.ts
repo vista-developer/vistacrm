@@ -1394,7 +1394,6 @@ export class LeadsService implements OwnedRecords, RecordAccess {
       createdBy: record.createdBy,
       actions: {
         ...item.actions,
-        addFile: item.actions.edit,
         addNote:
           item.actions.edit && hasPermission(user, ACTIVITIES_MODULE, 'create'),
         undoConversion:

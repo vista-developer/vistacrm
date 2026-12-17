@@ -21,6 +21,7 @@ const AFTER_MOVE = [
   "Lead",
   "Deal",
   "FollowUp",
+  "Attachment",
   OWNED,
 ] as const;
 

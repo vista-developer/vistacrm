@@ -1,9 +1,12 @@
 import type { Readable } from 'node:stream';
+import type { ReassignEntity } from '../common/constants';
 import type { UserRef } from '../users/users.types';
 
 export type { Paginated } from '../common/types/paginated';
+export type { FileKind } from '../common/file-kind';
 
-export type LeadAttachment = {
+/** One file as the reader sees it. Never carries the storage key. */
+export type RecordFile = {
   id: string;
   fileName: string;
   contentType: string;
@@ -12,7 +15,9 @@ export type LeadAttachment = {
   createdAt: string;
   /** PDF, JPG, PNG, WebP. */
   previewable: boolean;
-  actions: { delete: boolean };
+  /** Where it was added. Always a record the reader may open. */
+  home: { entity: ReassignEntity; id: string; name: string };
+  actions: { rename: boolean; delete: boolean };
 };
 
 /** What a download needs: the controller turns it into a streamed response. */

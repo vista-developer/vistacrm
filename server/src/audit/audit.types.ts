@@ -1,5 +1,6 @@
 import type { ActivityType, Prisma } from '../generated/prisma/client';
 import { AuditEntity } from '../generated/prisma/client';
+import type { FileKind } from '../common/file-kind';
 import type { UndoKind } from '../common/undo';
 import type { UserRef } from '../users/users.types';
 
@@ -49,8 +50,30 @@ export type PlanStartReason = 'STATUS' | 'MANUAL';
 export type PlanStopReason =
   'STATUS' | 'BACK_TO_NEW' | 'ARCHIVED' | 'CONVERTED' | 'MANUAL';
 
+/** Records that have files, as the prefix of their audit actions. */
+export type FileRecordPrefix = 'lead' | 'account' | 'contact' | 'deal';
+
+/** The kind of a file, never its name or its storage key (plan 16, 5.7). */
+export type FileAuditPayload = {
+  attachmentId: string;
+  kind: FileKind | null;
+};
+
+/** Files on every record, 4 x 4 actions. A deleted row also names who uploaded it. */
+export type FileAuditPayloads = {
+  [P in FileRecordPrefix as `${P}.file_added`]: { after: FileAuditPayload };
+} & {
+  [P in FileRecordPrefix as `${P}.file_renamed`]: { after: FileAuditPayload };
+} & {
+  [P in FileRecordPrefix as `${P}.file_opened`]: { after: FileAuditPayload };
+} & {
+  [P in FileRecordPrefix as `${P}.file_deleted`]: {
+    before: FileAuditPayload & { uploadedById: string };
+  };
+};
+
 /** Every action the log accepts, with the payload each one may carry. */
-export type AuditPayloads = {
+export type AuditPayloads = FileAuditPayloads & {
   'account.created': { after: { ownerId: string } };
   'account.updated': { before: FieldMap; after: FieldMap };
   'account.archived': { before?: FieldMap; after?: FieldMap };
@@ -142,8 +165,6 @@ export type AuditPayloads = {
   'contact.activity_deleted': { before: ActivityAuditPayload };
   'deal.activity_edited': { after: ActivityAuditPayload };
   'deal.activity_deleted': { before: ActivityAuditPayload };
-  'lead.file_added': { after: { attachmentId: string; fileName: string } };
-  'lead.file_deleted': { before: { attachmentId: string; fileName: string } };
   'role.created': {
     after: { name: string; permissions: PermissionSnapshot[] };
   };
@@ -262,7 +283,21 @@ export const ACTION_ENTITY: Record<AuditAction, AuditEntity> = {
   'deal.activity_edited': AuditEntity.DEAL,
   'deal.activity_deleted': AuditEntity.DEAL,
   'lead.file_added': AuditEntity.LEAD,
+  'lead.file_renamed': AuditEntity.LEAD,
   'lead.file_deleted': AuditEntity.LEAD,
+  'lead.file_opened': AuditEntity.LEAD,
+  'account.file_added': AuditEntity.ACCOUNT,
+  'account.file_renamed': AuditEntity.ACCOUNT,
+  'account.file_deleted': AuditEntity.ACCOUNT,
+  'account.file_opened': AuditEntity.ACCOUNT,
+  'contact.file_added': AuditEntity.CONTACT,
+  'contact.file_renamed': AuditEntity.CONTACT,
+  'contact.file_deleted': AuditEntity.CONTACT,
+  'contact.file_opened': AuditEntity.CONTACT,
+  'deal.file_added': AuditEntity.DEAL,
+  'deal.file_renamed': AuditEntity.DEAL,
+  'deal.file_deleted': AuditEntity.DEAL,
+  'deal.file_opened': AuditEntity.DEAL,
   'role.created': AuditEntity.ROLE,
   'role.updated': AuditEntity.ROLE,
   'role.deleted': AuditEntity.ROLE,
@@ -393,6 +428,7 @@ export const RECORD_HISTORY_ACTIONS: Record<
     'lead.activity_edited',
     'lead.activity_deleted',
     'lead.file_added',
+    'lead.file_renamed',
     'lead.file_deleted',
   ],
   DEAL: [
@@ -403,6 +439,9 @@ export const RECORD_HISTORY_ACTIONS: Record<
     'deal.reassigned',
     'deal.activity_edited',
     'deal.activity_deleted',
+    'deal.file_added',
+    'deal.file_renamed',
+    'deal.file_deleted',
   ],
   ACCOUNT: [
     'account.created',
@@ -412,6 +451,9 @@ export const RECORD_HISTORY_ACTIONS: Record<
     'account.reassigned',
     'account.activity_edited',
     'account.activity_deleted',
+    'account.file_added',
+    'account.file_renamed',
+    'account.file_deleted',
   ],
   CONTACT: [
     'contact.created',
@@ -421,6 +463,9 @@ export const RECORD_HISTORY_ACTIONS: Record<
     'contact.reassigned',
     'contact.activity_edited',
     'contact.activity_deleted',
+    'contact.file_added',
+    'contact.file_renamed',
+    'contact.file_deleted',
   ],
 };
 
@@ -441,6 +486,7 @@ export type HistoryAction =
   | 'CONVERSION_UNDONE'
   | 'ACTIVITY_DELETED'
   | 'FILE_ADDED'
+  | 'FILE_RENAMED'
   | 'FILE_DELETED';
 
 export type HistoryValue = string | boolean | string[] | null;
@@ -462,8 +508,8 @@ export type HistoryItem = {
   fromOwner: UserRef | null;
   toOwner: UserRef | null;
   via: Via | null;
-  /** File actions only. */
-  fileName: string | null;
+  /** File actions only; never a name. Old lead rows get it from the stored name. */
+  fileKind: FileKind | null;
   /** Conversion undone only: kinds, never names. Empty for other actions. */
   deletedKinds: UndoKind[];
   /** The two activity actions only; null for every other action. */

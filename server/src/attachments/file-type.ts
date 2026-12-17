@@ -1,5 +1,7 @@
 import { ATTACHMENT_FILE_NAME_MAX_LENGTH } from '../common/constants';
 
+export { fileKindOf, fileKindOfName } from '../common/file-kind';
+
 export const MSG_FILE_TYPE =
   'Use a PDF, JPG, PNG, WebP, Word, Excel or CSV file';
 
@@ -73,6 +75,8 @@ function zipEntryNames(buffer: Buffer): string[] | null {
   return names;
 }
 
+const MACRO_SHEETS = 'xl/macrosheets/';
+
 function isOfficeZip(buffer: Buffer, mainPart: string): boolean {
   if (!startsWith(buffer, ZIP_SIGNATURE)) return false;
   const names = zipEntryNames(buffer);
@@ -80,12 +84,20 @@ function isOfficeZip(buffer: Buffer, mainPart: string): boolean {
   if (names.some((name) => name.toLowerCase().endsWith('vbaproject.bin'))) {
     return false;
   }
+  // Excel 4.0 macro sheets run without a vbaProject.bin.
+  if (names.some((name) => name.toLowerCase().startsWith(MACRO_SHEETS))) {
+    return false;
+  }
   return names.includes(mainPart);
 }
+
+/** The stream every old Word or Excel file with macros has. */
+const OLE_MACRO_STREAM = Buffer.from('_VBA_PROJECT', 'utf16le');
 
 /** Old Office files keep stream names as UTF-16 in the OLE directory. */
 function hasOleStream(buffer: Buffer, names: readonly string[]): boolean {
   if (!startsWith(buffer, OLE_SIGNATURE)) return false;
+  if (buffer.includes(OLE_MACRO_STREAM)) return false;
   return names.some((name) => buffer.includes(Buffer.from(name, 'utf16le')));
 }
 
@@ -162,8 +174,9 @@ export function detectFileType(
   }
 }
 
-/** Control characters and the characters that flip text direction. */
-const REMOVED_CHARS = /[\p{Cc}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
+/** Control, invisible and text-direction characters. */
+const REMOVED_CHARS =
+  /[\p{Cc}\u061c\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069]/gu;
 
 /**
  * Display name of an upload: last path part only, NFC, control and direction
@@ -187,6 +200,37 @@ export function cleanFileName(name: string, fallbackExt: string): string {
   return Array.from(result).length <= max
     ? result
     : Array.from(result).slice(0, max).join('');
+}
+
+/**
+ * The name a rename gives, or null when nothing is left to name it by. The
+ * extension is always the stored one: typing it again is ignored (any case),
+ * and typing another does not change the type, so `a.xlsx` on a PDF becomes
+ * `a.xlsx.pdf`. Same cleaning and length rule as `cleanFileName`.
+ */
+export function renamedFileName(
+  input: string,
+  storedExt: string,
+): string | null {
+  const suffix = `.${storedExt.toLowerCase()}`;
+  const last = input.split(/[\\/]/).pop() ?? '';
+  let base = last
+    .normalize('NFC')
+    .replace(REMOVED_CHARS, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (base.toLowerCase().endsWith(suffix)) {
+    base = base.slice(0, base.length - suffix.length).trim();
+  }
+  if (base.replace(/[.\s]/g, '') === '') return null;
+  const room = Math.max(1, ATTACHMENT_FILE_NAME_MAX_LENGTH - suffix.length);
+  const kept = Array.from(base).slice(0, room).join('').trimEnd();
+  return `${kept}${suffix}`;
+}
+
+/** Lowercase extension of a storage key, which this server built itself. */
+export function extensionOfKey(storageKey: string): string {
+  return extensionOf(storageKey);
 }
 
 function encodeRfc5987(value: string): string {

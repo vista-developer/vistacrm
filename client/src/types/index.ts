@@ -598,6 +598,7 @@ export type HistoryAction =
   | "CONVERSION_UNDONE"
   | "ACTIVITY_DELETED"
   | "FILE_ADDED"
+  | "FILE_RENAMED"
   | "FILE_DELETED";
 
 export type HistoryItem = {
@@ -611,8 +612,8 @@ export type HistoryItem = {
   fromOwner: UserRef | null;
   toOwner: UserRef | null;
   via: "DIRECT" | "COMPANY" | "HANDOVER" | null;
-  /** FILE_ADDED and FILE_DELETED only (leads). */
-  fileName?: string | null;
+  /** FILE_ADDED, FILE_RENAMED and FILE_DELETED only. Never a file name. */
+  fileKind?: FileKind | null;
   /** CONVERSION_UNDONE: what was deleted. Kinds, never names. Empty for other actions. */
   deletedKinds: UndoKind[];
   /** ACTIVITY_EDITED and ACTIVITY_DELETED only. */
@@ -753,7 +754,6 @@ export type LeadDetail = LeadListItem & {
   createdBy: UserRef | null;
   actions: LeadListItem["actions"] & {
     addNote: boolean;
-    addFile: boolean;
     /** LEADS configure, converted and not archived. */
     undoConversion: boolean;
   };
@@ -804,7 +804,10 @@ export type UndoResult = {
   kept: UndoKind[];
 };
 
-export type LeadAttachment = {
+export type FileKind = "PDF" | "IMAGE" | "WORD" | "EXCEL" | "CSV";
+
+/** A file on a record (feature 16). `home` is where it was added; the routes use it. */
+export type RecordFile = {
   id: string;
   fileName: string;
   contentType: string;
@@ -813,7 +816,8 @@ export type LeadAttachment = {
   createdAt: string;
   /** PDF, JPG, PNG, WebP. */
   previewable: boolean;
-  actions: { delete: boolean };
+  home: { entity: ReassignEntity; id: string; name: string };
+  actions: { rename: boolean; delete: boolean };
 };
 
 export type LeadDuplicateReason = "EMAIL" | "PHONE" | "COMPANY_NAME" | "DOMAIN";
@@ -900,7 +904,6 @@ export type UpdateLeadRequest = Partial<LeadFields> & {
   unqualifiedNote?: string | null;
 };
 
-export type UploadLeadAttachmentRequest = { leadId: string; file: File };
 
 // Deals (feature 13). Mirrors section 4 of plans/13-deals.md.
 export type BillingInterval = "ONE_TIME" | "MONTHLY" | "QUARTERLY" | "YEARLY";

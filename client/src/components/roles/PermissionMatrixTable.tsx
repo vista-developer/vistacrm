@@ -26,6 +26,7 @@ import {
 } from "@/lib/permission-modules";
 import type {
   PermissionAction,
+  PermissionModule,
   PermissionScope,
   RolePermissionEntry,
 } from "@/types";
@@ -38,6 +39,14 @@ const SCOPE_ITEMS = SCOPES.map((value) => ({
 function isScope(value: unknown): value is PermissionScope {
   return value === "OWN" || value === "TEAM" || value === "COMPANY";
 }
+
+/** Modules whose records carry files (feature 16). */
+const FILE_MODULES: PermissionModule[] = [
+  "LEADS",
+  "ACCOUNTS",
+  "CONTACTS",
+  "DEALS",
+];
 
 export function PermissionMatrixTable({
   value,
@@ -123,6 +132,12 @@ export function PermissionMatrixTable({
                     <div className="text-xs text-muted-foreground">
                       {meta.description}
                     </div>
+                    {FILE_MODULES.includes(entry.module) && (
+                      <div className="text-xs text-muted-foreground">
+                        Includes the files on these records. Delete is needed to
+                        remove a file.
+                      </div>
+                    )}
                   </TableCell>
                   <TableCell>
                     <Select

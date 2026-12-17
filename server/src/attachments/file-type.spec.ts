@@ -1,4 +1,12 @@
-import { cleanFileName, contentDisposition, detectFileType } from './file-type';
+import {
+  cleanFileName,
+  contentDisposition,
+  detectFileType,
+  extensionOfKey,
+  fileKindOf,
+  fileKindOfName,
+  renamedFileName,
+} from './file-type';
 
 function zip(...entries: { name: string; flags?: number }[]): Buffer {
   const local = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
@@ -83,5 +91,90 @@ describe('attachment type and names', () => {
     expect(contentDisposition('a"\r\n.pdf', false)).toBe(
       'attachment; filename="a___.pdf"; filename*=UTF-8\'\'a%22%0D%0A.pdf',
     );
+  });
+});
+
+describe('macros in old and new Office files (plan 16, 5.2)', () => {
+  it('refuses old Word and Excel files with a VBA stream, accepts them without', () => {
+    expect(detectFileType('a.doc', ole('WordDocument'))).not.toBeNull();
+    expect(
+      detectFileType(
+        'a.doc',
+        Buffer.concat([ole('WordDocument'), ole('_VBA_PROJECT')]),
+      ),
+    ).toBeNull();
+    expect(detectFileType('a.xls', ole('Workbook'))).not.toBeNull();
+    expect(
+      detectFileType(
+        'a.xls',
+        Buffer.concat([ole('Workbook'), ole('_VBA_PROJECT_CUR')]),
+      ),
+    ).toBeNull();
+  });
+
+  it('refuses an xlsx with macro sheets, accepts one with plain sheets', () => {
+    expect(
+      detectFileType(
+        'a.xlsx',
+        zip({ name: 'xl/workbook.xml' }, { name: 'xl/worksheets/sheet1.xml' }),
+      ),
+    ).not.toBeNull();
+    expect(
+      detectFileType(
+        'a.xlsx',
+        zip({ name: 'xl/workbook.xml' }, { name: 'xl/macrosheets/sheet1.xml' }),
+      ),
+    ).toBeNull();
+  });
+});
+
+describe('file kinds', () => {
+  it('maps a content type to a kind, nothing else', () => {
+    expect(fileKindOf('application/pdf')).toBe('PDF');
+    expect(fileKindOf('image/webp')).toBe('IMAGE');
+    expect(fileKindOf('application/msword')).toBe('WORD');
+    expect(fileKindOf('application/vnd.ms-excel')).toBe('EXCEL');
+    expect(fileKindOf('text/csv')).toBe('CSV');
+    expect(fileKindOf('text/html')).toBeNull();
+  });
+
+  it('maps the extension of an old stored name to a kind', () => {
+    expect(fileKindOfName('Passport Ahmed.PDF')).toBe('PDF');
+    expect(fileKindOfName('photo.jpeg')).toBe('IMAGE');
+    expect(fileKindOfName('sheet.xlsx')).toBe('EXCEL');
+    expect(fileKindOfName('noext')).toBeNull();
+  });
+});
+
+describe('renamedFileName', () => {
+  it('keeps the stored extension whether it is typed, typed in another case, or left out', () => {
+    expect(renamedFileName('Passport', 'pdf')).toBe('Passport.pdf');
+    expect(renamedFileName('Passport.pdf', 'pdf')).toBe('Passport.pdf');
+    expect(renamedFileName('Passport.PDF', 'pdf')).toBe('Passport.pdf');
+  });
+
+  it('does not change the type when another extension is typed', () => {
+    expect(renamedFileName('report.xlsx', 'pdf')).toBe('report.xlsx.pdf');
+    expect(renamedFileName('x.exe', 'png')).toBe('x.exe.png');
+  });
+
+  it('cleans the name and refuses what is empty after cleaning', () => {
+    expect(renamedFileName('../a/  ملف\u202e   ضريبة', 'pdf')).toBe(
+      'ملف ضريبة.pdf',
+    );
+    expect(renamedFileName('   ', 'pdf')).toBeNull();
+    expect(renamedFileName('.pdf', 'pdf')).toBeNull();
+    expect(renamedFileName('...', 'pdf')).toBeNull();
+    expect(renamedFileName('\u202e\u200f', 'pdf')).toBeNull();
+  });
+
+  it('cuts a long name to the limit, keeping the extension', () => {
+    const name = renamedFileName('x'.repeat(300), 'pdf') ?? '';
+    expect(name).toMatch(/^x{146}\.pdf$/);
+    expect(Array.from(name)).toHaveLength(150);
+  });
+
+  it('reads the extension of a storage key', () => {
+    expect(extensionOfKey('attachments/c/deals/d/0a1b.PDF')).toBe('pdf');
   });
 });

@@ -4,27 +4,39 @@ import { format } from "date-fns";
 import { ContentSurface } from "@/components/layout/ContentSurface";
 import { RecordNotes } from "@/components/activities/RecordNotes";
 import { RecordFollowUps } from "@/components/follow-ups/RecordFollowUps";
+import { RecordFileDrop } from "@/components/files/RecordFileDrop";
+import { RecordFiles } from "@/components/files/RecordFiles";
 import { Detail, NotSet } from "@/components/common/DetailFields";
 import { TagBadge } from "@/components/common/TagBadge";
 import { DealLead } from "@/components/deals/DealLead";
 import { DealStageHistory } from "@/components/deals/DealStageHistory";
 import { MoneyValue } from "@/components/common/MoneyValue";
 import { usePermission } from "@/hooks/usePermission";
+import type { RecordFiles as RecordFilesState } from "@/hooks/useRecordFiles";
 import { BILLING_INTERVAL_LABEL, formatDay } from "@/lib/deals";
 import { currencyName } from "@/lib/money";
 import type { DealDetail } from "@/types";
 
 /**
- * Details, the lead the deal came from and the stage history on the left, notes on the right. One
+ * Details, the lead the deal came from and the stage history on the left, notes and files on the right. One
  * column on a phone.
  */
-export function DealOverview({ deal }: { deal: DealDetail }) {
+export function DealOverview({
+  deal,
+  files,
+}: {
+  deal: DealDetail;
+  files: RecordFilesState;
+}) {
   const canReadNotes = usePermission("ACTIVITIES", "view");
   const canAddNotes = usePermission("ACTIVITIES", "create");
   const canViewFollowUps = usePermission("TASKS", "view");
   const canViewLeads = usePermission("LEADS", "view");
   return (
-    <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_24rem]">
+    <RecordFileDrop
+      files={files}
+      className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_24rem]"
+    >
       <div className="grid min-w-0 gap-4">
         <ContentSurface aria-label="Details" className="grid min-w-0 gap-5">
           <dl className="grid grid-cols-2 gap-x-6 gap-y-4">
@@ -73,36 +85,38 @@ export function DealOverview({ deal }: { deal: DealDetail }) {
           </dl>
         </ContentSurface>
         {canViewLeads ? <DealLead dealId={deal.id} /> : null}
-        <ContentSurface aria-labelledby="deal-stage-history" className="min-w-0">
+        <ContentSurface
+          aria-labelledby="deal-stage-history"
+          className="min-w-0"
+        >
           <h3 id="deal-stage-history" className="mb-2 text-sm font-medium">
             Stage history
           </h3>
           <DealStageHistory id={deal.id} />
         </ContentSurface>
       </div>
-      {canViewFollowUps || canReadNotes ? (
-        <div className="grid min-w-0 gap-4">
-          {canViewFollowUps ? (
-            <RecordFollowUps
-              key={deal.id}
-              entity="DEALS"
-              recordId={deal.id}
-              recordName={deal.title}
-              ownerId={deal.owner.id}
-              canEdit={deal.actions.edit}
-            />
-          ) : null}
-          {canReadNotes ? (
-            <RecordNotes
-              key={deal.id}
-              entity="DEALS"
-              recordId={deal.id}
-              recordName={deal.title}
-              canAdd={canAddNotes && deal.actions.edit}
-            />
-          ) : null}
-        </div>
-      ) : null}
-    </div>
+      <div className="grid min-w-0 gap-4">
+        {canViewFollowUps ? (
+          <RecordFollowUps
+            key={deal.id}
+            entity="DEALS"
+            recordId={deal.id}
+            recordName={deal.title}
+            ownerId={deal.owner.id}
+            canEdit={deal.actions.edit}
+          />
+        ) : null}
+        {canReadNotes ? (
+          <RecordNotes
+            key={deal.id}
+            entity="DEALS"
+            recordId={deal.id}
+            recordName={deal.title}
+            canAdd={canAddNotes && deal.actions.edit}
+          />
+        ) : null}
+        <RecordFiles />
+      </div>
+    </RecordFileDrop>
   );
 }

@@ -10,7 +10,7 @@ import {
 } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { STORAGE_TMP_MAX_AGE_HOURS } from '../common/constants';
-import { describeError } from '../common/errors/describe-error';
+import { describeStorageError } from '../common/errors/describe-error';
 import {
   StorageFileMissingError,
   StorageKeyError,
@@ -47,7 +47,7 @@ export class LocalDiskStorage implements StorageProvider, OnModuleInit {
   onModuleInit(): void {
     void this.removeStaleTempFiles(this.root).catch((error: unknown) => {
       this.logger.warn(
-        `[storage:cleanup] could not clean temp files: ${describeError(error)}`,
+        `[storage:cleanup] could not clean temp files: ${describeStorageError(error)}`,
       );
     });
   }
@@ -99,6 +99,9 @@ export class LocalDiskStorage implements StorageProvider, OnModuleInit {
       await unlink(target);
     } catch (error) {
       if (!hasCode(error, 'ENOENT')) throw error;
+      // Already gone, unless the whole folder is missing (a disk that is not
+      // mounted): then this throws, so the cleanup keeps trying.
+      await lstat(this.root);
     }
   }
 

@@ -15,6 +15,7 @@ import {
 import { formatAmount } from "@/lib/money";
 import { LEAD_STATUS_LABEL, LEAD_UNQUALIFIED_REASON_LABEL } from "@/lib/leads";
 import type {
+  FileKind,
   HistoryItem,
   HistoryValue,
   ReassignEntity,
@@ -141,6 +142,14 @@ const ACTIVITY_NOUN = {
   EMAIL: "an email",
 } as const;
 
+const FILE_NOUN = {
+  PDF: "a PDF",
+  IMAGE: "an image",
+  WORD: "a Word file",
+  EXCEL: "an Excel file",
+  CSV: "a CSV file",
+} as const satisfies Record<FileKind, string>;
+
 /** A record change, as one row of the activity timeline. */
 export function HistoryEntry({
   row,
@@ -170,7 +179,7 @@ export function HistoryEntry({
       : row.via === "HANDOVER"
         ? ` when ${row.fromOwner?.name ?? "the previous assignee"}'s records were moved`
         : "";
-  const file = row.fileName ?? "a file";
+  const file = row.fileKind ? FILE_NOUN[row.fileKind] : "a file";
   const verb =
     row.action === "CONVERTED"
       ? "converted this lead"
@@ -189,9 +198,11 @@ export function HistoryEntry({
         : row.action === "ACTIVITY_DELETED"
           ? `deleted ${activity}`
           : row.action === "FILE_ADDED"
-            ? `added the file ${file}`
-            : row.action === "FILE_DELETED"
-              ? `deleted the file ${file}`
+            ? `added ${file}`
+            : row.action === "FILE_RENAMED"
+              ? `renamed ${file}`
+              : row.action === "FILE_DELETED"
+                ? `deleted ${file}`
               : row.action === "REASSIGNED"
                 ? `changed the assignment from ${from} to ${to}${suffix}`
                 : row.action === "UPDATED"

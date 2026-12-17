@@ -108,7 +108,8 @@ export const NOTE_MAX_LENGTH = 5000;
 /** Matches server ACTIVITY_SUBJECT_MAX_LENGTH. */
 export const ACTIVITY_SUBJECT_MAX_LENGTH = 200;
 export const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
-export const ATTACHMENTS_PER_RECORD_MAX = 20;
+/** Matches server ATTACHMENT_FILE_NAME_MAX_LENGTH. */
+export const ATTACHMENT_FILE_NAME_MAX_LENGTH = 150;
 
 export const ACCOUNT_SIZES = ["1-10", "11-50", "51-200", "201-500", "500+"] as const;
 
