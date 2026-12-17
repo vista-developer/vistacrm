@@ -109,7 +109,7 @@ Implementation order: Database schema → Auth → Roles & permissions → Users
 ### 14 Activities & Timeline
 - Add calls, meetings, emails and the combined timeline. Extend notes beyond leads.
 - Note (from feature 10): lead notes (`LeadNotes`) and the lead's Activity tab already exist, so this feature covers notes for other records and the calls, meetings, emails and combined timeline.
-- [ ] Done
+- [x] Done (developer decision, 2026-12-17: the developer tested it and replied "14 is done"; no per-item results reported). Server: `tsc` 0, eslint clean, `npm run build` passes, jest 324 of 324 (39 suites). Client: `npx tsc --noEmit` 0, lint 0, `npm run build` passes. One invariant-reviewer pass: no blockers; 2 should-fix and 8 nits, all fixed except one nit (two components in `ActivityEntry.tsx`). The layout changes asked for after the plan were not re-reviewed. Migration `20261217150000_add_activities_to_all_records` applied to the dev DB; migrate status up to date, no drift. Not run: `npm run test:db`, e2e, concurrency races. Plan: `context/plans/14-activities-timeline.md`. Records: `progress-tracker.md` (2026-12-17, Feature 14).
 
 ### 15 Tasks & Lead Follow-ups
 - Tasks, `nextFollowUpAt` on leads, follow-up scheduling dialog, `/tasks` views

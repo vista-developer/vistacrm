@@ -1015,22 +1015,22 @@ Last updated: 2026-12-15
 
 **Pattern notes:** Company picker for the parent company (Companies form) and for a contact's company (`ContactFormSheet`). Server search through `listAccountOptions` (in scope, not archived). `excludeId` keeps a company from picking itself (parent picker only). Same shape as `UserCombobox`. Do not add client-side filtering. The server still checks for loops.
 
-### Companies detail page layout
+### Record detail page layout (companies, contacts, deals, leads)
 
-Files: `client/src/components/accounts/AccountDetailView.tsx`
-Last updated: 2026-12-16
+Files: `client/src/components/accounts/AccountDetailView.tsx`, `client/src/components/contacts/ContactDetailView.tsx`, `client/src/components/deals/DealDetailView.tsx`, `client/src/components/deals/DealOverview.tsx`, `client/src/components/leads/LeadDetailView.tsx`
+Last updated: 2026-12-17
 
 | Property | Class / primitive |
 | --- | --- |
 | Background / border / radius | Header and main panel are `ContentSurface`s; the summary is a sibling `aside`, not nested |
 | Primary text | Name `h2` `text-2xl font-semibold tracking-tight break-words`, the page's record heading (the header title stays "Accounts"/"Companies" via `PAGE_META`) |
 | Secondary text | Header meta `text-sm text-muted-foreground`; field labels `dt text-xs text-muted-foreground`; "Not set" `text-muted-foreground` |
-| Spacing | Stack `flex flex-col gap-8`; grid `grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]`; field grid `grid gap-4 sm:grid-cols-2`; summary `aside` `flex flex-col gap-6 self-start` |
-| Interactive states | Actions `outline` (Edit, Archive, Unarchive), shown per `actions`; `TabsList variant="line"` (Overview, Contacts and Deals) |
+| Spacing | Tab row `flex flex-wrap items-center justify-between gap-3`: `BackButton` left, `TabsList` right; Overview grid `grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_24rem]` (details and summary left, `RecordNotes` right); field grid `grid gap-4 sm:grid-cols-2` |
+| Interactive states | Actions `outline` (Edit, Archive, Unarchive), shown per `actions`; `TabsList` in the default pill style (as leads and deals), `aria-label` "Company details", "Contact details", "Deal details" or "Lead details"; tabs scroll sideways inside their own box on phones |
 | Feedback | "Archived" `Badge variant="outline"`; load error or 404 in `Alert variant="destructive"` with a link back to the list (secondary button); loading `Skeleton` with `aria-label="Loading company"` |
 | Accent | Tags are `TagBadge` (coloured when the tag has a colour); status uses `AccountStatusBadge` |
 
-**Pattern notes:** Left: tabs with the details (a definition list). Right: summary (owner, created by and date, tags, parent, shown as "outside your scope" when hidden, and child companies as links). Back link (`BackButton`) sits above the header card and uses `useListReturnUrl("/companies")`. The Contacts tab (feature 07, `AccountContactsTab`) is built. The Deals tab (feature 13) is built; the timeline, tasks and files arrive with features 14 to 16; do not add empty tabs.
+**Pattern notes:** The header card stays visible on every tab. Tabs by record (feature 14): Companies are Overview, Activity, Contacts, Deals and Lead records; Contacts are Overview, Activity and Lead records; Deals are Overview and Activity; Leads are Overview and Activity. Contacts, Deals and Lead records are shown only when the reader can use them, and a tab that disappears falls back to Overview. Overview: the details (a definition list) on the left, then, on a company or contact, the Summary (owner, created by and date, tags, parent, shown as "outside your scope" when hidden, and child companies as links). `RecordNotes` is on the right at 24rem. Activity is `RecordActivity`, the timeline only, with no composer. On a deal, the Overview also has the Lead card (`DealLead`) and the stage history. On a lead, the left column is `LeadNeeds` and the right column is `RecordNotes` with `LeadFiles` under it; the composer's attach button opens the upload. The Back link (`BackButton`) sits left of the tabs and uses `useListReturnUrl` for the list it came from ("/companies" on a company). Do not add empty tabs or a second note box.
 
 ### ContactTable
 
@@ -1180,11 +1180,12 @@ Files: `client/src/components/common/SelectionBar.tsx`, `client/src/hooks/useRow
 
 A fixed checkbox column selects eligible records from the current page. The selection bar replaces the list toolbar while rows are selected. The list layout can keep the toolbar visible below the mobile header. Opening **Reassign** captures the current assignments for confirmation.
 
-### Ownership dialogs and RecordHistory
+### Ownership dialogs
 
-Files: `client/src/components/ownership/ReassignDialog.tsx`, `client/src/components/ownership/HandOverDialog.tsx`, `client/src/components/common/RecordHistory.tsx`
+Files: `client/src/components/ownership/ReassignDialog.tsx`, `client/src/components/ownership/HandOverDialog.tsx`
+Last updated: 2026-12-17
 
-Use the reassignment dialog for a selection of companies or contacts. Use the handover dialog for all visible records of one user, optionally after deactivation. History renders a paginated list with the actor, action, time and changed values. The API resolves company names within the reader's scope. `CONVERSION_UNDONE` (feature 11a, 2026-12-17) reads "undid the conversion and deleted the company, contact and deal" from `deletedKinds` (kinds only, never names), or "undid the conversion" when nothing was deleted. `LeadActivity` shows it with `UserSwitchIcon`.
+Use the reassignment dialog for a selection of companies or contacts. Use the handover dialog for all visible records of one user, optionally after deactivation. The change rows of a record's history are no longer a separate list: they are rows of the Activity timeline, drawn by `HistoryEntry` (see the entry below). `RecordHistory` is removed.
 
 ### Sortable settings list (LeadSourceTable)
 
@@ -1260,17 +1261,12 @@ Files: `client/src/components/leads/LeadHeader.tsx`, `LeadStatusPath.tsx`, `Lead
 
 The header gives the name, contact actions and status path the most space. Form answers are plain text in a definition list, with long values taking the full width. The mobile action bar sits above the bottom navigation and hides when a text field has focus. Status steps use short neutral labels and a progress line.
 
-### Lead activity timeline
+### Lead private files
 
-Files: `client/src/components/leads/LeadActivity.tsx`, `client/src/components/common/RecordHistory.tsx`
+Files: `client/src/components/leads/LeadFiles.tsx`, `FilePreviewDialog.tsx`, `client/src/hooks/useLeadFiles.ts`, `client/src/lib/download.ts`
+Last updated: 2026-12-17
 
-The Activity tab groups audit entries by date and shows a 12-hour clock time for each entry in the company's timezone. The focusable scroll area fetches 20 entries at a time as the reader approaches the end. Entries use the shared audit labels and change details.
-
-### Lead notes and private files
-
-Files: `client/src/components/leads/LeadNotes.tsx`, `LeadFiles.tsx`, `FilePreviewDialog.tsx`, `client/src/hooks/useLeadFiles.ts`, `client/src/lib/download.ts`
-
-Notes keep their draft when saving fails and support Ctrl or Cmd plus Enter. Files upload sequentially with an independent status and Retry per file. File preview uses an authenticated object URL and revokes it when the dialog closes or the page is hidden. Downloads use the same authenticated URL.
+Lead notes moved to the activity timeline in feature 14 (`RecordNotes`, `ActivityComposer`, `ActivityTimeline`); the old `LeadNotes` and `LeadActivity` are removed. Files upload sequentially with an independent status and Retry per file. File preview uses an authenticated object URL and revokes it when the dialog closes or the page is hidden. Downloads use the same authenticated URL.
 
 ### LeadStatusBadge
 
@@ -1445,7 +1441,7 @@ Last updated: 2026-12-17
 ### ConvertedLeadRecords
 
 Files: `client/src/components/leads/ConvertedLeadRecords.tsx`
-Last updated: 2026-12-16
+Last updated: 2026-12-17
 
 | Property | Class / primitive |
 | --- | --- |
@@ -1457,7 +1453,7 @@ Last updated: 2026-12-16
 | Feedback | Loading `Skeleton h-16`; error `Alert variant="destructive"` "Could not load the converted leads." with Retry |
 | Accent | None |
 
-**Pattern notes:** Used by `AccountDetailView` (`entity="ACCOUNTS"`) and `ContactDetailView` (`entity="CONTACTS"`). For the selected lead it shows the lead's notes read-only (`addNote={false}`, only with the activities view permission) and its files, both embedded. Do not add a write action here.
+**Pattern notes:** Used by `AccountDetailView` (`entity="ACCOUNTS"`) and `ContactDetailView` (`entity="CONTACTS"`), on the "Lead records" tab. For the selected lead it shows its files, embedded (`LeadFiles` with `embedded`). The lead's notes and calls are in the lead's Activity tab, so they are not repeated here (feature 14). Do not add a write action here.
 
 ### UndoConversionDialog
 
@@ -1474,7 +1470,7 @@ Last updated: 2026-12-17
 | Feedback | "This can't be reversed. Untick anything you want to keep." in `text-destructive`; a blocked conversion (won or lost deal) shows `role="status"` text and only Close; errors in `Alert variant="destructive"`; a 404 or 409 on the preview closes the dialog with a toast and refreshes the lead; success toast names what was deleted and what was kept |
 | Accent | Destructive submit when something is ticked |
 
-**Pattern notes:** Undo for a converted lead (feature 11a, `context/plans/11a-undo-conversion.md`). Opened from the Undo conversion item in `LeadHeader`, which shows only when `actions.undoConversion` is true. `LeadDetailView` mounts it only while open (`{undoing && …}`), so it is not a stay-mounted dialog. It reads the preview with `useGetUndoPreviewQuery` (refetched on open) and sends `convertedAt` from that preview as the precondition. Records are deleted permanently, never archived. Deleted kinds go to History as kinds, never names. After it closes, focus goes to `#lead-heading`. A kept company or contact that is archived is shown with the reason; unarchive it before reusing its details.
+**Pattern notes:** Undo for a converted lead (feature 11a, `context/plans/11a-undo-conversion.md`). Opened from the Undo conversion item in `LeadHeader`, which shows only when `actions.undoConversion` is true. `LeadDetailView` mounts it only while open (`{undoing && …}`), so it is not a stay-mounted dialog. It reads the preview with `useGetUndoPreviewQuery` (refetched on open) and sends `convertedAt` from that preview as the precondition. Records are deleted permanently, never archived. Deleted kinds go to the record's timeline as kinds, never names. After it closes, focus goes to `#lead-heading`. A kept company or contact that is archived is shown with the reason; unarchive it before reusing its details.
 
 ### usePendingOrder
 
@@ -1765,10 +1761,230 @@ Last updated: 2026-12-17
 
 **Pattern notes:** The `DialogContent` for long forms (Base UI's outside-scroll dialog). Same props and look as `DialogContent`; compose it with `Dialog`, `DialogHeader`, `DialogFooter` and the rest. Used by `ConvertLeadDialog` and `UndoConversionDialog`. Do not put a scroll area inside it.
 
+### ActivityTimeline
+
+Files: `client/src/components/activities/ActivityTimeline.tsx`
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None; no frame of its own, the page scrolls and the caller supplies the surface |
+| Primary text | Entry heading `text-sm` with the author and subject in `font-medium` (`ActivityEntry`); change rows as `HistoryEntry` |
+| Secondary text | Day headings (`section aria-label` is the day); "Nothing here yet." `text-sm text-muted-foreground` |
+| Spacing | One `section` per day; rows from `TimelineRow` |
+| Interactive states | "Show older" button under the list; the next page also loads as the end comes near. Entry menus come from `ActivityEntry`, drawn from the server's `actions` |
+| Feedback | Loading skeleton with `aria-busy` and `aria-label="Loading activity"`; a first-load failure shows "Could not load activity." with Retry; a later failure shows "Could not load more activity." with Retry and keeps the rows |
+| Accent | Marker icon by activity type (`ACTIVITY_ICON`); change rows use their own marker icon |
+
+**Pattern notes:** The one timeline for any record (`GET /<entity>/:id/timeline` through `useGetTimelineInfiniteQuery`, cursor paging). Props: `entity`, `id`, `show` (`ALL` by default, or `ACTIVITIES`), `onEdit` and `onDelete` (`ActivityHandlers`). Times and days use the company's time zone (`useCompanyTimeZone`). Repeats across pages are dropped by `kind` and `id`. Used by `RecordActivity`. Do not put a second timeline on a page.
+
+### ActivityEntry and ActivityCompactEntry
+
+Files: `client/src/components/activities/ActivityEntry.tsx` (exports `ActivityEntry`, `ActivityCompactEntry`, type `ActivityHandlers`); helpers in `client/src/lib/activities.ts`
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None; a timeline row (`ActivityEntry`) or a `li` in the Overview list (`ActivityCompactEntry`) |
+| Primary text | "<author> logged a call: <subject>" with the author and subject in `font-medium`; body `text-sm leading-relaxed whitespace-pre-wrap` |
+| Secondary text | "on the deal <name>" as a link when logged on another record; "edited" with the full date in `title`; the compact row shows relative time `text-xs text-muted-foreground` |
+| Spacing | Timeline rows through `TimelineRow`; compact row `py-3`, body indented `ps-6` |
+| Interactive states | Menu trigger `Button variant="ghost" size="icon-sm"` with `aria-label="Actions for <noun> by <author>"`; Edit and Delete only when the server allows them (no menu when neither) |
+| Feedback | The trigger is passed back to `onEdit` and `onDelete`, so focus can return to it after the dialog |
+| Accent | Icon by type (`ACTIVITY_ICON`) |
+
+**Pattern notes:** Wording comes from `ACTIVITY_VERB` and `ACTIVITY_NOUN` in `lib/activities.ts` ("logged a meeting: VAT review"). The origin shows only when the entry was logged on another record (a contact's call on the company page). Do not show the `actions` flags as text. Known nit left open after the review: two components in one file (`ActivityEntry` and `ActivityCompactEntry`); split them when the file is next touched.
+
+### ActivityComposer
+
+Files: `client/src/components/activities/ActivityComposer.tsx`
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Textarea in the caller's panel; no own frame |
+| Primary text | Note field, `aria-label="Write a note"` |
+| Secondary text | Status text while the note saves |
+| Spacing | Stack; the log buttons sit in a row under the note |
+| Interactive states | "Add note" is the default (primary) button, "Saving…" while busy; "Log call", "Log meeting" and "Log email" are outline buttons with `aria-label` "Log call" and so on; Ctrl or Cmd plus Enter adds the note; the attach-files button shows only when `onAttach` is given (leads) |
+| Feedback | The draft stays when saving fails |
+| Accent | Primary button only |
+
+**Pattern notes:** Props: `entity`, `recordId`, `noteRef?`, `onAttach?`, `onLog(type)`. A note is saved at once (`ActivityType` `NOTE`). A call, meeting or email goes to `onLog`, which opens `ActivityDialog`. Used by `RecordNotes` only: the Activity tab has no composer, so each record has one note box.
+
+### ActivityDialog
+
+Files: `client/src/components/activities/ActivityDialog.tsx` (exports `ActivityDialog`, type `ActivityDialogValue`)
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `Dialog`; close is refused while saving |
+| Primary text | "Log a call", "Log a meeting", "Log an email", or "Edit call" and so on |
+| Secondary text | The record as a read-only field labelled Lead, Company, Contact or Deal; field labels "What was discussed?" (call, meeting), "What was it about?" (email) and "Note" (note); Subject shown for meetings and emails only |
+| Spacing | One column; Date and Time side by side |
+| Interactive states | Date is `DatePicker` (required, no later than today in the company's time zone); Time is `Input type="time"`; Subject is optional; "Save call", "Save meeting" or "Save email" (default button), "Saving…" while busy |
+| Feedback | Field errors beside the field with `role="alert"`; "Choose a time that has already passed" when the time is more than a minute ahead; a success toast "<Call> saved" |
+| Accent | Primary save button |
+
+**Pattern notes:** Props: `open`, `session`, `value` (`ActivityDialogValue`: entity, record id and name, type, and the activity when editing), `onClose`, `onExited`. Stays mounted and is driven by `open` through `useActivityDialogs`; keep `value` set until `onExited`. Date and time start at now in the company's zone, or at the saved time when editing. Editing sends only the changed fields, and date and time together. Editing a note shows only the record and the text. Use it for an older call, which may land further down the list.
+
+### DeleteActivityDialog
+
+Files: `client/src/components/activities/DeleteActivityDialog.tsx`
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `AlertDialog` |
+| Primary text | "Delete this call?" (or "note", "meeting", "email") |
+| Secondary text | "It will be permanently deleted." |
+| Spacing | Default `AlertDialogHeader` and `AlertDialogFooter` |
+| Interactive states | Cancel, and a destructive confirm |
+| Feedback | Success toast "<Noun> deleted"; the body is keyed by `session`, so an old error never shows |
+| Accent | Destructive confirm only |
+
+**Pattern notes:** Props: `open`, `session`, `activity`, `onClose`, `onDeleted`, `onExited`. Deleting is permanent (no archive). `onDeleted` moves focus because the entry's menu goes with it. The server allows it for the author, or for someone with Delete on the record's module. Used through `useActivityDialogs`.
+
+### useActivityDialogs (with fallbackRef)
+
+Files: `client/src/components/activities/useActivityDialogs.tsx`
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | n/a (non-visual; renders `dialogs` for the caller to place) |
+| Primary text | n/a |
+| Secondary text | n/a |
+| Spacing | n/a |
+| Interactive states | n/a |
+| Feedback | When a dialog closes, focus returns to the entry's menu button, or to `fallbackRef` when that button has gone (for example after a delete) |
+| Accent | n/a |
+
+**Pattern notes:** `useActivityDialogs({ entity, id, name })` returns `log(type)`, `edit(activity, trigger)`, `remove(activity, trigger)`, `dialogs` (render it once) and `fallbackRef`. Put `fallbackRef` on an element with `tabIndex={-1}`: the Notes heading in `RecordNotes`, or the section in `RecordActivity`. An entry logged on another record is edited against that record. Both dialogs close when the page is hidden or unmounted. Used by `RecordNotes` and `RecordActivity`.
+
+### RecordNotes
+
+Files: `client/src/components/activities/RecordNotes.tsx`
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `ContentSurface` with `min-w-0`, its own panel in the right column |
+| Primary text | "Notes and calls" `text-lg font-semibold tracking-tight` as an `h2` (`tabIndex={-1}`) |
+| Secondary text | "Nothing here yet." `text-sm text-muted-foreground`; list rows are `ActivityCompactEntry` |
+| Spacing | Composer `mt-3`; dense list rows |
+| Interactive states | `ActivityComposer` when `canAdd`; "Show older" pages the activities; each entry has its menu |
+| Feedback | Error alert "Could not load notes and calls." with Retry; a later page's failure reads "Could not load more." and keeps the rows |
+| Accent | None |
+
+**Pattern notes:** The Overview panel on each record (feature 14). Props: `entity`, `recordId`, `recordName`, `canAdd`, `onAttach?`, `noteRef?`. Reads activities only (`show: "ACTIVITIES"`), with `refetchOnMountOrArgChange`. Changes stay on the Activity tab. Callers pass `canAdd` from the record's rule: `ACTIVITIES` create and `actions.edit` on a company, contact or deal; `showNote` on a lead. Keep one `RecordNotes` per page.
+
+### RecordActivity
+
+Files: `client/src/components/activities/RecordActivity.tsx`
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None; sits in the tab's `TabsContent` (`min-w-0`) |
+| Primary text | The timeline (inherited) |
+| Secondary text | None |
+| Spacing | `grid min-w-0 gap-6` |
+| Interactive states | None of its own; entries come from `ActivityTimeline` |
+| Feedback | `section aria-label="Activity"` with `tabIndex={-1}` as the focus fallback |
+| Accent | None |
+
+**Pattern notes:** The Activity tab of every record (feature 14): the timeline only, with no composer, so the composer is never on the tab. Props: `entity`, `id`, `recordName`. On a lead it blocks a dropped file from making the browser open it (`dragover` and `drop` on `window`).
+
+### HistoryEntry
+
+Files: `client/src/components/common/HistoryEntry.tsx`
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None; a `TimelineRow` |
+| Primary text | "<who> <verb>" from the change action |
+| Secondary text | Detail in `text-xs`; changed values shown on expand |
+| Spacing | Inside `TimelineRow` |
+| Interactive states | Expands and collapses the changed values |
+| Feedback | "System" when no actor is recorded |
+| Accent | Marker passed in by `ActivityTimeline` |
+
+**Pattern notes:** Props: `row` (`HistoryItem`), `entity`, `clock`, `marker`. One change row in the timeline. Edits and deletes of activities read "edited a call", "deleted a note" and so on, from `activityType` (`ACTIVITY_EDITED` and `ACTIVITY_DELETED`); stored `lead.note_*` rows show as notes. `CONVERSION_UNDONE` reads "undid the conversion and deleted the company, contact and deal" from `deletedKinds` (kinds only, never names), or "undid the conversion" when nothing was deleted. Names resolve within the reader's scope. A deal's stage history stays in `DealStageHistory`.
+
+### TimelineRow
+
+Files: `client/src/components/activities/TimelineRow.tsx`
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None; a `li` |
+| Primary text | The `title` node |
+| Secondary text | Clock time as a `time` element, shown from `sm`; below `sm` the clock sits beside the title |
+| Spacing | `grid-cols-[2rem_minmax(0,1fr)]`, from `sm` `[4.5rem_2rem_minmax(0,1fr)]`; `gap-x-2.5 py-3`, `sm:gap-x-3` |
+| Interactive states | None; the `actions` slot holds a menu |
+| Feedback | None |
+| Accent | Round marker (the caller's icon) |
+
+**Pattern notes:** The row shape of every timeline. Props: `at` (ISO), `clock` (text), `marker`, `title`, `actions?`, `children?`. Used by `ActivityEntry` and `HistoryEntry`. Do not change the column sizes without checking the phone layout.
+
+### DealLead
+
+Files: `client/src/components/deals/DealLead.tsx`
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `ContentSurface` (its own panel in the deal's Overview column) |
+| Primary text | The lead's name |
+| Secondary text | Labelled details: phone, assigned to, added on and converted on (dates in the company's time zone) |
+| Spacing | Details in a grid |
+| Interactive states | "Open lead" button to `/leads/<id>` |
+| Feedback | shadcn `Skeleton` while loading; shadcn `Alert` on failure |
+| Accent | None |
+
+**Pattern notes:** Props: `dealId`. The lead the deal came from (plan 14, developer change). Shown only to readers with `LEADS` view (`DealOverview` checks it). Nothing shows for a deal added by hand, or for a lead the reader cannot see. The lead is found through `useListLeadConversionsQuery({ entity: "DEALS", id })`, which returns at most one lead.
+
+### useCompanyTimeZone
+
+Files: `client/src/hooks/useCompanyTimeZone.ts`
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | n/a (non-visual) |
+| Primary text | n/a |
+| Secondary text | n/a |
+| Spacing | n/a |
+| Interactive states | n/a |
+| Feedback | Returns `company.timezone` from `useGetMeQuery`, or `DEFAULT_TIME_ZONE` ("Asia/Dubai") until the user loads |
+| Accent | n/a |
+
+**Pattern notes:** The firm's IANA time zone for every clock time and activity day. Use it with `dateFormatters` and `companyParts`. Never use the browser's zone for firm times. Its day counterpart is `useCompanyToday`.
+
+### lib/company-time
+
+Files: `client/src/lib/company-time.ts`
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | n/a (non-visual) |
+| Primary text | n/a |
+| Secondary text | n/a |
+| Spacing | n/a |
+| Interactive states | n/a |
+| Feedback | n/a |
+| Accent | n/a |
+
+**Pattern notes:** Exports `DEFAULT_TIME_ZONE` ("Asia/Dubai"), `dateFormatters(timeZone)` (`{ day, clock }` formatters) and `companyParts(at, timeZone)` (`{ date: "YYYY-MM-DD", time: "HH:mm" }`). The dialog and the API use these values. The server turns the date and time into the stored instant; the browser never does that conversion itself.
+
 ## Planned patterns (register when built)
 
 - `StatusBadge` — maps lead/deal/task state to `status-*` tokens
-- `ActivityTimeline` — shared timeline for lead/contact/account/deal
 - `QuickLogDialog` — log call / meeting / note + optional follow-up task
 - `KpiCard`, `FunnelChart`, `ForecastChart`
 - `PackageCard` / `PackageComparison` — included/not-included service lists per interval

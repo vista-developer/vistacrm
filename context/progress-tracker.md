@@ -36,6 +36,27 @@ Newest entries first. Each entry: date, what changed, validation performed (test
 - Validation: tests run, typecheck/lint/build results, manual checks. State explicitly what was NOT verified.
 ```
 
+## 2026-12-17 - Feature 14: Activities & Timeline
+
+- Built one timeline per lead, company, contact and deal: notes, calls, meetings, emails and record changes, newest first, with cursor paging. Staff log, edit and delete calls, meetings and emails, and add notes, on all four records (plan `context/plans/14-activities-timeline.md`). A company's timeline also gathers the entries of its contacts, its deals and the leads converted into it, only where the reader may open that record. Deal undo counts activities as use. The old `/history` routes and the lead notes routes are removed.
+- Schema and data: `Activity.dealId` with an index and the `Activity_one_home` check (exactly one home, or the lead for converted leads), applied by the hand-written migration `20261217150000_add_activities_to_all_records`. Dev seed `seed-dev-activities.ts` is written and was not run by us.
+- Files (partial list; the full list was not supplied): `server/prisma/schema.prisma`, `server/prisma/seed.ts`, `server/src/activities/` (controller, module, service, types), `server/src/accounts/`, `server/src/contacts/`, `server/src/deals/`, `server/src/leads/` and `server/src/audit/`. Client: `client/src/store/api/activitiesApi.ts`, `client/src/components/activities/` (`ActivityTimeline`, `ActivityEntry` with `ActivityCompactEntry`, `ActivityComposer`, `ActivityDialog`, `DeleteActivityDialog`, `RecordActivity`, `RecordNotes`, `TimelineRow`, `useActivityDialogs`), `client/src/components/common/HistoryEntry.tsx`, `client/src/components/deals/DealLead.tsx`, `client/src/hooks/useCompanyTimeZone.ts`, `client/src/lib/activities.ts`, `client/src/lib/company-time.ts`, and the company, contact, deal and lead detail views. `LeadNotes`, `LeadActivity`, `RecordHistory` and `leadNotesApi.ts` are deleted.
+- Layout changes the developer asked for after the plan: company and contact tabs moved to the top right in the pill style of leads and deals, and the header card stays visible on every tab. Notes, calls, meetings and emails are added on the Overview of every record (`RecordNotes`, right column, 24rem), and the Activity tab is the timeline only. The company and contact Summary sits under the details. On a deal, the Lead records tab is removed and a Lead card (`DealLead`: name, phone, assigned to, added on, converted on, Open lead) sits on the Overview. Companies and contacts keep Lead records.
+- Decisions:
+  - Only people who can edit a record can add entries to it. Nothing that has not happened yet can be logged. Both were accepted on 2026-12-17 (plan 14, section 9).
+  - Activity visibility follows the record it was logged on, not the author and not the ACTIVITIES scope. The lead's `accountId` and `contactId` links from a conversion are never used to decide visibility.
+  - "Activity" is the one timeline tab, replacing History, so a record has one list of its own history.
+- Validation:
+  - Server: `tsc` exit 0, eslint clean, `npm run build` passes, `npm test` 324 of 324 pass (39 suites).
+  - Client: `npx tsc --noEmit` exit 0, lint 0, `npm run build` passes.
+  - Prisma: migration `20261217150000_add_activities_to_all_records` applied to the dev DB; `migrate status` up to date, no drift.
+  - Real services on the dev DB, in rolled-back transactions: visibility; another tenant; edit and delete rights; converted and archived records; date rules; paging by 1, 2, 5 and 7 with ties (38 items, none lost or repeated); undo with and without a call on the deal. Row counts were unchanged afterwards.
+  - Browser, with faked API data (orchestrator): company, contact, deal and lead pages on desktop; company, deal and lead pages on a phone; the log dialog; delete; focus; a note draft kept over a tab switch.
+  - invariant-reviewer, one pass (focus on plan 5.1, 5.2, 5.4, 5.5, 5.6): no blockers; 2 should-fix and 8 nits, all fixed except one nit (two components in `ActivityEntry.tsx`, `ActivityEntry` and `ActivityCompactEntry`).
+  - Manual: the developer tested it and replied "14 is done" (2026-12-17). No per-item results were reported, so none are claimed.
+  - NOT verified: `npm run test:db`; e2e; concurrency races (save against archive, reassign, convert and undo); the reviewer's check of the post-plan layout changes; the developer's per-item results; the dev seed `seed-dev-activities.ts` (written, not run); the role and scope matrix in plan 14 section 7 (deferred to the combined test pass). `architecture.md`, `db-schema.md` and `code-standards.md` are updated.
+  - Status: `[x]` in `build-plan.md`.
+
 ## 2026-12-17 - Feature 11a: Undo conversion
 
 - Lets an Admin or Super Admin undo a lead conversion made by mistake (plan `context/plans/11a-undo-conversion.md`). The dialog lists the company, contact and deal that the conversion created. Each is ticked to delete and can be unticked to keep it. Records that existed before the conversion are shown as staying. Deleted records are removed permanently, not archived. A won or lost deal blocks the undo. Afterwards the lead is Qualified again with its notes and files. Client files: `components/leads/UndoConversionDialog.tsx`, `components/common/ScrollDialogContent.tsx`, `components/common/RecordHistory.tsx` (CONVERSION_UNDONE), `components/leads/LeadHeader.tsx` ("Undo conversion" menu item, shown with `actions.undoConversion`), `components/leads/LeadDetailView.tsx` (mounts the dialog), `store/api/leadConversionApi.ts`. The server files and migration names were not supplied; this list is partial.
@@ -324,7 +345,8 @@ Newest entries first. Each entry: date, what changed, validation performed (test
 - Feature 13 (Deals) is marked done on the developer's decision (2026-12-17): "13 is done start 14". One invariant-reviewer pass with no blockers; its fixes were not re-reviewed. Its database trigger check (DELETE on `DealStageHistory`), `test:db`, e2e, concurrency and browser checks are not run (see Open decisions).
 - Feature 11a (undo conversion) is marked done on the developer's test ("undo is done", 2026-12-17), with the validation and one reviewer pass recorded in its 2026-12-17 entry. Its `test:db`, e2e and concurrency checks are not run.
 - Leads and deals UI round (2026-12-17; not a build-plan feature): StepPath, DatePicker, PhoneInput everywhere, convert dialog redesign (deal always created), lead status JUNK. One invariant-reviewer pass: no blockers, all findings fixed (see its entry; the fixes were not re-reviewed).
-- Next: 14 Activities & Timeline.
+- Feature 14 (Activities & Timeline) is marked done on the developer's decision (2026-12-17): "14 is done". One invariant-reviewer pass with no blockers; one nit left open (two components in `ActivityEntry.tsx`), and the post-plan layout changes were not re-reviewed. Its `test:db`, e2e and concurrency checks are not run (see Open decisions).
+- Next: 15 Tasks & Lead Follow-ups.
 
 ## Open decisions
 
@@ -359,3 +381,6 @@ Newest entries first. Each entry: date, what changed, validation performed (test
 - Feature 08: the audit log keeps old and new values, personal details included, and cannot be edited. Decide how to handle a client's data erasure request before real data goes in.
 - Feature 07 known limits, to revisit: the generic 409 for unrecognised unique conflicts; phone-like search covers phones only; the generic "Selected company" chip label after a reload.
 - Phase 3 (when reached): Meta lead-ads intake and inbound webhooks, modelled on the vistamanage leads module. Developer reminder, not yet in `build-plan.md`.
+- Feature 14 additions to the combined test pass (before real data goes in): the unit specs in plan 14 section 7 (`timeline-page`, `activity-access`, `company-time`, `audit`) are not itemised in the record; every timeline and activity route per role and scope; other-tenant ids; the database checks, including `Activity_one_home`; the races listed in the 2026-12-17 entry; `test:db` and e2e for activities; the dev seed run on a clean DB.
+- Feature 14 open items: split `client/src/components/activities/ActivityEntry.tsx` (two components in one file, a reviewer nit left open); reviewer re-check of the post-plan layout changes (tabs top right, Overview notes panel, deal Lead card).
+- Feature 14, answered and kept for later: Service staff cannot add entries to companies or contacts, because only people who can edit a record can add them (plan 14, section 9, question 1). Revisit in feature 24, when Service staff get their own client work.
