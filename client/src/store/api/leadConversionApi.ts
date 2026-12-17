@@ -75,7 +75,7 @@ export const leadConversionApi = baseApi.injectEndpoints({
         return result
           ? [
               { type: "Lead", id },
-              { type: "Activity", id: `LEAD:${id}` },
+              "Activity",
               { type: "Attachment", id: `LEAD:${id}` },
               { type: "Lead", id: "LIST" },
               { type: "Lead", id: "DUPLICATES" },
@@ -111,7 +111,7 @@ export const leadConversionApi = baseApi.injectEndpoints({
       // Also on an error: the undo may have been saved although the answer was lost.
       invalidatesTags: (_result, _error, { id }) => [
         { type: "Lead", id },
-        { type: "Activity", id: `LEAD:${id}` },
+        "Activity",
         { type: "Attachment", id: `LEAD:${id}` },
         { type: "Lead", id: "LIST" },
         { type: "Lead", id: "DUPLICATES" },

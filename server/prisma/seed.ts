@@ -3,6 +3,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from './../src/generated/prisma/client';
 import { readSeedEnv, runSeed, SeedEnvError } from './seed/run-seed';
 import { seedDevAccounts } from './seed/seed-dev-accounts';
+import { seedDevActivities } from './seed/seed-dev-activities';
 import { seedDevContacts } from './seed/seed-dev-contacts';
 import { seedDevDeals } from './seed/seed-dev-deals';
 import { seedDevLeads } from './seed/seed-dev-leads';
@@ -62,6 +63,12 @@ async function main(): Promise<void> {
       dl.skipped
         ? '  dev deals: skipped (production, or no pipeline)'
         : `  dev deals: ${dl.dealsCreated} created, ${dl.dealsExisting} existing, ${dl.dealsSkippedNoCompany} skipped (company missing or archived); stage history rows: ${dl.historyRowsCreated} created`,
+    );
+    const a = await seedDevActivities(prisma, s.adminEmail);
+    console.log(
+      a.skipped
+        ? '  dev activities: skipped (production, no sample deal, or activities exist)'
+        : `  dev activities: ${a.activitiesCreated} created`,
     );
   } finally {
     await prisma.$disconnect();

@@ -11,6 +11,7 @@ import {
   type Via,
 } from './audit.types';
 import { UNDO_KINDS, type UndoKind } from '../common/undo';
+import { ActivityType } from '../generated/prisma/client';
 import type { UserRef } from '../users/users.types';
 
 export type HistoryRow = {
@@ -30,8 +31,10 @@ const VERB_TO_HISTORY: Record<string, HistoryAction> = {
   archived: 'ARCHIVED',
   unarchived: 'UNARCHIVED',
   reassigned: 'REASSIGNED',
-  note_edited: 'NOTE_EDITED',
-  note_deleted: 'NOTE_DELETED',
+  note_edited: 'ACTIVITY_EDITED',
+  note_deleted: 'ACTIVITY_DELETED',
+  activity_edited: 'ACTIVITY_EDITED',
+  activity_deleted: 'ACTIVITY_DELETED',
   file_added: 'FILE_ADDED',
   file_deleted: 'FILE_DELETED',
 };
@@ -61,6 +64,26 @@ function toHistoryValue(value: unknown): HistoryValue {
     return value.filter((item): item is string => typeof item === 'string');
   }
   return null;
+}
+
+const ACTIVITY_TYPES: readonly ActivityType[] = Object.values(ActivityType);
+
+/**
+ * Type of the activity behind an edited or deleted entry. Rows written before
+ * plan 14 (`lead.note_*`) were always notes and carry no type.
+ */
+function activityTypeOf(
+  action: string,
+  kind: HistoryAction,
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+): ActivityType | null {
+  if (kind !== 'ACTIVITY_EDITED' && kind !== 'ACTIVITY_DELETED') return null;
+  if (action.endsWith('.note_edited') || action.endsWith('.note_deleted')) {
+    return ActivityType.NOTE;
+  }
+  const raw = asString((kind === 'ACTIVITY_EDITED' ? after : before).type);
+  return ACTIVITY_TYPES.find((type) => type === raw) ?? null;
 }
 
 export function historyActionOf(action: string): HistoryAction | null {
@@ -218,6 +241,7 @@ export function toHistoryItems(
             : null,
       deletedKinds:
         kind === 'CONVERSION_UNDONE' ? deletedKindsOf(after.deleted) : [],
+      activityType: activityTypeOf(row.action, kind, before, after),
     });
   }
   return items;

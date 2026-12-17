@@ -293,6 +293,144 @@ describe('audit values', () => {
   });
 });
 
+describe('activity actions in audit', () => {
+  const entities = [
+    ['lead', 'LEAD'],
+    ['account', 'ACCOUNT'],
+    ['contact', 'CONTACT'],
+    ['deal', 'DEAL'],
+  ] as const;
+
+  it('maps the eight actions to their entity and lists them in that record', () => {
+    for (const [prefix, entity] of entities) {
+      for (const verb of ['activity_edited', 'activity_deleted'] as const) {
+        const action = `${prefix}.${verb}` as AuditAction;
+        expect(ACTION_ENTITY[action]).toBe(entity);
+        expect(RECORD_HISTORY_ACTIONS[entity]).toContain(action);
+      }
+    }
+  });
+
+  it('writes ids and the type only, never text or a subject', () => {
+    const [edited, deleted] = buildAuditRows({ companyId: 'c', id: 'u' }, [
+      {
+        action: 'deal.activity_edited',
+        entityId: 'deal',
+        after: { activityId: 'a1', authorId: 'u', type: 'CALL' },
+      },
+      {
+        action: 'contact.activity_deleted',
+        entityId: 'contact',
+        before: { activityId: 'a2', authorId: 'u2', type: 'EMAIL' },
+      },
+    ]);
+    expect(edited).toMatchObject({
+      entity: 'DEAL',
+      entityId: 'deal',
+      after: { activityId: 'a1', authorId: 'u', type: 'CALL' },
+    });
+    expect(deleted).toMatchObject({
+      entity: 'CONTACT',
+      before: { activityId: 'a2', authorId: 'u2', type: 'EMAIL' },
+    });
+    expect(Object.keys(edited?.after ?? {}).sort()).toEqual([
+      'activityId',
+      'authorId',
+      'type',
+    ]);
+  });
+
+  it('shows the new rows as an edited or deleted activity with its type', () => {
+    const items = toHistoryItems(
+      [
+        {
+          id: 'one',
+          action: 'deal.activity_edited',
+          createdAt: new Date(0),
+          actorId: null,
+          before: null,
+          after: { activityId: 'a1', authorId: 'u', type: 'MEETING' },
+        },
+        {
+          id: 'two',
+          action: 'account.activity_deleted',
+          createdAt: new Date(0),
+          actorId: null,
+          before: { activityId: 'a2', authorId: 'u', type: 'EMAIL' },
+          after: null,
+        },
+        {
+          id: 'bad',
+          action: 'contact.activity_edited',
+          createdAt: new Date(0),
+          actorId: null,
+          before: null,
+          after: { type: 'SOMETHING' },
+        },
+      ],
+      new Map(),
+      new Map(),
+    );
+    expect(items[0]).toMatchObject({
+      action: 'ACTIVITY_EDITED',
+      activityType: 'MEETING',
+    });
+    expect(items[1]).toMatchObject({
+      action: 'ACTIVITY_DELETED',
+      activityType: 'EMAIL',
+    });
+    expect(items[2]).toMatchObject({
+      action: 'ACTIVITY_EDITED',
+      activityType: null,
+    });
+    expect(JSON.stringify(items)).not.toMatch(/a1|a2/);
+  });
+
+  it('shows stored lead.note_* rows as a note', () => {
+    const items = toHistoryItems(
+      [
+        {
+          id: 'old1',
+          action: 'lead.note_edited',
+          createdAt: new Date(0),
+          actorId: null,
+          before: null,
+          after: { noteId: 'n1', authorId: 'u' },
+        },
+        {
+          id: 'old2',
+          action: 'lead.note_deleted',
+          createdAt: new Date(0),
+          actorId: null,
+          before: { noteId: 'n2', authorId: 'u' },
+          after: null,
+        },
+        {
+          id: 'created',
+          action: 'lead.created',
+          createdAt: new Date(0),
+          actorId: null,
+          before: null,
+          after: { ownerId: 'o' },
+        },
+      ],
+      new Map(),
+      new Map(),
+    );
+    expect(items[0]).toMatchObject({
+      action: 'ACTIVITY_EDITED',
+      activityType: 'NOTE',
+    });
+    expect(items[1]).toMatchObject({
+      action: 'ACTIVITY_DELETED',
+      activityType: 'NOTE',
+    });
+    expect(items[2]).toMatchObject({ action: 'CREATED', activityType: null });
+    expect(RECORD_HISTORY_ACTIONS.LEAD).toContain('lead.note_edited');
+    expect(RECORD_HISTORY_ACTIONS.LEAD).toContain('lead.note_deleted');
+  });
+});
+
 describe('undone conversion in audit', () => {
   it('shows in lead History with kinds only, never names or ids', () => {
     const items = toHistoryItems(

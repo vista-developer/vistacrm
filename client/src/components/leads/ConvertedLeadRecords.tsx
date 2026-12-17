@@ -1,38 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { ListPagination } from "@/components/common/ListPagination";
 import { OptionSelect } from "@/components/common/OptionSelect";
 import { LeadFiles } from "@/components/leads/LeadFiles";
-import { LeadNotes } from "@/components/leads/LeadNotes";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLeadFiles } from "@/hooks/useLeadFiles";
-import { usePermission } from "@/hooks/usePermission";
 import {
   useListLeadConversionsQuery,
   type ConversionTarget,
 } from "@/store/api/leadConversionApi";
 
 function SourceRecords({ leadId }: { leadId: string }) {
-  const notesRef = useRef<HTMLTextAreaElement>(null);
-  const canReadNotes = usePermission("ACTIVITIES", "view");
   const files = useLeadFiles(leadId, false);
-  return (
-    <div className="grid min-w-0 gap-4">
-      {canReadNotes && (
-        <LeadNotes
-          leadId={leadId}
-          addNote={false}
-          noteRef={notesRef}
-          embedded
-        />
-      )}
-      <LeadFiles leadId={leadId} files={files} embedded />
-    </div>
-  );
+  return <LeadFiles leadId={leadId} files={files} embedded />;
 }
 
 export function ConvertedLeadRecords({ id, entity }: ConversionTarget) {

@@ -10,7 +10,6 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import type { HistoryItem } from '../audit/audit.types';
 import { HistoryQueryDto } from '../audit/dto/history-query.dto';
 import { EmptyBodyDto } from '../auth/dto/empty-body.dto';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -62,16 +61,6 @@ export class DealsController {
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
   ): Promise<DealDetail> {
     return this.deals.get(user, id);
-  }
-
-  @Get(':id/history')
-  @RequirePermission(PermissionModule.DEALS, 'view')
-  history(
-    @CurrentUser() user: AuthUser,
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
-    @Query() query: HistoryQueryDto,
-  ): Promise<Paginated<HistoryItem>> {
-    return this.deals.history(user, id, query);
   }
 
   @Get(':id/stage-history')

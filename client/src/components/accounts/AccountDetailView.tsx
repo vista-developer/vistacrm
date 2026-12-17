@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { Activity, useEffect, useState } from "react";
 import Link from "next/link";
 import { countryName } from "@/lib/countries";
 import { format } from "date-fns";
@@ -27,7 +27,8 @@ import { ReassignDialog } from "@/components/ownership/ReassignDialog";
 import { ownerSnapshot, type ReassignSnapshot } from "@/lib/ownership";
 import { ConvertedLeadRecords } from "@/components/leads/ConvertedLeadRecords";
 import { useListLeadConversionsQuery } from "@/store/api/leadConversionApi";
-import { RecordHistory } from "@/components/common/RecordHistory";
+import { RecordActivity } from "@/components/activities/RecordActivity";
+import { RecordNotes } from "@/components/activities/RecordNotes";
 import { useExitableDialog } from "@/hooks/useExitableDialog";
 import { AccountFormSheet } from "@/components/accounts/AccountFormSheet";
 import { AccountStatusBadge } from "@/components/accounts/AccountStatusBadge";
@@ -100,11 +101,8 @@ function Overview({ account }: { account: AccountDetail }) {
 
 function Summary({ account }: { account: AccountDetail }) {
   return (
-    <ContentSurface
-      aria-label="Summary"
-      className="flex flex-col gap-6 self-start"
-    >
-      <dl className="flex flex-col gap-4">
+    <ContentSurface aria-label="Summary">
+      <dl className="grid gap-4 sm:grid-cols-2">
         <Detail label="Assigned to">
           {account.owner.name}
           {account.owner.isActive ? null : (
@@ -168,6 +166,9 @@ function Summary({ account }: { account: AccountDetail }) {
 }
 
 export function AccountDetailView({ id }: { id: string }) {
+  const canReadNotes = usePermission("ACTIVITIES", "view");
+  const canAddNotes = usePermission("ACTIVITIES", "create");
+  const [tab, setTab] = useState("overview");
   const canViewLeads = usePermission("LEADS", "view");
   const { currentData: conversions } = useListLeadConversionsQuery(
     { entity: "ACCOUNTS", id, page: 1 },
@@ -259,10 +260,48 @@ export function AccountDetailView({ id }: { id: string }) {
   }
 
   const { actions } = account;
+  // A tab can vanish (access changed); never stay on an empty one.
+  const shownTab = 
+    (tab === "contacts" && !canViewContacts) ||
+    (tab === "deals" && !canViewDeals) ||
+    (tab === "lead-records" && !hasLeadRecords)
+      ? "overview" : tab;
 
   return (
-    <div className="flex flex-col gap-3">
-      <BackButton href={backHref} label="Companies" />
+    <Tabs
+      value={shownTab}
+      onValueChange={(next) => setTab(String(next))}
+      className="min-w-0 gap-3"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <BackButton href={backHref} label="Companies" />
+        {/* Many tabs scroll sideways here on phones, never the page. */}
+        <div className="-m-1 max-w-[calc(100%+0.5rem)] overflow-x-auto overflow-y-hidden p-1 [scrollbar-width:none]">
+          <TabsList aria-label="Company details">
+            <TabsTrigger value="overview" className="px-3">
+              Overview
+            </TabsTrigger>
+            <TabsTrigger value="activity" className="px-3">
+              Activity
+            </TabsTrigger>
+            {canViewContacts ? (
+              <TabsTrigger value="contacts" className="px-3">
+                Contacts
+              </TabsTrigger>
+            ) : null}
+            {canViewDeals ? (
+              <TabsTrigger value="deals" className="px-3">
+                Deals
+              </TabsTrigger>
+            ) : null}
+            {hasLeadRecords ? (
+              <TabsTrigger value="lead-records" className="px-3">
+                Lead records
+              </TabsTrigger>
+            ) : null}
+          </TabsList>
+        </div>
+      </div>
       <div className="flex flex-col gap-6">
         <ContentSurface className="flex flex-col gap-4">
           {account.archivedAt ? (
@@ -351,47 +390,59 @@ export function AccountDetailView({ id }: { id: string }) {
           </div>
         </ContentSurface>
 
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <TabsContent value="overview" keepMounted>
+          {/* Kept mounted but asleep, so a half-written note survives a look at another tab. */}
+          <Activity mode={shownTab === "overview" ? "visible" : "hidden"}>
+            <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_24rem]">
+              <div className="grid min-w-0 gap-4">
+                <ContentSurface>
+                  <Overview account={account} />
+                </ContentSurface>
+                <Summary account={account} />
+              </div>
+              {canReadNotes ? (
+                <RecordNotes
+                  key={account.id}
+                  entity="ACCOUNTS"
+                  recordId={account.id}
+                  recordName={account.name}
+                  canAdd={canAddNotes && actions.edit}
+                />
+              ) : null}
+            </div>
+          </Activity>
+        </TabsContent>
+        <TabsContent value="activity" className="min-w-0">
           <ContentSurface>
-            <Tabs defaultValue="overview">
-              <TabsList variant="line">
-                <TabsTrigger value="overview">Overview</TabsTrigger>
-                {canViewContacts ? (
-                  <TabsTrigger value="contacts">Contacts</TabsTrigger>
-                ) : null}
-                {canViewDeals ? (
-                  <TabsTrigger value="deals">Deals</TabsTrigger>
-                ) : null}
-                <TabsTrigger value="history">History</TabsTrigger>
-                {hasLeadRecords && (
-                  <TabsTrigger value="lead-records">Lead records</TabsTrigger>
-                )}
-              </TabsList>
-              <TabsContent value="overview" className="pt-4">
-                <Overview account={account} />
-              </TabsContent>
-              {canViewContacts ? (
-                <TabsContent value="contacts" className="pt-4">
-                  <AccountContactsTab key={account.id} account={account} />
-                </TabsContent>
-              ) : null}
-              {canViewDeals ? (
-                <TabsContent value="deals" className="pt-4">
-                  <AccountDealsTab key={account.id} account={account} />
-                </TabsContent>
-              ) : null}
-              <TabsContent value="history" className="min-w-0 pt-4">
-                <RecordHistory key={id} id={id} entity="ACCOUNTS" />
-              </TabsContent>
-              {hasLeadRecords && (
-                <TabsContent value="lead-records" className="min-w-0 pt-4">
-                  <ConvertedLeadRecords id={id} entity="ACCOUNTS" />
-                </TabsContent>
-              )}
-            </Tabs>
+            <RecordActivity
+              key={account.id}
+              entity="ACCOUNTS"
+              id={account.id}
+              recordName={account.name}
+            />
           </ContentSurface>
-          <Summary account={account} />
-        </div>
+        </TabsContent>
+        {canViewContacts ? (
+          <TabsContent value="contacts" className="min-w-0">
+            <ContentSurface>
+              <AccountContactsTab key={account.id} account={account} />
+            </ContentSurface>
+          </TabsContent>
+        ) : null}
+        {canViewDeals ? (
+          <TabsContent value="deals" className="min-w-0">
+            <ContentSurface>
+              <AccountDealsTab key={account.id} account={account} />
+            </ContentSurface>
+          </TabsContent>
+        ) : null}
+        {hasLeadRecords ? (
+          <TabsContent value="lead-records" className="min-w-0">
+            <ContentSurface>
+              <ConvertedLeadRecords id={id} entity="ACCOUNTS" />
+            </ContentSurface>
+          </TabsContent>
+        ) : null}
 
         <AccountFormSheet
           open={editDialog.open}
@@ -409,6 +460,6 @@ export function AccountDetailView({ id }: { id: string }) {
           onExited={archiveDialog.clear}
         />
       </div>
-    </div>
+    </Tabs>
   );
 }

@@ -31,7 +31,7 @@ Company-scoped models: `User`, `CompanyRole`, `RolePermission`, `RefreshSession`
 
 ## Activity, tasks, attachments
 
-- `Activity`: `type` (`CALL`, `MEETING`, `EMAIL`, `NOTE`), subject, body, `occurredAt`, `authorId`, and `editedAt`, with a lead link in feature 10. The database requires at least one record link.
+- `Activity`: `type` (`CALL`, `MEETING`, `EMAIL`, `NOTE`), subject, body, `occurredAt`, `authorId`, and `editedAt`. Links: `leadId`, `accountId`, `contactId`, `dealId`. Checks: `Activity_one_home` (a lead entry may also carry the company and contact its conversion added, never a deal; any other entry has exactly one link), `Activity_has_body`, `Activity_subject_type` (subject only on meetings and emails).
 - `Task`: title, description, `assigneeId`, `dueAt`, `status` (`OPEN`, `DONE`, `CANCELLED`), `completedAt?`, nullable record links. Indexed `(assigneeId, status, dueAt)`.
 - `Attachment`: private storage key, sanitized display name, detected MIME type, byte size, uploader, and a lead link in feature 10. The database requires at least one record link.
 - `LeadSource`: name (company-unique, ignoring case), `position` (picker order), `isActive`, nullable `systemKey` (`META_LEAD_ADS`; such a source can be renamed or deactivated, never deleted). At least one source stays active. Seeded with 12 starting sources only when the list is empty.

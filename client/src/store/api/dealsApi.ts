@@ -6,7 +6,6 @@ import type {
   DealDetail,
   DealListItem,
   DealStageMove,
-  HistoryItem,
   HistoryParams,
   ListDealsParams,
   MoveDealStageRequest,
@@ -47,10 +46,6 @@ export const dealsApi = baseApi.injectEndpoints({
     getDeal: builder.query<DealDetail, string>({
       query: (id) => `/deals/${id}`,
       providesTags: (_result, _error, id) => [{ type: "Deal", id }],
-    }),
-    getDealHistory: builder.query<Paginated<HistoryItem>, HistoryParams>({
-      query: ({ id, ...params }) => ({ url: `/deals/${id}/history`, params }),
-      providesTags: (_result, _error, { id }) => [{ type: "Deal", id }],
     }),
     listDealStageHistory: builder.query<
       Paginated<DealStageMove>,
@@ -136,7 +131,6 @@ export const {
   useListDealsQuery,
   useGetDealBoardQuery,
   useGetDealQuery,
-  useGetDealHistoryQuery,
   useListDealStageHistoryQuery,
   useCreateDealMutation,
   useUpdateDealMutation,

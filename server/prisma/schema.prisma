@@ -525,6 +525,7 @@ model Activity {
   leadId     String?      @db.Uuid
   accountId  String?      @db.Uuid
   contactId  String?      @db.Uuid
+  dealId     String?      @db.Uuid
   // Set when the author changes the text.
   editedAt   DateTime?    @db.Timestamptz(3)
   createdAt  DateTime     @default(now()) @db.Timestamptz(3)
@@ -535,9 +536,11 @@ model Activity {
   lead    Lead?    @relation(fields: [leadId], references: [id], onDelete: Restrict)
   account Account? @relation(fields: [accountId], references: [id], onDelete: Restrict)
   contact Contact? @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  deal    Deal?    @relation(fields: [dealId], references: [id], onDelete: Restrict)
 
   @@index([accountId, occurredAt])
   @@index([contactId, occurredAt])
+  @@index([dealId, occurredAt])
   @@index([leadId, occurredAt])
   @@index([companyId, occurredAt])
   @@index([authorId])
@@ -704,6 +707,7 @@ model Deal {
   stageHistory   DealStageHistory[]
   tags           EntityTag[]
   sourceLead     Lead?              @relation("ConvertedDeal")
+  activities     Activity[]
 
   @@index([companyId, ownerId])
   @@index([companyId, archivedAt])

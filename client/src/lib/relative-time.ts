@@ -18,7 +18,14 @@ export function relativeTime(at: string | Date, now = Date.now()): string {
   return dateOnly.format(time);
 }
 
-/** Full date and time for a `title` attribute. */
-export function fullDateTime(at: string | Date): string {
-  return dateTime.format(typeof at === "string" ? new Date(at) : at);
+/** Full date and time for a `title` attribute; pass `useCompanyTimeZone()` for the firm's clock. */
+export function fullDateTime(at: string | Date, timeZone?: string): string {
+  const format = timeZone
+    ? new Intl.DateTimeFormat("en-AE", {
+        dateStyle: "medium",
+        timeStyle: "short",
+        timeZone,
+      })
+    : dateTime;
+  return format.format(typeof at === "string" ? new Date(at) : at);
 }

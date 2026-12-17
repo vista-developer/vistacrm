@@ -1,4 +1,4 @@
-import type { Prisma } from '../generated/prisma/client';
+import type { ActivityType, Prisma } from '../generated/prisma/client';
 import { AuditEntity } from '../generated/prisma/client';
 import type { UndoKind } from '../common/undo';
 import type { UserRef } from '../users/users.types';
@@ -33,6 +33,13 @@ export type RoleChange = {
 
 /** Deal stage payload. Its own type: `FieldValue` has no number (plan 12). */
 export type StageValues = { name: string; probability: number };
+
+/** Ids and the type only: an activity's text and subject never enter an audit row. */
+export type ActivityAuditPayload = {
+  activityId: string;
+  authorId: string;
+  type: ActivityType;
+};
 
 /** Every action the log accepts, with the payload each one may carry. */
 export type AuditPayloads = {
@@ -92,8 +99,17 @@ export type AuditPayloads = {
     after: { deleted: UndoKind[] };
   };
   'setting.updated': { before: FieldMap; after: FieldMap };
+  /** No longer written (plan 14); stored rows still show, as a note. */
   'lead.note_edited': { after: { noteId: string; authorId: string } };
   'lead.note_deleted': { before: { noteId: string; authorId: string } };
+  'lead.activity_edited': { after: ActivityAuditPayload };
+  'lead.activity_deleted': { before: ActivityAuditPayload };
+  'account.activity_edited': { after: ActivityAuditPayload };
+  'account.activity_deleted': { before: ActivityAuditPayload };
+  'contact.activity_edited': { after: ActivityAuditPayload };
+  'contact.activity_deleted': { before: ActivityAuditPayload };
+  'deal.activity_edited': { after: ActivityAuditPayload };
+  'deal.activity_deleted': { before: ActivityAuditPayload };
   'lead.file_added': { after: { attachmentId: string; fileName: string } };
   'lead.file_deleted': { before: { attachmentId: string; fileName: string } };
   'role.created': {
@@ -197,6 +213,14 @@ export const ACTION_ENTITY: Record<AuditAction, AuditEntity> = {
   'setting.updated': AuditEntity.SETTING,
   'lead.note_edited': AuditEntity.LEAD,
   'lead.note_deleted': AuditEntity.LEAD,
+  'lead.activity_edited': AuditEntity.LEAD,
+  'lead.activity_deleted': AuditEntity.LEAD,
+  'account.activity_edited': AuditEntity.ACCOUNT,
+  'account.activity_deleted': AuditEntity.ACCOUNT,
+  'contact.activity_edited': AuditEntity.CONTACT,
+  'contact.activity_deleted': AuditEntity.CONTACT,
+  'deal.activity_edited': AuditEntity.DEAL,
+  'deal.activity_deleted': AuditEntity.DEAL,
   'lead.file_added': AuditEntity.LEAD,
   'lead.file_deleted': AuditEntity.LEAD,
   'role.created': AuditEntity.ROLE,
@@ -318,6 +342,8 @@ export const RECORD_HISTORY_ACTIONS: Record<
     'lead.reassigned',
     'lead.note_edited',
     'lead.note_deleted',
+    'lead.activity_edited',
+    'lead.activity_deleted',
     'lead.file_added',
     'lead.file_deleted',
   ],
@@ -327,6 +353,8 @@ export const RECORD_HISTORY_ACTIONS: Record<
     'deal.archived',
     'deal.unarchived',
     'deal.reassigned',
+    'deal.activity_edited',
+    'deal.activity_deleted',
   ],
   ACCOUNT: [
     'account.created',
@@ -334,6 +362,8 @@ export const RECORD_HISTORY_ACTIONS: Record<
     'account.archived',
     'account.unarchived',
     'account.reassigned',
+    'account.activity_edited',
+    'account.activity_deleted',
   ],
   CONTACT: [
     'contact.created',
@@ -341,6 +371,8 @@ export const RECORD_HISTORY_ACTIONS: Record<
     'contact.archived',
     'contact.unarchived',
     'contact.reassigned',
+    'contact.activity_edited',
+    'contact.activity_deleted',
   ],
 };
 
@@ -356,10 +388,10 @@ export type HistoryAction =
   | 'ARCHIVED'
   | 'UNARCHIVED'
   | 'REASSIGNED'
-  | 'NOTE_EDITED'
+  | 'ACTIVITY_EDITED'
   | 'CONVERTED'
   | 'CONVERSION_UNDONE'
-  | 'NOTE_DELETED'
+  | 'ACTIVITY_DELETED'
   | 'FILE_ADDED'
   | 'FILE_DELETED';
 
@@ -386,6 +418,8 @@ export type HistoryItem = {
   fileName: string | null;
   /** Conversion undone only: kinds, never names. Empty for other actions. */
   deletedKinds: UndoKind[];
+  /** The two activity actions only; null for every other action. */
+  activityType: ActivityType | null;
 };
 
 /** Fields whose values are company ids, shown as names the reader may see. */

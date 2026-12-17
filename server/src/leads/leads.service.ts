@@ -13,12 +13,7 @@ import { isEmail } from 'class-validator';
 import { AccountsService } from '../accounts/accounts.service';
 import { diffFields, diffTagsById } from '../audit/audit-diff';
 import { AuditService } from '../audit/audit.service';
-import {
-  AUDIT_FIELD_ALLOW_LIST,
-  type HistoryItem,
-  type Via,
-} from '../audit/audit.types';
-import type { HistoryQueryDto } from '../audit/dto/history-query.dto';
+import { AUDIT_FIELD_ALLOW_LIST, type Via } from '../audit/audit.types';
 import { hasPermission } from '../common/authorization/has-permission';
 import { ownerScope, scopeUserIds } from '../common/authorization/owner-scope';
 import {
@@ -170,7 +165,12 @@ export class LeadsService implements OwnedRecords, RecordAccess {
     private readonly deals: DealsService,
   ) {}
 
-  // --- RecordAccess (notes and files hang on leads through this) -------------
+  // --- RecordAccess (activities and files hang on leads through this) --------
+
+  /** Where-fragment of the leads the reader may see; null without view. */
+  viewWhere(user: AuthUser): Prisma.LeadWhereInput | null {
+    return hasPermission(user, MODULE, 'view') ? this.scopeWhere(user) : null;
+  }
 
   async assertCanView(
     user: AuthUser,
@@ -343,32 +343,6 @@ export class LeadsService implements OwnedRecords, RecordAccess {
       return await this.loadDetail(this.prisma, user, id);
     } catch (error) {
       throw this.fail('get', error, MSG_LOAD_FAILED);
-    }
-  }
-
-  async history(
-    user: AuthUser,
-    id: string,
-    { page, limit }: HistoryQueryDto,
-  ): Promise<Paginated<HistoryItem>> {
-    try {
-      const row = await this.prisma.lead.findFirst({
-        where: { id, ...this.scopeWhere(user) },
-        select: { id: true },
-      });
-      if (!row) throw new NotFoundException(MSG_LEAD_NOT_FOUND);
-      return await this.audit.history(
-        user,
-        'LEAD',
-        id,
-        page,
-        limit,
-        // Lead History carries no company ids.
-        () => Promise.resolve(new Map<string, string>()),
-        (ids) => this.sources.namesByIds(user, ids),
-      );
-    } catch (error) {
-      throw this.fail('history', error, 'Failed to load history');
     }
   }
 

@@ -12,12 +12,7 @@ import { isEmail } from 'class-validator';
 import { AccountsService } from '../accounts/accounts.service';
 import { AuditService } from '../audit/audit.service';
 import { diffFields, diffTagsById } from '../audit/audit-diff';
-import {
-  AUDIT_FIELD_ALLOW_LIST,
-  type HistoryItem,
-  type Via,
-} from '../audit/audit.types';
-import type { HistoryQueryDto } from '../audit/dto/history-query.dto';
+import { AUDIT_FIELD_ALLOW_LIST, type Via } from '../audit/audit.types';
 import {
   classifySkipped,
   type MovedRecord,
@@ -49,6 +44,7 @@ import { FORBIDDEN_MESSAGE } from '../common/guards/permission.guard';
 import { fieldError } from '../common/errors/field-error';
 import { normalizePhone, phoneSearchDigits } from '../common/normalize';
 import type { AuthUser } from '../common/types/auth-user';
+import type { RecordAccess } from '../common/types/record-access';
 import type { Paginated } from '../common/types/paginated';
 import type { ConversionRef } from '../leads/leads.types';
 import { PermissionModule, Prisma } from '../generated/prisma/client';
@@ -146,7 +142,7 @@ function fullName(firstName: string, lastName: string | null): string {
 }
 
 @Injectable()
-export class ContactsService implements OwnedRecords {
+export class ContactsService implements OwnedRecords, RecordAccess {
   private readonly logger = new Logger(ContactsService.name);
 
   constructor(
@@ -155,25 +151,6 @@ export class ContactsService implements OwnedRecords {
     private readonly tags: TagsService,
     private readonly audit: AuditService,
   ) {}
-
-  async history(
-    user: AuthUser,
-    id: string,
-    { page, limit }: HistoryQueryDto,
-  ): Promise<Paginated<HistoryItem>> {
-    try {
-      const row = await this.prisma.contact.findFirst({
-        where: { id, ...this.scopeWhere(user) },
-        select: { id: true },
-      });
-      if (!row) throw new NotFoundException(MSG_NOT_FOUND);
-      return await this.audit.history(user, 'CONTACT', id, page, limit, (ids) =>
-        this.accounts.resolveHistoryNames(user, ids),
-      );
-    } catch (error) {
-      throw this.fail('history', error, 'Failed to load history');
-    }
-  }
 
   async reassign(
     tx: Prisma.TransactionClient,
@@ -256,21 +233,72 @@ export class ContactsService implements OwnedRecords {
     );
   }
 
+  /**
+   * Locks the contact row inside the user's tenant and scope; 404 otherwise.
+   * `update` (FOR UPDATE) is for writes to the contact; `change` (FOR NO KEY
+   * UPDATE) is for things that hang on it, such as activities.
+   */
   private async lockForAudit(
     tx: Prisma.TransactionClient,
     user: AuthUser,
     id: string,
-  ): Promise<void> {
+    mode: 'update' | 'change' = 'update',
+  ): Promise<{ archivedAt: Date | null }> {
     const owners = scopeUserIds(user, MODULE);
     if (owners?.length === 0) throw new NotFoundException(MSG_NOT_FOUND);
     const scope =
       owners === null
         ? Prisma.empty
         : Prisma.sql`AND "ownerId" IN (${Prisma.join(owners.map((owner) => Prisma.sql`${owner}::uuid`))})`;
-    const found = await tx.$queryRaw<{ id: string }[]>`
-      SELECT "id" FROM "Contact" WHERE "id" = ${id}::uuid
-        AND "companyId" = ${user.companyId}::uuid ${scope} FOR UPDATE`;
-    if (found.length === 0) throw new NotFoundException(MSG_NOT_FOUND);
+    const lock =
+      mode === 'update'
+        ? Prisma.sql`FOR UPDATE`
+        : Prisma.sql`FOR NO KEY UPDATE`;
+    const [found] = await tx.$queryRaw<{ archivedAt: Date | null }[]>`
+      SELECT "archivedAt" FROM "Contact" WHERE "id" = ${id}::uuid
+        AND "companyId" = ${user.companyId}::uuid ${scope} ${lock}`;
+    if (!found) throw new NotFoundException(MSG_NOT_FOUND);
+    return found;
+  }
+
+  // --- RecordAccess (activities hang on contacts through this) ---------------
+
+  /** Where-fragment of the contacts the reader may see; null without view. */
+  viewWhere(user: AuthUser): Prisma.ContactWhereInput | null {
+    return hasPermission(user, MODULE, 'view') ? this.scopeWhere(user) : null;
+  }
+
+  async assertCanView(
+    user: AuthUser,
+    id: string,
+  ): Promise<{ readOnly: boolean }> {
+    if (!hasPermission(user, MODULE, 'view')) {
+      throw new ForbiddenException(FORBIDDEN_MESSAGE);
+    }
+    try {
+      const row = await this.prisma.contact.findFirst({
+        where: { id, ...this.scopeWhere(user) },
+        select: { archivedAt: true },
+      });
+      if (!row) throw new NotFoundException(MSG_NOT_FOUND);
+      return { readOnly: row.archivedAt !== null };
+    } catch (error) {
+      throw this.fail('assertCanView', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  async lockForChange(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    id: string,
+  ): Promise<void> {
+    if (!hasPermission(user, MODULE, 'edit')) {
+      throw new ForbiddenException(FORBIDDEN_MESSAGE);
+    }
+    const row = await this.lockForAudit(tx, user, id, 'change');
+    if (row.archivedAt !== null) {
+      throw new ConflictException(MSG_ARCHIVED_READONLY);
+    }
   }
 
   /**

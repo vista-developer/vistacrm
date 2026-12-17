@@ -6,8 +6,6 @@ import type {
   AccountSummary,
   CheckAccountDuplicatesParams,
   CreateAccountRequest,
-  HistoryItem,
-  HistoryParams,
   ListAccountOptionsParams,
   ListAccountsParams,
   Paginated,
@@ -63,13 +61,6 @@ export const accountsApi = baseApi.injectEndpoints({
         params: params ?? undefined,
       }),
       providesTags: [ACCOUNT_OPTIONS],
-    }),
-    getAccountHistory: builder.query<Paginated<HistoryItem>, HistoryParams>({
-      query: ({ id, ...params }) => ({
-        url: `/accounts/${id}/history`,
-        params,
-      }),
-      providesTags: (_result, _error, { id }) => [{ type: "Account", id }],
     }),
     createAccount: builder.mutation<AccountDetail, CreateAccountRequest>({
       query: (body) => ({ url: "/accounts", method: "POST", body }),
@@ -147,7 +138,6 @@ export const {
   useListAccountsQuery,
   useGetAccountQuery,
   useCheckAccountDuplicatesQuery,
-  useGetAccountHistoryQuery,
   useListAccountOptionsQuery,
   useCreateAccountMutation,
   useUpdateAccountMutation,

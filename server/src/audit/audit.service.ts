@@ -1,9 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { AUDIT_INSERT_CHUNK } from '../common/constants';
 import type { AuthUser } from '../common/types/auth-user';
-import type { Paginated } from '../common/types/paginated';
 import type { AuditEntity, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  afterCursor,
+  type CursorBound,
+  type TimelineCursor,
+} from '../common/timeline-page';
 import type { UserRef } from '../users/users.types';
 import {
   collectHistoryRefs,
@@ -23,6 +27,20 @@ import {
 } from './audit.types';
 
 type AuditDb = Pick<Prisma.TransactionClient, 'auditLog'>;
+
+/** How ids in a history payload become names the reader may see. */
+export type HistoryResolvers = {
+  accounts: AccountNameResolver;
+  sources?: AccountNameResolver;
+  contacts?: AccountNameResolver;
+};
+
+/** A stored row with its sort key. `item` is null for an action History does not show. */
+export type HistorySliceRow = {
+  at: Date;
+  id: string;
+  item: HistoryItem | null;
+};
 
 /** Keys that must never be stored, whatever the caller passes. */
 const FORBIDDEN_KEY = /pass|hash|token|secret|link|url/i;
@@ -138,69 +156,87 @@ export class AuditService {
   }
 
   /**
-   * One page of a record's history, newest first. The caller has already
-   * loaded the record in the user's scope. Company ids in payloads resolve
-   * only through `resolveAccountNames` (the reader's own ACCOUNTS scope).
+   * The next `take` rows of a record's history after `cursor`, newest first
+   * (plan 14, 5.4), each with the key it sorts by. The caller has already
+   * loaded the record in the user's scope. Company, contact and source ids in
+   * payloads resolve only through the caller's resolvers, which apply the
+   * reader's own scope.
    */
-  async history(
+  async historySlice(
     user: AuthUser,
     entity: HistoryEntity,
     entityId: string,
-    page: number,
-    limit: number,
-    resolveAccountNames: AccountNameResolver,
-    resolveSourceNames?: AccountNameResolver,
-    resolveContactNames?: AccountNameResolver,
-  ): Promise<Paginated<HistoryItem>> {
+    cursor: TimelineCursor | null,
+    take: number,
+    resolvers: HistoryResolvers,
+  ): Promise<HistorySliceRow[]> {
+    const bound = afterCursor('H', cursor);
     const where: Prisma.AuditLogWhereInput = {
       companyId: user.companyId,
       entity: entity satisfies AuditEntity,
       entityId,
       action: { in: [...RECORD_HISTORY_ACTIONS[entity]] },
+      ...(bound === null ? {} : this.boundWhere(bound)),
     };
-    const [total, rows] = await Promise.all([
-      this.prisma.auditLog.count({ where }),
-      this.prisma.auditLog.findMany({
-        where,
-        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-        skip: (page - 1) * limit,
-        take: limit,
-        select: {
-          id: true,
-          action: true,
-          createdAt: true,
-          actorId: true,
-          before: true,
-          after: true,
-        },
-      }),
-    ]);
+    const rows = await this.prisma.auditLog.findMany({
+      where,
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+      take,
+      select: {
+        id: true,
+        action: true,
+        createdAt: true,
+        actorId: true,
+        before: true,
+        after: true,
+      },
+    });
     const historyRows: HistoryRow[] = rows;
     const refs = collectHistoryRefs(historyRows);
+    const none = (): Promise<Map<string, string>> =>
+      Promise.resolve(new Map<string, string>());
     const [users, accountNames, sourceNames, contactNames] = await Promise.all([
       this.loadUsers(user.companyId, refs.userIds),
-      refs.accountIds.length > 0
-        ? resolveAccountNames(refs.accountIds)
-        : Promise.resolve(new Map<string, string>()),
-      refs.sourceIds.length > 0 && resolveSourceNames !== undefined
-        ? resolveSourceNames(refs.sourceIds)
-        : Promise.resolve(new Map<string, string>()),
-      refs.contactIds.length > 0 && resolveContactNames !== undefined
-        ? resolveContactNames(refs.contactIds)
-        : Promise.resolve(new Map<string, string>()),
+      refs.accountIds.length > 0 ? resolvers.accounts(refs.accountIds) : none(),
+      refs.sourceIds.length > 0 && resolvers.sources !== undefined
+        ? resolvers.sources(refs.sourceIds)
+        : none(),
+      refs.contactIds.length > 0 && resolvers.contacts !== undefined
+        ? resolvers.contacts(refs.contactIds)
+        : none(),
     ]);
-    return {
-      items: toHistoryItems(
-        historyRows,
-        users,
-        accountNames,
-        sourceNames,
-        contactNames,
-      ),
-      total,
-      page,
-      limit,
-    };
+    return historyRows.map((row) => ({
+      at: row.createdAt,
+      id: row.id,
+      item:
+        toHistoryItems(
+          [row],
+          users,
+          accountNames,
+          sourceNames,
+          contactNames,
+        )[0] ?? null,
+    }));
+  }
+
+  private boundWhere(bound: CursorBound): Prisma.AuditLogWhereInput {
+    switch (bound.mode) {
+      case 'before':
+        return { createdAt: { lt: bound.at } };
+      case 'upTo':
+        return { createdAt: { lte: bound.at } };
+      case 'afterId':
+        return {
+          OR: [
+            { createdAt: { lt: bound.at } },
+            { createdAt: bound.at, id: { gt: bound.id } },
+          ],
+        };
+      default: {
+        const unreachable: never = bound;
+        return unreachable;
+      }
+    }
   }
 
   private async loadUsers(

@@ -168,6 +168,14 @@ export const INTAKE_ANSWERS_MAX = 50;
 export const INTAKE_QUESTION_MAX_LENGTH = 300;
 export const INTAKE_ANSWER_MAX_LENGTH = 2000;
 export const NOTE_MAX_LENGTH = 5000;
+export const ACTIVITY_SUBJECT_MAX_LENGTH = 200;
+/** Timeline paging (plan 14). */
+export const TIMELINE_DEFAULT_LIMIT = 20;
+export const TIMELINE_MAX_LIMIT = 50;
+/** An activity may not be dated before this year. */
+export const ACTIVITY_MIN_YEAR = 2000;
+/** Clock drift allowed when checking that an activity has already happened. */
+export const ACTIVITY_FUTURE_TOLERANCE_MS = 60_000;
 export const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
 export const ATTACHMENTS_PER_RECORD_MAX = 20;
 export const ATTACHMENT_FILE_NAME_MAX_LENGTH = 150;

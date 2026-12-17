@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   HttpException,
@@ -8,41 +9,218 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { AuditService } from '../audit/audit.service';
+import { AccountsService } from '../accounts/accounts.service';
+import { AuditService, type HistoryResolvers } from '../audit/audit.service';
+import type {
+  AuditEntry,
+  ActivityAuditPayload,
+  HistoryEntity,
+  HistoryItem,
+} from '../audit/audit.types';
 import { hasPermission } from '../common/authorization/has-permission';
-import { DEFAULT_TX_OPTIONS } from '../common/constants';
-import { hasCode, isDeadlock } from '../common/db-helpers';
+import { DEFAULT_TX_OPTIONS, type ReassignEntity } from '../common/constants';
+import {
+  hasCode,
+  isDeadlock,
+  isForeignKeyViolation,
+} from '../common/db-helpers';
 import { describeError } from '../common/errors/describe-error';
+import { fieldError } from '../common/errors/field-error';
 import { FORBIDDEN_MESSAGE } from '../common/guards/permission.guard';
 import type { AuthUser } from '../common/types/auth-user';
 import type { RecordAccess } from '../common/types/record-access';
+import { ContactsService } from '../contacts/contacts.service';
+import { DealsService } from '../deals/deals.service';
 import { PermissionModule, Prisma } from '../generated/prisma/client';
+import { LeadSourcesService } from '../lead-sources/lead-sources.service';
 import { LeadsService } from '../leads/leads.service';
 import { PrismaService } from '../prisma/prisma.service';
-import type { LeadNote, Paginated } from './activities.types';
-import type { ListNotesDto, NoteBodyDto } from './dto/note-fields.dto';
+import {
+  activityActions,
+  homeOf,
+  mayDelete,
+  ownWhere,
+  timelineWhere,
+  visibleWhere,
+  type ActivityHome,
+  type TimelineScopes,
+} from './activity-access';
+import {
+  checkActivityEdit,
+  checkNewActivity,
+  hasSubject,
+  type RuleFailure,
+} from './activity-rules';
+import type {
+  Timeline,
+  TimelineActivity,
+  TimelineItem,
+} from './activities.types';
+import type {
+  CreateActivityDto,
+  TimelineQueryDto,
+  UpdateActivityDto,
+} from './dto/activity-fields.dto';
+import {
+  afterCursor,
+  mergePage,
+  parseCursor,
+  type CursorBound,
+  type TimelineKey,
+} from '../common/timeline-page';
 
-const MSG_NOT_FOUND = 'Note not found';
+const MSG_ENTRY_NOT_FOUND = 'This entry was not found';
+const MSG_BAD_CURSOR = 'This list changed. Reload and try again';
 const MSG_CHANGED =
-  'This note was just changed by someone else. Reload and try again';
-const MSG_LOAD_FAILED = 'Failed to load notes';
-const MSG_SAVE_FAILED = 'Failed to save note';
+  'This entry was just changed by someone else. Reload and try again';
+const MSG_LOAD_FAILED = 'Failed to load activity';
+const MSG_SAVE_FAILED = 'Failed to save entry';
 
-const NOTE_SELECT = {
+const ACTIVITIES_MODULE = PermissionModule.ACTIVITIES;
+
+const ACTIVITY_SELECT = {
   id: true,
+  type: true,
+  subject: true,
   body: true,
-  authorId: true,
-  createdAt: true,
+  occurredAt: true,
   editedAt: true,
+  authorId: true,
+  leadId: true,
+  accountId: true,
+  contactId: true,
+  dealId: true,
   author: { select: { id: true, name: true, isActive: true } },
+  lead: { select: { name: true, archivedAt: true, status: true } },
+  account: { select: { archivedAt: true } },
+  contact: {
+    select: { firstName: true, lastName: true, archivedAt: true },
+  },
+  deal: { select: { title: true, archivedAt: true } },
 } satisfies Prisma.ActivitySelect;
 
-type NoteRow = Prisma.ActivityGetPayload<{ select: typeof NOTE_SELECT }>;
+type ActivityRow = Prisma.ActivityGetPayload<{
+  select: typeof ACTIVITY_SELECT;
+}>;
+
+type OwnRow = {
+  id: string;
+  type: ActivityRow['type'];
+  subject: string | null;
+  body: string | null;
+  occurredAt: Date;
+  authorId: string;
+};
+
+const OWN_SELECT = {
+  id: true,
+  type: true,
+  subject: true,
+  body: true,
+  occurredAt: true,
+  authorId: true,
+} satisfies Prisma.ActivitySelect;
+
+type Raw =
+  | (TimelineKey & { source: 'A'; row: ActivityRow })
+  | (TimelineKey & { source: 'H'; item: HistoryItem | null });
+
+function fullName(firstName: string, lastName: string | null): string {
+  return lastName ? `${firstName} ${lastName}` : firstName;
+}
+
+function historyEntityOf(entity: ReassignEntity): HistoryEntity {
+  switch (entity) {
+    case 'LEADS':
+      return 'LEAD';
+    case 'ACCOUNTS':
+      return 'ACCOUNT';
+    case 'CONTACTS':
+      return 'CONTACT';
+    case 'DEALS':
+      return 'DEAL';
+    default: {
+      const unreachable: never = entity;
+      return unreachable;
+    }
+  }
+}
+
+/** The link column an activity of this home carries. One link, never more. */
+function linkData(
+  home: ActivityHome,
+): Pick<
+  Prisma.ActivityUncheckedCreateInput,
+  'leadId' | 'accountId' | 'contactId' | 'dealId'
+> {
+  switch (home.entity) {
+    case 'LEADS':
+      return { leadId: home.id };
+    case 'ACCOUNTS':
+      return { accountId: home.id };
+    case 'CONTACTS':
+      return { contactId: home.id };
+    case 'DEALS':
+      return { dealId: home.id };
+    default: {
+      const unreachable: never = home.entity;
+      return unreachable;
+    }
+  }
+}
+
+/** Ids and the type only: never the text or the subject. */
+function editedEntry(
+  entity: ReassignEntity,
+  entityId: string,
+  after: ActivityAuditPayload,
+): AuditEntry {
+  switch (entity) {
+    case 'LEADS':
+      return { action: 'lead.activity_edited', entityId, after };
+    case 'ACCOUNTS':
+      return { action: 'account.activity_edited', entityId, after };
+    case 'CONTACTS':
+      return { action: 'contact.activity_edited', entityId, after };
+    case 'DEALS':
+      return { action: 'deal.activity_edited', entityId, after };
+    default: {
+      const unreachable: never = entity;
+      return unreachable;
+    }
+  }
+}
+
+function deletedEntry(
+  entity: ReassignEntity,
+  entityId: string,
+  before: ActivityAuditPayload,
+): AuditEntry {
+  switch (entity) {
+    case 'LEADS':
+      return { action: 'lead.activity_deleted', entityId, before };
+    case 'ACCOUNTS':
+      return { action: 'account.activity_deleted', entityId, before };
+    case 'CONTACTS':
+      return { action: 'contact.activity_deleted', entityId, before };
+    case 'DEALS':
+      return { action: 'deal.activity_deleted', entityId, before };
+    default: {
+      const unreachable: never = entity;
+      return unreachable;
+    }
+  }
+}
+
+function ruleError(failure: RuleFailure): HttpException {
+  return fieldError(failure.field, failure.message);
+}
 
 /**
- * Notes on leads. The lead is reached only through `RecordAccess`; this module
- * reads and writes the Activity table and nothing else. Note text never goes
- * into an audit row or a log.
+ * Activities on leads, companies, contacts and deals (plan 14). Each record is
+ * reached only through its module (`RecordAccess` and `viewWhere`); this
+ * service reads and writes the Activity table and nothing else. Text and
+ * subjects never go into an audit row or a log.
  */
 @Injectable()
 export class ActivitiesService {
@@ -51,9 +229,19 @@ export class ActivitiesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
-    @Inject(LeadsService) private readonly leads: RecordAccess,
+    @Inject(LeadsService) private readonly leads: LeadsService,
+    @Inject(AccountsService) private readonly accounts: AccountsService,
+    @Inject(ContactsService) private readonly contacts: ContactsService,
+    @Inject(DealsService) private readonly deals: DealsService,
+    private readonly sources: LeadSourcesService,
   ) {}
 
+  // --- conversion (called by ConversionService inside its transaction) --------
+
+  /**
+   * The lead's activities get the new company and contact as extra links. They
+   * stay homed on the lead, and the links never grant visibility (5.1).
+   */
   async linkLeadConversion(
     tx: Prisma.TransactionClient,
     user: AuthUser,
@@ -68,8 +256,8 @@ export class ActivitiesService {
   }
 
   /**
-   * Undo of a conversion: clears only the links the conversion set. Notes are
-   * never deleted. `leadId` stays, so the link check still holds.
+   * Undo of a conversion: clears only the links the conversion set. Entries
+   * are never deleted. `leadId` stays, so the one-home check still holds.
    */
   async unlinkLeadConversion(
     tx: Prisma.TransactionClient,
@@ -88,63 +276,120 @@ export class ActivitiesService {
     });
   }
 
-  async list(
+  // --- reads -------------------------------------------------------------------
+
+  async timeline(
     user: AuthUser,
-    leadId: string,
-    query: ListNotesDto,
-  ): Promise<Paginated<LeadNote>> {
+    entity: ReassignEntity,
+    recordId: string,
+    query: TimelineQueryDto,
+  ): Promise<Timeline> {
+    // Compared with stored ids below, which are lower case.
+    const id = recordId.toLowerCase();
     try {
-      const { readOnly } = await this.leads.assertCanView(user, leadId);
-      const where: Prisma.ActivityWhereInput = {
-        companyId: user.companyId,
-        leadId,
-        type: 'NOTE',
-      };
-      const [total, rows] = await Promise.all([
-        this.prisma.activity.count({ where }),
-        this.prisma.activity.findMany({
-          where,
-          orderBy: [{ occurredAt: 'desc' }, { id: 'asc' }],
-          skip: (query.page - 1) * query.limit,
-          take: query.limit,
-          select: NOTE_SELECT,
-        }),
+      await this.access(entity).assertCanView(user, id);
+      const cursor =
+        query.cursor === undefined ? null : parseCursor(query.cursor);
+      if (query.cursor !== undefined && cursor === null) {
+        throw new BadRequestException(MSG_BAD_CURSOR);
+      }
+      const take = query.limit + 1;
+      const readActivities = hasPermission(user, ACTIVITIES_MODULE, 'view');
+      const readChanges = query.show === 'ALL';
+      const scopes = this.scopes(user);
+
+      const [activityRows, changeRows] = await Promise.all([
+        readActivities
+          ? this.prisma.activity.findMany({
+              where: {
+                AND: [
+                  { companyId: user.companyId },
+                  timelineWhere(entity, id, scopes),
+                  this.activityBound(afterCursor('A', cursor)),
+                ],
+              },
+              orderBy: [{ occurredAt: 'desc' }, { id: 'asc' }],
+              take,
+              select: ACTIVITY_SELECT,
+            })
+          : Promise.resolve([]),
+        readChanges
+          ? this.audit.historySlice(
+              user,
+              historyEntityOf(entity),
+              id,
+              cursor,
+              take,
+              this.resolvers(user, entity),
+            )
+          : Promise.resolve([]),
       ]);
-      return {
-        items: rows.map((row) => this.toNote(user, row, readOnly)),
-        total,
-        page: query.page,
-        limit: query.limit,
-      };
+
+      const raw: Raw[] = [
+        ...activityRows.map((row): Raw => ({
+          source: 'A',
+          at: row.occurredAt,
+          id: row.id,
+          row,
+        })),
+        ...changeRows.map((row): Raw => ({
+          source: 'H',
+          at: row.at,
+          id: row.id,
+          item: row.item,
+        })),
+      ];
+      const { page, next } = mergePage(raw, query.limit);
+      const items: TimelineItem[] = [];
+      for (const entry of page) {
+        if (entry.source === 'A') {
+          items.push(this.toActivity(user, entry.row, { entity, id }));
+        } else if (entry.item !== null) {
+          items.push({ kind: 'CHANGE', ...entry.item });
+        }
+      }
+      return { items, nextCursor: next };
     } catch (error) {
-      throw this.fail('list', error, MSG_LOAD_FAILED);
+      throw this.fail('timeline', error, MSG_LOAD_FAILED);
     }
   }
 
-  async add(
-    user: AuthUser,
-    leadId: string,
-    dto: NoteBodyDto,
-  ): Promise<LeadNote> {
+  // --- writes ------------------------------------------------------------------
+
+  async add(user: AuthUser, dto: CreateActivityDto): Promise<{ id: string }> {
     try {
-      const note = await this.write(async (tx) => {
-        await this.leads.lockForChange(tx, user, leadId);
+      const home: ActivityHome = { entity: dto.entity, id: dto.recordId };
+      const created = await this.write(async (tx) => {
+        await this.access(home.entity).lockForChange(tx, user, home.id);
+        const checked = checkNewActivity(
+          {
+            type: dto.type,
+            subject: dto.subject,
+            date: dto.date,
+            time: dto.time,
+          },
+          user.company.timezone,
+          new Date(),
+        );
+        if ('failure' in checked) throw ruleError(checked.failure);
         const row = await tx.activity.create({
           data: {
             companyId: user.companyId,
-            type: 'NOTE',
+            type: dto.type,
+            subject: hasSubject(dto.type) ? (dto.subject ?? null) : null,
             body: dto.body,
+            occurredAt: checked.at,
             authorId: user.id,
-            leadId,
+            ...linkData(home),
           },
-          select: NOTE_SELECT,
+          select: { id: true },
         });
-        return this.toNote(user, row, false);
+        return row.id;
       });
       this.logger.log(
-        `[activities:add] actor=${user.id} lead=${leadId} note=${note.id}`,
+        `[activities:add] actor=${user.id} entity=${home.entity} record=${home.id} activity=${created} type=${dto.type}`,
       );
-      return note;
+      return { id: created };
     } catch (error) {
       throw this.fail('add', error, MSG_SAVE_FAILED);
     }
@@ -152,134 +397,291 @@ export class ActivitiesService {
 
   async edit(
     user: AuthUser,
-    leadId: string,
-    noteId: string,
-    dto: NoteBodyDto,
-  ): Promise<LeadNote> {
+    activityId: string,
+    dto: UpdateActivityDto,
+  ): Promise<{ id: string }> {
     try {
       const result = await this.write(async (tx) => {
-        await this.leads.lockForChange(tx, user, leadId);
-        const existing = await this.findNote(tx, user, leadId, noteId);
+        const { home, existing } = await this.lockHomeAndRead(
+          tx,
+          user,
+          activityId,
+        );
         if (existing.authorId !== user.id) {
           throw new ForbiddenException(FORBIDDEN_MESSAGE);
         }
-        // An unchanged text writes nothing.
-        if (existing.body === dto.body) {
-          return { note: this.toNote(user, existing, false), changed: false };
+        const checked = checkActivityEdit(
+          existing.type,
+          { subject: dto.subject, date: dto.date, time: dto.time },
+          user.company.timezone,
+          new Date(),
+        );
+        if ('failure' in checked) throw ruleError(checked.failure);
+
+        const data: Prisma.ActivityUncheckedUpdateManyInput = {};
+        if (dto.body !== undefined && dto.body !== existing.body) {
+          data.body = dto.body;
         }
+        if (
+          dto.subject !== undefined &&
+          hasSubject(existing.type) &&
+          dto.subject !== existing.subject
+        ) {
+          data.subject = dto.subject;
+        }
+        if (
+          checked.at !== null &&
+          checked.at.getTime() !== existing.occurredAt.getTime()
+        ) {
+          data.occurredAt = checked.at;
+        }
+        // An edit that changes nothing writes nothing.
+        if (Object.keys(data).length === 0) return { changed: false, home };
+
+        data.editedAt = new Date();
         const written = await tx.activity.updateMany({
           where: {
-            id: noteId,
+            id: activityId,
             companyId: user.companyId,
-            leadId,
-            type: 'NOTE',
-            authorId: user.id,
+            ...ownWhere(home.entity, home.id),
           },
-          data: { body: dto.body, editedAt: new Date(), updatedAt: new Date() },
+          data,
         });
-        if (written.count === 0) throw new NotFoundException(MSG_NOT_FOUND);
+        if (written.count === 0) {
+          throw new NotFoundException(MSG_ENTRY_NOT_FOUND);
+        }
         await this.audit.record(tx, user, [
-          {
-            action: 'lead.note_edited',
-            entityId: leadId,
-            after: { noteId, authorId: user.id },
-          },
+          editedEntry(home.entity, home.id, {
+            activityId,
+            authorId: existing.authorId,
+            type: existing.type,
+          }),
         ]);
-        const row = await this.findNote(tx, user, leadId, noteId);
-        return { note: this.toNote(user, row, false), changed: true };
+        return { changed: true, home };
       });
       if (result.changed) {
         this.logger.log(
-          `[activities:edit] actor=${user.id} lead=${leadId} note=${noteId}`,
+          `[activities:edit] actor=${user.id} entity=${result.home.entity} record=${result.home.id} activity=${activityId}`,
         );
       }
-      return result.note;
+      return { id: activityId };
     } catch (error) {
       throw this.fail('edit', error, MSG_SAVE_FAILED);
     }
   }
 
-  async remove(
-    user: AuthUser,
-    leadId: string,
-    noteId: string,
-  ): Promise<{ id: string }> {
+  async remove(user: AuthUser, activityId: string): Promise<{ id: string }> {
     try {
-      await this.write(async (tx) => {
-        await this.leads.lockForChange(tx, user, leadId);
-        const existing = await this.findNote(tx, user, leadId, noteId);
-        if (
-          existing.authorId !== user.id &&
-          !hasPermission(user, PermissionModule.LEADS, 'delete')
-        ) {
+      const home = await this.write(async (tx) => {
+        const found = await this.lockHomeAndRead(tx, user, activityId);
+        if (!mayDelete(user, found.home.entity, found.existing.authorId)) {
           throw new ForbiddenException(FORBIDDEN_MESSAGE);
         }
         const removed = await tx.activity.deleteMany({
           where: {
-            id: noteId,
+            id: activityId,
             companyId: user.companyId,
-            leadId,
-            type: 'NOTE',
+            ...ownWhere(found.home.entity, found.home.id),
           },
         });
-        if (removed.count === 0) throw new NotFoundException(MSG_NOT_FOUND);
+        if (removed.count === 0) {
+          throw new NotFoundException(MSG_ENTRY_NOT_FOUND);
+        }
         await this.audit.record(tx, user, [
-          {
-            action: 'lead.note_deleted',
-            entityId: leadId,
-            before: { noteId, authorId: existing.authorId },
-          },
+          deletedEntry(found.home.entity, found.home.id, {
+            activityId,
+            authorId: found.existing.authorId,
+            type: found.existing.type,
+          }),
         ]);
+        return found.home;
       });
       this.logger.log(
-        `[activities:delete] actor=${user.id} lead=${leadId} note=${noteId}`,
+        `[activities:delete] actor=${user.id} entity=${home.entity} record=${home.id} activity=${activityId}`,
       );
-      return { id: noteId };
+      return { id: activityId };
     } catch (error) {
       throw this.fail('delete', error, MSG_SAVE_FAILED);
     }
   }
 
-  // --- helpers ---------------------------------------------------------------
+  // --- helpers -----------------------------------------------------------------
 
-  /** Filters on id, company, lead and type, so a note of another lead is a 404. */
-  private async findNote(
-    tx: Pick<Prisma.TransactionClient, 'activity'>,
+  /**
+   * Steps 1 to 3 of an edit or delete (5.5): find the entry among those the
+   * reader may see, lock its home, read it again under the lock. One 404 for
+   * missing, other tenant and not visible.
+   */
+  private async lockHomeAndRead(
+    tx: Prisma.TransactionClient,
     user: AuthUser,
-    leadId: string,
-    noteId: string,
-  ): Promise<NoteRow> {
-    const row = await tx.activity.findFirst({
+    activityId: string,
+  ): Promise<{ home: ActivityHome; existing: OwnRow }> {
+    if (!hasPermission(user, ACTIVITIES_MODULE, 'view')) {
+      throw new NotFoundException(MSG_ENTRY_NOT_FOUND);
+    }
+    const first = await tx.activity.findFirst({
       where: {
-        id: noteId,
-        companyId: user.companyId,
-        leadId,
-        type: 'NOTE',
+        AND: [
+          { id: activityId, companyId: user.companyId },
+          visibleWhere(this.scopes(user)),
+        ],
       },
-      select: NOTE_SELECT,
+      select: {
+        leadId: true,
+        accountId: true,
+        contactId: true,
+        dealId: true,
+      },
     });
-    if (!row) throw new NotFoundException(MSG_NOT_FOUND);
-    return row;
+    const home = first === null ? null : homeOf(first);
+    if (home === null) throw new NotFoundException(MSG_ENTRY_NOT_FOUND);
+
+    await this.access(home.entity).lockForChange(tx, user, home.id);
+
+    const existing = await tx.activity.findFirst({
+      where: {
+        id: activityId,
+        companyId: user.companyId,
+        ...ownWhere(home.entity, home.id),
+      },
+      select: OWN_SELECT,
+    });
+    if (existing === null) throw new NotFoundException(MSG_ENTRY_NOT_FOUND);
+    return { home, existing };
   }
 
-  private toNote(user: AuthUser, row: NoteRow, readOnly: boolean): LeadNote {
-    const own = row.authorId === user.id;
-    const canChange =
-      !readOnly &&
-      hasPermission(user, PermissionModule.ACTIVITIES, 'edit') &&
-      hasPermission(user, PermissionModule.LEADS, 'edit');
+  private access(entity: ReassignEntity): RecordAccess {
+    switch (entity) {
+      case 'LEADS':
+        return this.leads;
+      case 'ACCOUNTS':
+        return this.accounts;
+      case 'CONTACTS':
+        return this.contacts;
+      case 'DEALS':
+        return this.deals;
+      default: {
+        const unreachable: never = entity;
+        return unreachable;
+      }
+    }
+  }
+
+  private scopes(user: AuthUser): TimelineScopes {
     return {
+      leads: this.leads.viewWhere(user),
+      accounts: this.accounts.viewWhere(user),
+      contacts: this.contacts.viewWhere(user),
+      deals: this.deals.viewWhere(user),
+    };
+  }
+
+  /** Names in changes resolve only through the reader's own scope. */
+  private resolvers(user: AuthUser, entity: ReassignEntity): HistoryResolvers {
+    const accounts = (ids: string[]): Promise<Map<string, string>> =>
+      this.accounts.resolveHistoryNames(user, ids);
+    switch (entity) {
+      case 'LEADS':
+        return {
+          // Lead changes carry no company ids.
+          accounts: () => Promise.resolve(new Map<string, string>()),
+          sources: (ids) => this.sources.namesByIds(user, ids),
+        };
+      case 'ACCOUNTS':
+      case 'CONTACTS':
+        return { accounts };
+      case 'DEALS':
+        return {
+          accounts,
+          contacts: (ids) => this.contacts.resolveHistoryNames(user, ids),
+        };
+      default: {
+        const unreachable: never = entity;
+        return unreachable;
+      }
+    }
+  }
+
+  private activityBound(bound: CursorBound | null): Prisma.ActivityWhereInput {
+    if (bound === null) return {};
+    switch (bound.mode) {
+      case 'before':
+        return { occurredAt: { lt: bound.at } };
+      case 'upTo':
+        return { occurredAt: { lte: bound.at } };
+      case 'afterId':
+        return {
+          OR: [
+            { occurredAt: { lt: bound.at } },
+            { occurredAt: bound.at, id: { gt: bound.id } },
+          ],
+        };
+      default: {
+        const unreachable: never = bound;
+        return unreachable;
+      }
+    }
+  }
+
+  /**
+   * One entry as the reader sees it. The home is proved visible by the query
+   * that returned the row, so its name may be shown. Actions follow the home.
+   */
+  private toActivity(
+    user: AuthUser,
+    row: ActivityRow,
+    viewed: ActivityHome,
+  ): TimelineActivity {
+    const home = homeOf(row);
+    let origin: TimelineActivity['origin'] = null;
+    let readOnly = true;
+    if (home !== null) {
+      let name = '';
+      switch (home.entity) {
+        case 'LEADS':
+          name = row.lead?.name ?? '';
+          readOnly =
+            row.lead === null ||
+            row.lead.archivedAt !== null ||
+            row.lead.status === 'CONVERTED';
+          break;
+        case 'ACCOUNTS':
+          readOnly = row.account === null || row.account.archivedAt !== null;
+          break;
+        case 'CONTACTS':
+          name = row.contact
+            ? fullName(row.contact.firstName, row.contact.lastName)
+            : '';
+          readOnly = row.contact === null || row.contact.archivedAt !== null;
+          break;
+        case 'DEALS':
+          name = row.deal?.title ?? '';
+          readOnly = row.deal === null || row.deal.archivedAt !== null;
+          break;
+        default: {
+          const unreachable: never = home.entity;
+          return unreachable;
+        }
+      }
+      if (home.entity !== viewed.entity || home.id !== viewed.id) {
+        origin = { entity: home.entity, id: home.id, name };
+      }
+    }
+    return {
+      kind: 'ACTIVITY',
       id: row.id,
+      type: row.type,
+      at: row.occurredAt.toISOString(),
+      subject: row.subject,
       body: row.body ?? '',
       author: row.author,
-      createdAt: row.createdAt.toISOString(),
       editedAt: row.editedAt?.toISOString() ?? null,
-      actions: {
-        edit: canChange && own,
-        delete:
-          canChange &&
-          (own || hasPermission(user, PermissionModule.LEADS, 'delete')),
-      },
+      origin,
+      actions:
+        home === null
+          ? { edit: false, delete: false }
+          : activityActions(user, home.entity, row.authorId, readOnly),
     };
   }
 
@@ -301,7 +703,11 @@ export class ActivitiesService {
     fallbackMessage: string,
   ): HttpException {
     if (error instanceof HttpException) return error;
-    if (hasCode(error, 'P2003') || isDeadlock(error)) {
+    if (
+      hasCode(error, 'P2003') ||
+      isForeignKeyViolation(error) ||
+      isDeadlock(error)
+    ) {
       return new ConflictException(MSG_CHANGED);
     }
     this.logger.error(`[activities:${method}] ${describeError(error)}`);

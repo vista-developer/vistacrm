@@ -12,15 +12,12 @@ import {
 import { AccountsService } from '../accounts/accounts.service';
 import { diffFields, diffTagsById } from '../audit/audit-diff';
 import { AuditService } from '../audit/audit.service';
-import {
-  AUDIT_FIELD_ALLOW_LIST,
-  type HistoryItem,
-  type Via,
-} from '../audit/audit.types';
+import { AUDIT_FIELD_ALLOW_LIST, type Via } from '../audit/audit.types';
 import type { HistoryQueryDto } from '../audit/dto/history-query.dto';
 import { hasPermission } from '../common/authorization/has-permission';
 import {
   MSG_UNDO_GONE,
+  notFromLead,
   type DealUndoFacts,
   type UndoContext,
 } from '../common/undo';
@@ -37,6 +34,7 @@ import { hasCode, isDeadlock, p2002Targets } from '../common/db-helpers';
 import { describeError } from '../common/errors/describe-error';
 import { FORBIDDEN_MESSAGE } from '../common/guards/permission.guard';
 import type { AuthUser } from '../common/types/auth-user';
+import type { RecordAccess } from '../common/types/record-access';
 import type { Paginated } from '../common/types/paginated';
 import { ContactsService } from '../contacts/contacts.service';
 import { PermissionModule, Prisma } from '../generated/prisma/client';
@@ -184,7 +182,7 @@ function bump(previous: Date): Date {
 }
 
 @Injectable()
-export class DealsService implements OwnedRecords {
+export class DealsService implements OwnedRecords, RecordAccess {
   private readonly logger = new Logger(DealsService.name);
 
   constructor(
@@ -297,6 +295,47 @@ export class DealsService implements OwnedRecords {
     return row ? { id: row.id, name: row.title } : null;
   }
 
+  // --- RecordAccess (activities hang on deals through this) ------------------
+
+  /** Where-fragment of the deals the reader may see; null without view. */
+  viewWhere(user: AuthUser): Prisma.DealWhereInput | null {
+    return hasPermission(user, MODULE, 'view') ? this.scopeWhere(user) : null;
+  }
+
+  async assertCanView(
+    user: AuthUser,
+    id: string,
+  ): Promise<{ readOnly: boolean }> {
+    if (!hasPermission(user, MODULE, 'view')) {
+      throw new ForbiddenException(FORBIDDEN_MESSAGE);
+    }
+    try {
+      const row = await this.prisma.deal.findFirst({
+        where: { id, ...this.scopeWhere(user) },
+        select: { archivedAt: true },
+      });
+      if (!row) throw new NotFoundException(MSG_NOT_FOUND);
+      return { readOnly: row.archivedAt !== null };
+    } catch (error) {
+      throw this.fail('assertCanView', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  /** A Won or Lost deal still takes activities; only an archived one refuses. */
+  async lockForChange(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    id: string,
+  ): Promise<void> {
+    if (!hasPermission(user, MODULE, 'edit')) {
+      throw new ForbiddenException(FORBIDDEN_MESSAGE);
+    }
+    const row = await this.lockRow(tx, user, id, 'change');
+    if (row.archivedAt !== null) {
+      throw new ConflictException(MSG_ARCHIVED_CHANGES);
+    }
+  }
+
   // --- undo of a lead conversion (plan 11a) ----------------------------------
 
   /**
@@ -334,6 +373,11 @@ export class DealsService implements OwnedRecords {
           take: 1,
           select: { id: true },
         },
+        // Activities logged on the deal. Lead activities never link to a deal
+        // (one home), so the filter is the same as for companies and contacts.
+        _count: {
+          select: { activities: { where: notFromLead(ctx.leadId) } },
+        },
       },
     });
     if (!row) throw new ConflictException(MSG_UNDO_GONE);
@@ -351,7 +395,7 @@ export class DealsService implements OwnedRecords {
       stage: row.stage.type,
       otherLeads: row.sourceLead !== null && row.sourceLead.id !== ctx.leadId,
       // Later modules (tasks, quotations, payments) add their relation here.
-      otherRecords: false,
+      otherRecords: row._count.activities > 0,
     };
   }
 
@@ -504,28 +548,6 @@ export class DealsService implements OwnedRecords {
       return await this.loadDetail(this.prisma, user, id);
     } catch (error) {
       throw this.fail('get', error, MSG_LOAD_FAILED);
-    }
-  }
-
-  async history(
-    user: AuthUser,
-    id: string,
-    { page, limit }: HistoryQueryDto,
-  ): Promise<Paginated<HistoryItem>> {
-    try {
-      await this.requireVisible(user, id);
-      return await this.audit.history(
-        user,
-        'DEAL',
-        id,
-        page,
-        limit,
-        (ids) => this.accounts.resolveHistoryNames(user, ids),
-        undefined,
-        (ids) => this.contacts.resolveHistoryNames(user, ids),
-      );
-    } catch (error) {
-      throw this.fail('history', error, 'Failed to load history');
     }
   }
 
@@ -1037,11 +1059,16 @@ export class DealsService implements OwnedRecords {
     }
   }
 
-  /** Locks the deal FOR UPDATE inside the user's company and scope; 404 otherwise. */
+  /**
+   * Locks the deal inside the user's company and scope; 404 otherwise.
+   * `update` (FOR UPDATE) is for writes to the deal; `change` (FOR NO KEY
+   * UPDATE) is for things that hang on it, such as activities.
+   */
   private async lockRow(
     tx: Prisma.TransactionClient,
     user: AuthUser,
     id: string,
+    mode: 'update' | 'change' = 'update',
   ): Promise<LockedDeal> {
     const owners = scopeUserIds(user, MODULE);
     if (owners?.length === 0) throw new NotFoundException(MSG_NOT_FOUND);
@@ -1049,6 +1076,10 @@ export class DealsService implements OwnedRecords {
       owners === null
         ? Prisma.empty
         : Prisma.sql`AND "ownerId" IN (${Prisma.join(owners.map((owner) => Prisma.sql`${owner}::uuid`))})`;
+    const lock =
+      mode === 'update'
+        ? Prisma.sql`FOR UPDATE`
+        : Prisma.sql`FOR NO KEY UPDATE`;
     const [row] = await tx.$queryRaw<LockedDeal[]>`
       SELECT "archivedAt", "accountId"::text AS "accountId",
         "primaryContactId"::text AS "primaryContactId",
@@ -1056,7 +1087,7 @@ export class DealsService implements OwnedRecords {
         "updatedAt"
       FROM "Deal"
       WHERE "id" = ${id}::uuid AND "companyId" = ${user.companyId}::uuid
-        ${scope} FOR UPDATE`;
+        ${scope} ${lock}`;
     if (!row) throw new NotFoundException(MSG_NOT_FOUND);
     return row;
   }

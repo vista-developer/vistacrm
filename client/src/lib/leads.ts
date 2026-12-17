@@ -1,5 +1,6 @@
+import { ACTIVITY_NOUN } from "@/lib/activities";
 import { relativeTime } from "@/lib/relative-time";
-import type { LeadStatus, LeadUnqualifiedReason } from "@/types";
+import type { ActivityType, LeadStatus, LeadUnqualifiedReason } from "@/types";
 
 export const LEAD_STATUS_LABEL: Record<LeadStatus, string> = {
   NEW: "New",
@@ -88,17 +89,17 @@ function firstName(name: string): string {
 
 /**
  * The muted line under the status path: what happened last, then what to do next.
- * "Last note by Sara, yesterday. Try to reach them again."
+ * "Last call by Sara, yesterday. Try to reach them again."
  */
 export function leadNextStep(
   status: LeadStatus,
-  lastNote: { authorName: string; createdAt: string } | null,
+  last: { type: ActivityType; authorName: string; at: string } | null,
   now = Date.now(),
 ): string {
   const parts: string[] = [];
-  if (lastNote) {
+  if (last) {
     parts.push(
-      `Last note by ${firstName(lastNote.authorName)}, ${relativeTime(lastNote.createdAt, now)}.`,
+      `Last ${ACTIVITY_NOUN[last.type]} by ${firstName(last.authorName)}, ${relativeTime(last.at, now)}.`,
     );
   }
   const hint = HINT[status];

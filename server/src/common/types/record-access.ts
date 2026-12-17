@@ -3,8 +3,10 @@ import type { AuthUser } from './auth-user';
 
 /**
  * What a record module offers to the modules that hang things on its records
- * (notes, files, later tasks). They never read the record's table: they ask
- * through this. Leads implement it first; contacts, companies and deals later.
+ * (activities, files, later tasks). They never read the record's table: they
+ * ask through this. Leads, companies, contacts and deals implement it; each
+ * also offers `viewWhere(user)`, the where-fragment of what the reader may see
+ * (null without view), which activities combine in relation filters.
  */
 export interface RecordAccess {
   /** 403 without view; 404 when missing or out of scope. */

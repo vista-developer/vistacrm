@@ -65,7 +65,7 @@
 │       ├── integrations/    → AccountingProvider adapters (manual-tally in v1)
 │       ├── clients/         → read-only views of onboarded accounts (no own table)
 │       ├── pipelines/       → pipelines, stages
-│       ├── activities/      → lead notes and their author rules
+│       ├── activities/      → notes, calls, meetings, emails and the timeline of every record
 │       ├── tasks/           → tasks + reminder processor
 │       ├── attachments/     → scoped file, metadata and streaming routes
 │       ├── storage/         → private disk through StorageProvider
@@ -126,7 +126,7 @@ POST /leads/:id/convert { accountId? | newAccount, contactId? | newContact, newD
       resolve/create Account → resolve/create Contact (linked to Account)
       → create Deal in the pipeline's first open stage (always; developer decision, 2026-12-17)
       → set lead.status = CONVERTED, convertedAt, convertedAccountId/ContactId/DealId
-      → re-point lead activities/tasks/notes visibility to the new records (links added, not rewritten)
+      → add the new company and contact as links on the lead's activities and files (the lead stays their home; the links never grant visibility)
       → write AuditLog entry
   → return created record ids
 
@@ -168,7 +168,9 @@ POST /records/hand-over { entity, fromUserId, newOwnerId }
 
 For a company move with contacts, only visible contacts of each moved company that share its previous owner follow it. The company and contact services own their database writes. History resolves company references within the reader's Companies scope. Reassignment notifications are scheduled for feature 17.
 
-### Lead notes and files
+### Activities, timeline and files
+
+An activity has one home: the record it was logged on (`leadId` if set, otherwise the one other link). Reading, editing and deleting it ask the home record's module and nothing else, through `RecordAccess` and `viewWhere(user)`, which leads, companies, contacts and deals all implement. A company's timeline also gathers entries of its contacts, deals and source leads, each through that module's own scope; its own branch carries `leadId: null`, because a conversion adds company and contact links to lead entries. `GET /<records>/:id/timeline` merges activities and the record's audit history with a cursor (`common/timeline-page.ts`). Only what has already happened can be logged, by people who can edit the record.
 
 Activities and Attachments use the Leads `RecordAccess` interface for scope and write locks. Note and file ids are queried with the company and the lead id. Files are saved before the metadata transaction and removed after a delete commits. Downloads stream through authenticated routes with the detected content type.
 
@@ -388,7 +390,7 @@ Rules the AI agent must never violate:
 - A deal reaches WON only through its first recorded payment; manual moves to WON are rejected while no payment exists.
 - A deal's stage must belong to the deal's pipeline. Every stage change writes `DealStageHistory`; LOST requires `lostReason`; terminal stages set `closedAt`, and reopening clears it and records history.
 - `DealStageHistory` and `AuditLog` are append-only — no update or delete paths. One exception: when undoing a lead conversion deletes a deal, that deal's whole stage history is deleted with it, in the same transaction. `AuditLog` has no exception.
-- Activities and tasks link to core records through typed nullable FKs, with a DB CHECK that at least one link is present (tasks may be standalone).
+- Activities and tasks link to core records through typed nullable FKs. A DB CHECK gives every activity exactly one home record (tasks may be standalone).
 - Records are archived (`archivedAt`) rather than hard-deleted unless the entity explicitly allows deletion; archived records are excluded from lists and reports by default. One exception: undoing a lead conversion may permanently delete the company, contact and deal that the same conversion created, only while nothing else uses them, with an `AuditLog` row for each. Any feature that links new records to a company, contact or deal must add them to that module's `undoFacts`.
 - Money uses `Decimal`, never floats. Forecast = sum(amount × stage probability) over open deals.
 - Attachments stream only after permission + scope checks on the parent record.

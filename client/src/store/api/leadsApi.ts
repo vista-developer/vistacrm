@@ -2,7 +2,6 @@ import { baseApi } from "@/store/api/baseApi";
 import type {
   CheckLeadDuplicatesParams,
   CreateLeadRequest,
-  HistoryItem,
   LeadDetail,
   LeadDuplicates,
   LeadListItem,
@@ -30,25 +29,6 @@ export const leadsApi = baseApi.injectEndpoints({
     getLead: builder.query<LeadDetail, string>({
       query: (id) => `/leads/${id}`,
       providesTags: (_result, _error, id) => [{ type: "Lead", id }],
-    }),
-    getLeadActivity: builder.infiniteQuery<
-      Paginated<HistoryItem>,
-      string,
-      number
-    >({
-      infiniteQueryOptions: {
-        initialPageParam: 1,
-        getNextPageParam: ({ page, limit, total }) =>
-          page * limit < total ? page + 1 : undefined,
-      },
-      query: ({ queryArg: id, pageParam: page }) => ({
-        url: `/leads/${id}/history`,
-        params: { page, limit: 20 },
-      }),
-      providesTags: (_result, _error, id) => [
-        { type: "Lead", id },
-        { type: "Lead", id: `HISTORY:${id}` },
-      ],
     }),
     checkLeadDuplicates: builder.query<
       LeadDuplicates,
@@ -90,7 +70,7 @@ export const leadsApi = baseApi.injectEndpoints({
       invalidatesTags: (_result, _error, id) => [
         { type: "Lead", id },
         { type: "Lead", id: `HISTORY:${id}` },
-        { type: "Activity", id: `LEAD:${id}` },
+        "Activity",
         { type: "Attachment", id: `LEAD:${id}` },
         LEAD_LIST,
         LEAD_DUPLICATES,
@@ -106,7 +86,7 @@ export const leadsApi = baseApi.injectEndpoints({
       invalidatesTags: (_result, _error, id) => [
         { type: "Lead", id },
         { type: "Lead", id: `HISTORY:${id}` },
-        { type: "Activity", id: `LEAD:${id}` },
+        "Activity",
         { type: "Attachment", id: `LEAD:${id}` },
         LEAD_LIST,
         LEAD_DUPLICATES,
@@ -119,7 +99,6 @@ export const leadsApi = baseApi.injectEndpoints({
 export const {
   useListLeadsQuery,
   useGetLeadQuery,
-  useGetLeadActivityInfiniteQuery,
   useCheckLeadDuplicatesQuery,
   useCreateLeadMutation,
   useUpdateLeadMutation,

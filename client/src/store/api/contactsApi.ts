@@ -5,8 +5,6 @@ import type {
   ContactDuplicates,
   ContactSummary,
   CreateContactRequest,
-  HistoryItem,
-  HistoryParams,
   ListContactsParams,
   Paginated,
   UpdateContactRequest,
@@ -47,16 +45,6 @@ export const contactsApi = baseApi.injectEndpoints({
     >({
       query: (params) => ({ url: "/contacts/duplicates", params }),
       providesTags: [CONTACT_DUPLICATES],
-    }),
-    getContactHistory: builder.query<Paginated<HistoryItem>, HistoryParams>({
-      query: ({ id, ...params }) => ({
-        url: `/contacts/${id}/history`,
-        params,
-      }),
-      providesTags: (_result, _error, { id }) => [
-        { type: "Contact", id },
-        CONTACT_RELATIONS,
-      ],
     }),
     createContact: builder.mutation<ContactDetail, CreateContactRequest>({
       query: (body) => ({ url: "/contacts", method: "POST", body }),
@@ -124,7 +112,6 @@ export const {
   useListContactsQuery,
   useGetContactQuery,
   useCheckContactDuplicatesQuery,
-  useGetContactHistoryQuery,
   useCreateContactMutation,
   useUpdateContactMutation,
   useArchiveContactMutation,

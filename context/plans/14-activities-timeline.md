@@ -1,5 +1,7 @@
 # 14 Activities & Timeline
 
+> **Changed after the plan (developer, 2026-12-17).** Notes, calls, meetings and emails are added on the Overview of every record (`RecordNotes`, right column); the Activity tab is only the timeline. Company and contact tabs sit at the top right, as on leads and deals. The deal page has no Lead records tab; its Overview shows a Lead card (`DealLead`). Where section 6 differs, this note wins.
+
 Written 2026-12-17 against the uncommitted tree (Junk status, undo conversion, always-create-a-deal). Where docs lag, the code is right.
 
 ## 1. Goal
@@ -357,9 +359,9 @@ Lean testing (developer decision): pure unit specs only, no database or e2e test
 
 The server and client go live together, because the old history and notes routes are removed.
 
-## 9. Open questions
+## 9. Questions, answered
 
-Neither blocks the start. Without an answer, the recommendation is built.
+The developer accepted both recommendations on 2026-12-17: only people who can edit a record can add entries to it, and nothing that has not happened yet can be logged.
 
 1. **Can Service staff add notes and calls on companies and contacts?** Their role may add activities, but may only view companies and contacts. Lead notes need edit rights on the lead. **Recommended: not yet.** Keep one rule for everyone: you can add entries to records you can edit. They can read everything logged on companies and contacts. Look at it again in feature 24, when they get their own client work. Saying yes is a small change on the server and in the pages.
 2. **Can staff enter a meeting that has not happened yet?** **Recommended: no.** Activity records what happened. Planned work comes with tasks and follow-ups in feature 15, which also brings reminders.

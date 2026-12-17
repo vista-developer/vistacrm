@@ -2,13 +2,12 @@
 
 import { Activity, useEffect, useRef, useState } from "react";
 import { BackButton } from "@/components/common/BackButton";
-import { RecordHistory } from "@/components/common/RecordHistory";
+import { RecordActivity } from "@/components/activities/RecordActivity";
 import { ArchiveDealDialog } from "@/components/deals/ArchiveDealDialog";
 import { DealFormSheet } from "@/components/deals/DealFormSheet";
 import { DealHeader } from "@/components/deals/DealHeader";
 import { DealOverview } from "@/components/deals/DealOverview";
 import { LoseDealDialog } from "@/components/deals/LoseDealDialog";
-import { ConvertedLeadRecords } from "@/components/leads/ConvertedLeadRecords";
 import { ContentSurface } from "@/components/layout/ContentSurface";
 import { ReassignDialog } from "@/components/ownership/ReassignDialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -17,22 +16,19 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useExitableDialog } from "@/hooks/useExitableDialog";
 import { useMoveDealStage } from "@/hooks/useMoveDealStage";
-import { usePermission } from "@/hooks/usePermission";
 import { useUnarchiveDeal } from "@/hooks/useUnarchiveDeal";
 import { isApiError } from "@/lib/api-error";
 import { useListReturnUrl } from "@/lib/list-return";
 import { ownerSnapshot, type ReassignSnapshot } from "@/lib/ownership";
 import { useGetDealQuery } from "@/store/api/dealsApi";
-import { useListLeadConversionsQuery } from "@/store/api/leadConversionApi";
 import { useListStageOptionsQuery } from "@/store/api/pipelinesApi";
 import type { DealDetail, StageRef } from "@/types";
 
-type Tab = "overview" | "activity" | "lead-records";
+type Tab = "overview" | "activity";
 
 export function DealDetailView({ id }: { id: string }) {
   const back = useListReturnUrl("/deals");
   const [tab, setTab] = useState<Tab>("overview");
-  const canViewLeads = usePermission("LEADS", "view");
   const {
     currentData: deal,
     error,
@@ -42,26 +38,12 @@ export function DealDetailView({ id }: { id: string }) {
   } = useGetDealQuery(id);
   const missing =
     isApiError(error) && (error.status === 404 || error.status === 400);
-  // Only a deal that came from a lead the reader can see has this tab.
-  const { currentData: conversions } = useListLeadConversionsQuery(
-    { entity: "DEALS", id, page: 1 },
-    { skip: !canViewLeads },
-  );
-  const hasLeadRecords = canViewLeads && Boolean(conversions?.total);
-  // The tab can vanish (access changed); never stay on an empty one.
-  const shownTab: Tab = tab === "lead-records" && !hasLeadRecords ? "overview" : tab;
 
   return (
     <Tabs
-      value={shownTab}
+      value={tab}
       onValueChange={(value) =>
-        setTab(
-          value === "activity"
-            ? "activity"
-            : value === "lead-records"
-              ? "lead-records"
-              : "overview",
-        )
+        setTab(value === "activity" ? "activity" : "overview")
       }
       className="min-w-0 gap-3"
     >
@@ -75,11 +57,6 @@ export function DealDetailView({ id }: { id: string }) {
             <TabsTrigger value="activity" className="px-3">
               Activity
             </TabsTrigger>
-            {hasLeadRecords ? (
-              <TabsTrigger value="lead-records" className="px-3">
-                Lead records
-              </TabsTrigger>
-            ) : null}
           </TabsList>
         ) : null}
       </div>
@@ -135,22 +112,20 @@ export function DealDetailView({ id }: { id: string }) {
             </Alert>
           ) : null}
           <TabsContent value="overview" keepMounted>
-            <Activity mode={shownTab === "overview" ? "visible" : "hidden"}>
+            <Activity mode={tab === "overview" ? "visible" : "hidden"}>
               <DealWorkspace key={deal.id} deal={deal} />
             </Activity>
           </TabsContent>
           <TabsContent value="activity" className="min-w-0">
             <ContentSurface>
-              <RecordHistory key={deal.id} id={deal.id} entity="DEALS" />
+              <RecordActivity
+                key={deal.id}
+                entity="DEALS"
+                id={deal.id}
+                recordName={deal.title}
+              />
             </ContentSurface>
           </TabsContent>
-          {hasLeadRecords ? (
-            <TabsContent value="lead-records" className="min-w-0">
-              <ContentSurface>
-                <ConvertedLeadRecords id={deal.id} entity="DEALS" />
-              </ContentSurface>
-            </TabsContent>
-          ) : null}
         </>
       )}
     </Tabs>

@@ -590,10 +590,10 @@ export type HistoryAction =
   | "ARCHIVED"
   | "UNARCHIVED"
   | "REASSIGNED"
-  | "NOTE_EDITED"
+  | "ACTIVITY_EDITED"
   | "CONVERTED"
   | "CONVERSION_UNDONE"
-  | "NOTE_DELETED"
+  | "ACTIVITY_DELETED"
   | "FILE_ADDED"
   | "FILE_DELETED";
 
@@ -612,6 +612,67 @@ export type HistoryItem = {
   fileName?: string | null;
   /** CONVERSION_UNDONE: what was deleted. Kinds, never names. Empty for other actions. */
   deletedKinds: UndoKind[];
+  /** ACTIVITY_EDITED and ACTIVITY_DELETED only. */
+  activityType: ActivityType | null;
+};
+
+// Activities and the timeline (feature 14). Mirrors sections 4 and 6 of plans/14-activities-timeline.md.
+export type ActivityType = "NOTE" | "CALL" | "MEETING" | "EMAIL";
+
+export type ActivityOrigin = {
+  entity: ReassignEntity;
+  id: string;
+  name: string;
+};
+
+export type TimelineActivity = {
+  kind: "ACTIVITY";
+  id: string;
+  type: ActivityType;
+  /** When it happened (occurredAt). */
+  at: string;
+  subject: string | null;
+  body: string;
+  author: UserRef;
+  editedAt: string | null;
+  /** Null when it was logged on the record being viewed. */
+  origin: ActivityOrigin | null;
+  actions: { edit: boolean; delete: boolean };
+};
+
+export type TimelineChange = { kind: "CHANGE" } & HistoryItem;
+
+export type TimelineItem = TimelineActivity | TimelineChange;
+
+export type Timeline = { items: TimelineItem[]; nextCursor: string | null };
+
+export type TimelineShow = "ALL" | "ACTIVITIES";
+
+export type TimelineArg = {
+  entity: ReassignEntity;
+  id: string;
+  show: TimelineShow;
+};
+
+export type CreateActivityRequest = {
+  entity: ReassignEntity;
+  recordId: string;
+  type: ActivityType;
+  body: string;
+  subject?: string;
+  /** Company time zone, "YYYY-MM-DD". Not for notes. */
+  date?: string;
+  /** Company time zone, "HH:mm". Not for notes. */
+  time?: string;
+};
+
+/** Only changed fields. `date` and `time` go together. `subject: null` clears it. */
+export type UpdateActivityRequest = {
+  id: string;
+  body?: string;
+  subject?: string | null;
+  date?: string;
+  time?: string;
 };
 
 export type HistoryParams = { id: string; page?: number; limit?: number };
@@ -738,15 +799,6 @@ export type UndoResult = {
   kept: UndoKind[];
 };
 
-export type LeadNote = {
-  id: string;
-  body: string;
-  author: UserRef;
-  createdAt: string;
-  editedAt: string | null;
-  actions: { edit: boolean; delete: boolean };
-};
-
 export type LeadAttachment = {
   id: string;
   fileName: string;
@@ -835,12 +887,6 @@ export type UpdateLeadRequest = Partial<LeadFields> & {
   status?: Exclude<LeadStatus, "CONVERTED">;
   unqualifiedReason?: LeadUnqualifiedReason;
   unqualifiedNote?: string | null;
-};
-
-export type ListLeadNotesParams = {
-  leadId: string;
-  page?: number;
-  limit?: number;
 };
 
 export type UploadLeadAttachmentRequest = { leadId: string; file: File };

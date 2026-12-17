@@ -7,7 +7,8 @@ import { BackButton } from "@/components/common/BackButton";
 import { ContentSurface } from "@/components/layout/ContentSurface";
 import { ConvertLeadDialog } from "@/components/leads/ConvertLeadDialog";
 import { ArchiveLeadDialog } from "@/components/leads/ArchiveLeadDialog";
-import { LeadActivity } from "@/components/leads/LeadActivity";
+import { RecordActivity } from "@/components/activities/RecordActivity";
+import { RecordNotes } from "@/components/activities/RecordNotes";
 import { LeadMobileActions } from "@/components/leads/LeadContactActions";
 import { LeadFiles } from "@/components/leads/LeadFiles";
 import {
@@ -16,7 +17,6 @@ import {
 } from "@/components/leads/LeadFormSheet";
 import { LeadHeader } from "@/components/leads/LeadHeader";
 import { LeadNeeds } from "@/components/leads/LeadNeeds";
-import { LeadNotes } from "@/components/leads/LeadNotes";
 import { UndoConversionDialog } from "@/components/leads/UndoConversionDialog";
 import { UnqualifyLeadDialog } from "@/components/leads/UnqualifyLeadDialog";
 import { ReassignDialog } from "@/components/ownership/ReassignDialog";
@@ -38,7 +38,7 @@ import {
 } from "@/lib/leads";
 import { useListReturnUrl } from "@/lib/list-return";
 import { ownerSnapshot, type ReassignSnapshot } from "@/lib/ownership";
-import { useListLeadNotesQuery } from "@/store/api/leadNotesApi";
+import { useGetTimelineInfiniteQuery } from "@/store/api/activitiesApi";
 import { useGetLeadQuery } from "@/store/api/leadsApi";
 import type { LeadDetail } from "@/types";
 
@@ -134,7 +134,13 @@ export function LeadDetailView({ id }: { id: string }) {
             </Activity>
           </TabsContent>
           <TabsContent value="activity">
-            <LeadActivity leadId={lead.id} />
+            <ContentSurface>
+              <RecordActivity
+                entity="LEADS"
+                id={lead.id}
+                recordName={lead.name}
+              />
+            </ContentSurface>
           </TabsContent>
         </>
       )}
@@ -157,14 +163,22 @@ function LeadWorkspace({
     lead.actions.edit &&
     canViewAccounts &&
     canViewContacts;
-  const showNote = canReadNotes && lead.actions.addNote;
-  const { data: notes } = useListLeadNotesQuery(
-    canReadNotes ? { leadId: lead.id, page: 1, limit: 20 } : skipToken,
+  const canCreateActivity = usePermission("ACTIVITIES", "create");
+  const showNote = canReadNotes && canCreateActivity && lead.actions.addNote;
+  const { data: timeline } = useGetTimelineInfiniteQuery(
+    canReadNotes
+      ? { entity: "LEADS", id: lead.id, show: "ACTIVITIES" }
+      : skipToken,
+    { refetchOnMountOrArgChange: true },
   );
-  const last = notes?.items[0];
+  const last = timeline?.pages[0]?.items.find(
+    (item) => item.kind === "ACTIVITY",
+  );
   const hint = leadNextStep(
     lead.status,
-    last ? { authorName: last.author.name, createdAt: last.createdAt } : null,
+    last
+      ? { type: last.type, authorName: last.author.name, at: last.at }
+      : null,
   );
   const fileInput = useRef<HTMLInputElement>(null);
   const noteRef = useRef<HTMLTextAreaElement>(null);
@@ -308,9 +322,11 @@ function LeadWorkspace({
         />
         <div className="grid min-w-0 gap-4">
           {canReadNotes && (
-            <LeadNotes
-              leadId={lead.id}
-              addNote={showNote}
+            <RecordNotes
+              entity="LEADS"
+              recordId={lead.id}
+              recordName={lead.name}
+              canAdd={showNote}
               onAttach={openUpload}
               noteRef={noteRef}
             />

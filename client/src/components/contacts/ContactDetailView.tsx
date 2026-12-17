@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { Activity, useEffect, useState } from "react";
 import Link from "next/link";
 import { format } from "date-fns";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -26,7 +26,8 @@ import { ownerSnapshot, type ReassignSnapshot } from "@/lib/ownership";
 import { ConvertedLeadRecords } from "@/components/leads/ConvertedLeadRecords";
 import { useListLeadConversionsQuery } from "@/store/api/leadConversionApi";
 import { usePermission } from "@/hooks/usePermission";
-import { RecordHistory } from "@/components/common/RecordHistory";
+import { RecordActivity } from "@/components/activities/RecordActivity";
+import { RecordNotes } from "@/components/activities/RecordNotes";
 import { useExitableDialog } from "@/hooks/useExitableDialog";
 import { useUnarchiveContact } from "@/hooks/useUnarchiveContact";
 import { isApiError } from "@/lib/api-error";
@@ -71,11 +72,8 @@ function Overview({ contact }: { contact: ContactDetail }) {
 
 function Summary({ contact }: { contact: ContactDetail }) {
   return (
-    <ContentSurface
-      aria-label="Summary"
-      className="flex flex-col gap-6 self-start"
-    >
-      <dl className="flex flex-col gap-4">
+    <ContentSurface aria-label="Summary">
+      <dl className="grid gap-4 sm:grid-cols-2">
         <Detail label="Company">
           {contact.account ? (
             <span className="flex flex-wrap items-center gap-1.5">
@@ -126,6 +124,9 @@ function Summary({ contact }: { contact: ContactDetail }) {
 }
 
 export function ContactDetailView({ id }: { id: string }) {
+  const canReadNotes = usePermission("ACTIVITIES", "view");
+  const canAddNotes = usePermission("ACTIVITIES", "create");
+  const [tab, setTab] = useState("overview");
   const canViewLeads = usePermission("LEADS", "view");
   const { currentData: conversions } = useListLeadConversionsQuery(
     { entity: "CONTACTS", id, page: 1 },
@@ -215,10 +216,34 @@ export function ContactDetailView({ id }: { id: string }) {
   }
 
   const { actions } = contact;
+  // A tab can vanish (access changed); never stay on an empty one.
+  const shownTab = tab === "lead-records" && !hasLeadRecords ? "overview" : tab;
 
   return (
-    <div className="flex flex-col gap-3">
-      <BackButton href={backHref} label="Contacts" />
+    <Tabs
+      value={shownTab}
+      onValueChange={(next) => setTab(String(next))}
+      className="min-w-0 gap-3"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <BackButton href={backHref} label="Contacts" />
+        {/* Many tabs scroll sideways here on phones, never the page. */}
+        <div className="-m-1 max-w-[calc(100%+0.5rem)] overflow-x-auto overflow-y-hidden p-1 [scrollbar-width:none]">
+          <TabsList aria-label="Contact details">
+            <TabsTrigger value="overview" className="px-3">
+              Overview
+            </TabsTrigger>
+            <TabsTrigger value="activity" className="px-3">
+              Activity
+            </TabsTrigger>
+            {hasLeadRecords ? (
+              <TabsTrigger value="lead-records" className="px-3">
+                Lead records
+              </TabsTrigger>
+            ) : null}
+          </TabsList>
+        </div>
+      </div>
       <div className="flex flex-col gap-6">
         <ContentSurface className="flex flex-col gap-4">
           {contact.archivedAt ? (
@@ -315,31 +340,45 @@ export function ContactDetailView({ id }: { id: string }) {
           </div>
         </ContentSurface>
 
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <TabsContent value="overview" keepMounted>
+          {/* Kept mounted but asleep, so a half-written note survives a look at another tab. */}
+          <Activity mode={shownTab === "overview" ? "visible" : "hidden"}>
+            <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_24rem]">
+              <div className="grid min-w-0 gap-4">
+                <ContentSurface>
+                  <Overview contact={contact} />
+                </ContentSurface>
+                <Summary contact={contact} />
+              </div>
+              {canReadNotes ? (
+                <RecordNotes
+                  key={contact.id}
+                  entity="CONTACTS"
+                  recordId={contact.id}
+                  recordName={contact.name}
+                  canAdd={canAddNotes && actions.edit}
+                />
+              ) : null}
+            </div>
+          </Activity>
+        </TabsContent>
+        <TabsContent value="activity" className="min-w-0">
           <ContentSurface>
-            <Tabs defaultValue="overview">
-              <TabsList variant="line">
-                <TabsTrigger value="overview">Overview</TabsTrigger>
-                <TabsTrigger value="history">History</TabsTrigger>
-                {hasLeadRecords && (
-                  <TabsTrigger value="lead-records">Lead records</TabsTrigger>
-                )}
-              </TabsList>
-              <TabsContent value="overview" className="pt-4">
-                <Overview contact={contact} />
-              </TabsContent>
-              <TabsContent value="history" className="min-w-0 pt-4">
-                <RecordHistory key={id} id={id} entity="CONTACTS" />
-              </TabsContent>
-              {hasLeadRecords && (
-                <TabsContent value="lead-records" className="min-w-0 pt-4">
-                  <ConvertedLeadRecords id={id} entity="CONTACTS" />
-                </TabsContent>
-              )}
-            </Tabs>
+            <RecordActivity
+              key={contact.id}
+              entity="CONTACTS"
+              id={contact.id}
+              recordName={contact.name}
+            />
           </ContentSurface>
-          <Summary contact={contact} />
-        </div>
+        </TabsContent>
+        {hasLeadRecords ? (
+          <TabsContent value="lead-records" className="min-w-0">
+            <ContentSurface>
+              <ConvertedLeadRecords id={id} entity="CONTACTS" />
+            </ContentSurface>
+          </TabsContent>
+        ) : null}
 
         <ContactFormSheet
           open={editDialog.open}
@@ -357,6 +396,6 @@ export function ContactDetailView({ id }: { id: string }) {
           onExited={archiveDialog.clear}
         />
       </div>
-    </div>
+    </Tabs>
   );
 }

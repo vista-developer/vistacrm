@@ -84,7 +84,7 @@ Global `ResponseInterceptor` and `HttpExceptionFilter` produce one envelope:
 - Never expose raw Prisma/Postgres error text; log detail with a `[module:method]` prefix
 - Unexpected failures → 500 generic message; validation → 400 with field-level message
 
-List endpoints return `{ items, total, page, limit }` inside `data` and accept `page`, `limit`, `search`, `sort`, plus module filters. Filters are plural, comma-separated lists (`ownerIds=a,b`, at most 50 values): OR inside one filter, AND between filters, and always ANDed with the scope filter.
+Timelines are the one exception: `{ items, nextCursor }` (see `common/timeline-page.ts`). All other list endpoints return `{ items, total, page, limit }` inside `data` and accept `page`, `limit`, `search`, `sort`, plus module filters. Filters are plural, comma-separated lists (`ownerIds=a,b`, at most 50 values): OR inside one filter, AND between filters, and always ANDed with the scope filter.
 
 ---
 
