@@ -84,4 +84,5 @@ The developer's already-configured shadcn theme. `client/components.json`, gener
 - Onboarding is a multi-step Dialog or Sheet (Client → Billing mode → Services → Review) using generated form, Select, RadioGroup, Calendar/Popover and Checkbox components
 - Package comparison for quotations may reuse the Starter / Essential / Premium card pattern (included/not-included rows with check/x icons) built from Card + Badge + Button
 - `/settings/reminders` is a table of rules with a Dialog editor (subject, offset, time, channels, recipients, active Switch)
+- Files on a lead, company, contact or deal use the Files card (`RecordFiles` inside `RecordFileDrop`): no upload dialog, errors shown on the file's own row
 - Upload of tax invoices/payment proofs uses an input of type file inside a Dialog with filename, size and type validation shown inline

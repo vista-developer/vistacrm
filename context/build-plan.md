@@ -116,9 +116,9 @@ Implementation order: Database schema → Auth → Roles & permissions → Users
 - [x] Done (developer decision, 2026-12-17: the developer tested it by hand and confirmed it; no per-item results reported). Server: `tsc` 0, eslint clean, `npm run build` passes, jest 418 of 418 (44 suites). Client: `npx tsc --noEmit` 0, lint 0, `npm run build` passes. One invariant-reviewer pass: no blockers; 4 should-fix, all fixed. Migration `20261217170000_add_follow_ups`. Not run: `npm run test:db`, e2e, real concurrency, `seed-dev-follow-ups.ts`. Plan: `context/plans/15-follow-ups.md`. Records: `progress-tracker.md` (2026-12-17, Feature 15).
 
 ### 16 Attachments
-- Extend private files beyond leads, decide on S3, and handle leftover files.
-- Note (from feature 10): private files on leads already exist (`LeadFiles`, stored on local disk through `StorageProvider`), so this feature covers the other records, the S3 decision and leftover files.
-- [ ] Done
+- Files on leads, companies, contacts and deals, each with a Files card. A company's, contact's or deal's card also shows the files of the records that belong to it, each with a link to where it was added. Upload with progress and Take photo on phones; rename; delete; a clean-up job for leftover content. S3 is decided against for now: a private folder on our own server (developer decision, 2026-12-17). [Feature plan](plans/16-attachments.md)
+- Note (from feature 10): leads already had private files (`LeadFiles`). They now use the same card, API and dialogs as the other records (`RecordFiles`, `attachmentsApi`); `LeadFiles` and `useLeadFiles` are removed.
+- [x] Done (developer decision, 2026-12-17: the developer was given a manual test list and replied "commit"; no per-item results were reported). Server: `tsc` 0, eslint clean, `npm run build` passes, jest 447 of 447 (47 suites). Client: `npx tsc --noEmit` 0, lint 0, `npm run build` passes. One invariant-reviewer pass: no blockers; 4 should-fix, all fixed; 12 nits, all code nits fixed except that `enableShutdownHooks()` is not called in `main.ts`, and the docs nits are done in the docs update. The fixes were checked by the runs below but not re-reviewed. Migration `20261217190000_add_attachments_to_all_records` applied to the dev DB. Not run: `npm run test:db`, e2e, real concurrency, a real client against a real server, a real PDF in preview, a real phone camera, HEIC and iPhone download. Records: `progress-tracker.md` (2026-12-17, Feature 16).
 
 ---
 

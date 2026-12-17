@@ -18,7 +18,7 @@
 | PDF generation     | pdfkit (server-side)                               | Quotation and proforma PDFs                               |
 | Domain events      | @nestjs/event-emitter                              | Decouple modules (quote accepted → onboarding, first payment → deal won) |
 | Drag and drop      | @dnd-kit/core (approved when Deals board is built) | Kanban stage moves                                        |
-| File storage       | Local VPS disk (private) or S3-compatible          | Record attachments                                        |
+| File storage       | Private folder on the server's own disk            | Record attachments                                        |
 | Language           | TypeScript strict                                  | Throughout, both apps                                     |
 
 ---
@@ -173,7 +173,9 @@ For a company move with contacts, only visible contacts of each moved company th
 
 An activity has one home: the record it was logged on (`leadId` if set, otherwise the one other link). Reading, editing and deleting it ask the home record's module and nothing else, through `RecordAccess` and `viewWhere(user)`, which leads, companies, contacts and deals all implement. A company's timeline also gathers entries of its contacts, deals and source leads, each through that module's own scope; its own branch carries `leadId: null`, because a conversion adds company and contact links to lead entries. `GET /<records>/:id/timeline` merges activities and the record's audit history with a cursor (`common/timeline-page.ts`). Only what has already happened can be logged, by people who can edit the record.
 
-Activities and Attachments use the Leads `RecordAccess` interface for scope and write locks. Note and file ids are queried with the company and the lead id. Files are saved before the metadata transaction and removed after a delete commits. Downloads stream through authenticated routes with the detected content type.
+Files follow the same one-home rule on leads, companies, contacts and deals, through the same four `RecordAccess` services (shared code in `common/authorization/record-links.ts`). A company or contact also lists the files of its contacts, deals and source leads, each through that module's own scope; links added to a lead's file by conversion never make it visible to someone who cannot see the lead. Adding a file needs the right to edit its home record. The uploader, or someone who may delete, can rename it. Deleting needs the Delete permission on the home record's module; having uploaded the file gives no right. The extension never changes.
+
+File content and database rows cannot share one transaction, so a `FileCleanup` row is written before an upload and together with a delete, and removed in the transaction that saves the file. An hourly job removes content whose row is still there. The folder is never scanned, and content that an `Attachment` row uses is kept; for that check the storage module reads `Attachment` directly, an accepted exception to module boundaries. Downloads stream through authenticated routes with the detected content type, and every open is recorded in the audit log. File names never go into the audit log or server logs. Files live on one server's disk, so only one server may run.
 
 Quick status changes send an optional `If-Match` request header containing the lead's quoted `updatedAt`. The server compares it under the lead lock and returns 412 when it changed. Undo therefore uses the version created by the original change.
 
@@ -353,7 +355,8 @@ See `db-schema.md` for the full model list and scoping rules. Summary:
 | `ReminderRule` / `ReminderEvent`                     | Configurable rules and generated, deduplicated reminder instances                                 |
 | `Activity`                                           | Type (CALL/MEETING/EMAIL/NOTE), subject, body, occurredAt, author, nullable links to core records |
 | `FollowUp`                                           | Assignee, due date, status, exactly one linked record; automatic plan steps on leads             |
-| `Attachment`                                         | Private storage key, filename, MIME, size, linked record                                          |
+| `Attachment`                                         | Private storage key, filename, MIME, size, exactly one home record                                |
+| `FileCleanup`                                        | Stored content still to be settled or removed; never returned by the API                          |
 | `Tag` / `EntityTag`                                  | Company tags applied to core records                                                              |
 | `Notification`                                       | Per-user, `(userId, dedupeKey)` unique                                                            |
 | `ImportJob`                                          | Entity, status, counts, capped row errors                                                         |
@@ -393,9 +396,9 @@ Rules the AI agent must never violate:
 - `DealStageHistory` and `AuditLog` are append-only — no update or delete paths. One exception: when undoing a lead conversion deletes a deal, that deal's whole stage history is deleted with it, in the same transaction. `AuditLog` has no exception.
 - Activities and follow-ups link to core records through typed nullable FKs. A DB CHECK gives each exactly one record. On conversion, open follow-ups that people added move to the deal; undo moves them back.
 - `FollowUpPlanService` starts and stops a lead's automatic plan inside the transaction that changes its status. It never writes `Lead`; `LeadsService` saves `nextFollowUpAt` without touching `updatedAt`.
-- Records are archived (`archivedAt`) rather than hard-deleted unless the entity explicitly allows deletion; archived records are excluded from lists and reports by default. One exception: undoing a lead conversion may permanently delete the company, contact and deal that the same conversion created, only while nothing else uses them, with an `AuditLog` row for each. Any feature that links new records to a company, contact or deal must add them to that module's `undoFacts`.
+- Records are archived (`archivedAt`) rather than hard-deleted unless the entity explicitly allows deletion; archived records are excluded from lists and reports by default. One exception: undoing a lead conversion may permanently delete the company, contact and deal that the same conversion created, only while nothing else uses them, with an `AuditLog` row for each. Any feature that links new records to a company, contact or deal must add them to that module's `undoFacts` (files are included).
 - Money uses `Decimal`, never floats. Forecast = sum(amount × stage probability) over open deals.
-- Attachments stream only after permission + scope checks on the parent record.
+- Attachments stream only after permission + scope checks on the parent record. Stored content is only written or removed with a `FileCleanup` row to settle it.
 - Reminder and notification fan-out is idempotent through `(userId, dedupeKey)`.
 - External calls (storage, queue, email) are wrapped in try/catch; one failure never crashes a whole request.
 - Frontend components never call `fetch`/`axios` directly; Redux slices never hold server data.

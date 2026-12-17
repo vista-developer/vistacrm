@@ -162,7 +162,7 @@ Kanban drag-and-drop uses optimistic cache updates with rollback on error.
 | `DATABASE_URL`             | `server` — Prisma             |
 | `JWT_ACCESS_SECRET`        | `server` — auth               |
 | `REDIS_URL`                | `server` — BullMQ             |
-| `STORAGE_PATH` / `STORAGE_BUCKET_URL` | `server` — attachments, imports |
+| `STORAGE_PATH` | `server` — attachments, imports. Private folder; required and absolute in production |
 | `CLIENT_URL`               | `server` — CORS, cookies and links in emails |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_FROM` | `server` — mail transport. Set together; required in production. Port 465 uses implicit TLS, other ports use STARTTLS |
 | `SMTP_USER` / `SMTP_PASS` | `server` — SMTP auth, optional, set together |

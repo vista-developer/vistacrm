@@ -36,6 +36,26 @@ Newest entries first. Each entry: date, what changed, validation performed (test
 - Validation: tests run, typecheck/lint/build results, manual checks. State explicitly what was NOT verified.
 ```
 
+## 2026-12-17 - Feature 16: Attachments
+
+- Built one Files card on the Overview of every lead, company, contact and deal (`client/src/components/files/`: `RecordFiles`, `RecordFileDrop`, `FileRow`, `UploadRow`, `RenameFileDialog`, `DeleteFileDialog`, `FilePreviewDialog`; `client/src/hooks/useRecordFiles.ts`, `client/src/store/api/attachmentsApi.ts`, `client/src/lib/upload-fetch.ts`, `client/src/lib/download.ts`, `client/src/lib/attachments.ts`, `client/src/components/ui/progress.tsx` from the shadcn CLI). A company's, contact's or deal's card also shows the files of the records that belong to it, each with a link to where it was added. Files can be opened, downloaded, renamed and deleted. Uploads take several files, one after another, with a progress bar, Retry and Cancel; on a phone, Take photo. The note box's paperclip adds files to the record. Server: `server/src/attachments/` (controller, service, access rules, file type check with the macro refusal), `server/src/storage/` (`FileCleanupService`, the clean-up job for leftover content), `server/src/common/authorization/record-links.ts` (the record-link rules, shared with activities). Migration `20261217190000_add_attachments_to_all_records` (raw SQL, with the Prisma change): `Attachment.dealId`, the `Attachment_one_home` check and the `FileCleanup` table. `LeadFiles`, `useLeadFiles` and `leadAttachmentsApi.ts` are removed. The full file list was not supplied; this list is partial.
+- Decisions:
+  - Files stay in a private folder on our own server (`STORAGE_PATH`), with no S3, and the app runs on one server only (plan 16 section 9, question 1, developer, 2026-12-17). Production set-up is in the go-live list under Open decisions.
+  - File names are not written to history or the audit log. History shows the kind ("deleted a PDF"). Every open and download is recorded (questions 2 and 3, developer, 2026-12-17). This changes the lead history from feature 10, which showed names.
+  - 100 files per record, 10 MB each (question 5). Service staff cannot upload yet; that waits for feature 24 (question 4).
+  - Developer change after the plan: staff cannot delete files, not even their own uploads. Delete needs the Delete permission on the record's module, which only Admin and Super Admin have in the seeded roles. Renaming your own upload stays allowed.
+  - Content that is no longer needed is removed by a record written before each upload and before each delete, not by scanning the folder. A file with no row is left alone and is not deleted.
+- Validation:
+  - Server: `tsc` 0, eslint clean, `npm run build` passes, jest 447 of 447 (47 suites). Spec files found in the tree: `file-type`, `record-links`, `attachment-access`, `file-cleanup` and `local-disk-storage`. The audit spec was not checked.
+  - Client: `npx tsc --noEmit` 0, lint 0, `npm run build` passes.
+  - Migration `20261217190000_add_attachments_to_all_records` applied to the dev DB.
+  - Real services on the dev DB, in rolled-back transactions, with row counts unchanged afterwards: file types and macro files refused; size limits; rights per role and for another tenant; conversion and undo with and without the person's own files; archive; a full disk; a failed transaction; a lost commit answer; the clean-up job; the 100-file limit; paging; no file names or storage keys in audit rows or logs.
+  - Browser, headless, with a fake API, at desktop width and at 390 px: upload intact; retry after a 401; progress; cancel; the upload continues on the Activity tab; the drop cover; rename; delete; focus return; image preview; the phone menu.
+  - invariant-reviewer, one pass: no blockers; 4 should-fix, all fixed; 12 nits, all code nits fixed except that `enableShutdownHooks()` is not called in `server/src/main.ts`. The docs nits are done in this docs update. The fixes were checked by the runs above but not re-reviewed.
+  - Manual: the developer was given the manual test list and replied "commit" (2026-12-17). No per-item results were reported, so none are claimed.
+  - NOT verified: `npm run test:db`; e2e; real concurrency; a real client against a real server; a real PDF in preview; a real phone camera, HEIC and iPhone download; which plan section 7 unit specs were written beyond the files named above; the upload of exactly 10 MB.
+  - Status: `[x]` in `build-plan.md`.
+
 ## 2026-12-17 - Feature 15: Follow-ups
 
 - Built follow-ups as one concept: a `FollowUp` (call, WhatsApp, email, meeting or other; a date, and all day or a time) on a lead, company, contact or deal. It has a card on each record's Overview and a `/follow-ups` list. A new lead marked Attempted to contact or Contacted gets an automatic plan (Day 1 to 5 by default, Saturday and Sunday off, set under Settings > Follow-ups). Finishing a follow-up can log it, set No answer or Reached them on the lead, and plan the next one. `Lead.nextFollowUpAt` feeds the lead header, list sort and filter, and the board card. Convert, undo, archive, reassign and handover carry open follow-ups. `WHATSAPP` is added as an activity type. The permission module stays `TASKS`, labelled "Follow-ups". Migration `20261217170000_add_follow_ups`. Plan: `context/plans/15-follow-ups.md`.
@@ -366,7 +386,8 @@ Newest entries first. Each entry: date, what changed, validation performed (test
 - Leads and deals UI round (2026-12-17; not a build-plan feature): StepPath, DatePicker, PhoneInput everywhere, convert dialog redesign (deal always created), lead status JUNK. One invariant-reviewer pass: no blockers, all findings fixed (see its entry; the fixes were not re-reviewed).
 - Feature 14 (Activities & Timeline) is marked done on the developer's decision (2026-12-17): "14 is done". One invariant-reviewer pass with no blockers; one nit left open (two components in `ActivityEntry.tsx`), and the post-plan layout changes were not re-reviewed. Its `test:db`, e2e and concurrency checks are not run (see Open decisions).
 - Feature 15 (Follow-ups) is marked done on the developer's test and confirmation (2026-12-17). One invariant-reviewer pass with no blockers; 4 should-fix, all fixed; four open review items are listed under Open decisions. `test:db`, e2e, concurrency and the dev seed are not run (see Open decisions).
-- Next: 16 Attachments.
+- Feature 16 (Attachments) is marked done on the developer's decision (2026-12-17): the developer was given the manual test list and replied "commit". One invariant-reviewer pass with no blockers; 4 should-fix, all fixed. No per-item manual results were reported. Its `test:db`, e2e, concurrency and real-client checks are not run (see Open decisions).
+- Next: 17 Reminder Engine Core.
 
 ## Open decisions
 
@@ -376,7 +397,9 @@ Newest entries first. Each entry: date, what changed, validation performed (test
 - Exact UAE VAT/tax-invoice rules for invoice timing and content (confirm with the firm's accountants)
 - Which quotation/proforma/invoice template layout and numbering formats to use
 - Default reminder rule set (offsets, recipients) to seed
-- Lead attachments are stored on the server's local disk (`STORAGE_PATH`, required and absolute in production) through `StorageProvider`. S3 remains a decision for feature 16.
+- Feature 16 go-live list, before the first real client document goes in: (1) `STORAGE_PATH` is a private folder on an encrypted disk; (2) that folder is backed up daily, after the database backup; (3) the proxy in front of the server accepts 11 MB uploads; (4) one server only, because a second server would not see the folder.
+- Feature 16 additions to the combined test pass (before real data goes in): the deferred list in plan 16 section 7 (every attachment route per built-in role and scope; other-tenant and wrong-record ids; the `Attachment_one_home` check; response headers; the races in section 5.5; the clean-up job with two servers; an upload of exactly 10 MB); the plan 16 section 7 unit specs not confirmed above; `test:db` and e2e for attachments; real concurrency; a real client against a real server; a real PDF in preview; a real phone camera, HEIC and iPhone download. The scripted run covered a lost commit answer, a full disk and the 100-file limit, but not as automated tests.
+- Feature 16 open item: `enableShutdownHooks()` is not called in `server/src/main.ts` (reviewer nit, left open).
 - Feature 11, unanswered: should coloured badges also be used for company statuses?
 - Feature 11, unanswered: should a lead's tags be copied to the new company and contact on conversion?
 - Feature 01 plan questions still open, non-blocking: permission modules for pipelines, audit log, dashboard and templates; `Company.timezone`; server tsconfig not strict; UUID and timestamptz conventions. Source: `context/plans/01-database-schema.md` section 9. (Answered and removed from this list: password policy, resolved in feature 02; client `src/` layout, resolved in `CLAUDE.md` on 2026-12-14; `Team.managerId` required and single `name` field, resolved in feature 04 on 2026-12-14; lead sources and tags permission, resolved in feature 09 on 2026-12-16 as `LEADS.configure`.)

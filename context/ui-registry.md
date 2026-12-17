@@ -1025,12 +1025,12 @@ Last updated: 2026-12-17
 | Background / border / radius | Header and main panel are `ContentSurface`s; the summary is a sibling `aside`, not nested |
 | Primary text | Name `h2` `text-2xl font-semibold tracking-tight break-words`, the page's record heading (the header title stays "Accounts"/"Companies" via `PAGE_META`) |
 | Secondary text | Header meta `text-sm text-muted-foreground`; field labels `dt text-xs text-muted-foreground`; "Not set" `text-muted-foreground` |
-| Spacing | Tab row `flex flex-wrap items-center justify-between gap-3`: `BackButton` left, `TabsList` right; Overview grid `grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_24rem]` (details and summary left, `RecordNotes` right); field grid `grid gap-4 sm:grid-cols-2` |
+| Spacing | Tab row `flex flex-wrap items-center justify-between gap-3`: `BackButton` left, `TabsList` right; Overview grid `grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_24rem]` (details and summary left; follow-ups, notes and files right); field grid `grid gap-4 sm:grid-cols-2` |
 | Interactive states | Actions `outline` (Edit, Archive, Unarchive), shown per `actions`; `TabsList` in the default pill style (as leads and deals), `aria-label` "Company details", "Contact details", "Deal details" or "Lead details"; tabs scroll sideways inside their own box on phones |
 | Feedback | "Archived" `Badge variant="outline"`; load error or 404 in `Alert variant="destructive"` with a link back to the list (secondary button); loading `Skeleton` with `aria-label="Loading company"` |
 | Accent | Tags are `TagBadge` (coloured when the tag has a colour); status uses `AccountStatusBadge` |
 
-**Pattern notes:** The header card stays visible on every tab. Tabs by record (feature 14): Companies are Overview, Activity, Contacts, Deals and Lead records; Contacts are Overview, Activity and Lead records; Deals are Overview and Activity; Leads are Overview and Activity. Contacts, Deals and Lead records are shown only when the reader can use them, and a tab that disappears falls back to Overview. Overview: the details (a definition list) on the left, then, on a company or contact, the Summary (owner, created by and date, tags, parent, shown as "outside your scope" when hidden, and child companies as links). `RecordNotes` is on the right at 24rem. Activity is `RecordActivity`, the timeline only, with no composer. On a deal, the Overview also has the Lead card (`DealLead`) and the stage history. On a lead, the left column is `LeadNeeds` and the right column is `RecordNotes` with `LeadFiles` under it; the composer's attach button opens the upload. The Back link (`BackButton`) sits left of the tabs and uses `useListReturnUrl` for the list it came from ("/companies" on a company). Do not add empty tabs or a second note box.
+**Pattern notes:** The header card stays visible on every tab. Tabs by record (feature 14): Companies are Overview, Activity, Contacts, Deals and Lead records; Contacts are Overview, Activity and Lead records; Deals are Overview and Activity; Leads are Overview and Activity. Contacts, Deals and Lead records are shown only when the reader can use them, and a tab that disappears falls back to Overview. Overview: the details (a definition list) on the left, then, on a company or contact, the Summary (owner, created by and date, tags, parent, shown as "outside your scope" when hidden, and child companies as links). The right column is 24rem: `RecordFollowUps` (when shown), `RecordNotes`, then `RecordFiles`. The whole Overview is one `RecordFileDrop`. Activity is `RecordActivity`, the timeline only, with no composer. On a deal, the Overview also has the Lead card (`DealLead`) and the stage history. On a lead, the left column is `LeadNeeds`. The Back link (`BackButton`) sits left of the tabs and uses `useListReturnUrl` for the list it came from ("/companies" on a company). Do not add empty tabs or a second note box.
 
 ### ContactTable
 
@@ -1261,12 +1261,151 @@ Files: `client/src/components/leads/LeadHeader.tsx`, `LeadStatusPath.tsx`, `Lead
 
 The header gives the name, contact actions and status path the most space. Form answers are plain text in a definition list, with long values taking the full width. The mobile action bar sits above the bottom navigation and hides when a text field has focus. Status steps use short neutral labels and a progress line.
 
-### Lead private files
+### RecordFiles (Files card)
 
-Files: `client/src/components/leads/LeadFiles.tsx`, `FilePreviewDialog.tsx`, `client/src/hooks/useLeadFiles.ts`, `client/src/lib/download.ts`
+Files: `client/src/components/files/RecordFiles.tsx`
 Last updated: 2026-12-17
 
-Lead notes moved to the activity timeline in feature 14 (`RecordNotes`, `ActivityComposer`, `ActivityTimeline`); the old `LeadNotes` and `LeadActivity` are removed. Files upload sequentially with an independent status and Retry per file. File preview uses an authenticated object URL and revokes it when the dialog closes or the page is hidden. Downloads use the same authenticated URL.
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `ContentSurface` with `min-w-0` |
+| Primary text | Heading "Files" `text-lg font-semibold tracking-tight` (focusable, for focus return) |
+| Secondary text | "No files yet" and "Drop files here or use Upload" `text-sm text-muted-foreground` (the second only with a mouse); "Page n of m" `text-sm text-muted-foreground` |
+| Spacing | Rows in `divide-y divide-border/60`; heading row `flex items-center justify-between gap-2` |
+| Interactive states | Outline "Upload" `sm` when `canUpload` (on a touch screen, a menu with "Take photo" and "Choose files"); "Show more" ghost; "Newer" and "Older" outline when there is more than one page |
+| Feedback | "Files could not be loaded" with Retry; `Skeleton` while loading; `role="status"` regions for upload progress and for "File renamed" or "File deleted" |
+| Accent | Type icon colour from `fileKind` |
+
+**Pattern notes:** The Files card on each record's Overview, in the right column below the notes. It must sit inside a `RecordFileDrop` (it reads `useFilePicker` and renders nothing outside it). It shows the record's own files and, on a company or contact, those of the records that belong to it. Rename and Delete follow each file's `actions`. Do not add a Files tab. Files of another record show "on the deal …" or "from the lead …" as links.
+
+### RecordFileDrop
+
+Files: `client/src/components/files/RecordFileDrop.tsx` (exports `RecordFileDrop`, `useFilePicker`)
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Wrapper `relative min-w-0` plus the caller's class; drop cover `border-2 border-dashed border-primary rounded-2xl` with a `bg-background` label |
+| Primary text | Cover label "Drop to attach" `text-lg font-semibold` |
+| Secondary text | None |
+| Spacing | The caller sets the grid; the cover is `fixed inset-4` |
+| Interactive states | No drop and no cover without `files.canUpload`. Hidden file inputs (`aria-hidden`, not tabbable): several files, and a photo input with `accept="image/jpeg"` and `capture="environment"` |
+| Feedback | The cover shows while files are dragged over the record and ends 400 ms after the last `dragover`, or on drop. Other drags (text, links) never show it |
+| Accent | Primary (dashed border) |
+
+**Pattern notes:** Wraps a record's whole Overview (company, contact, deal and lead). It gives `useFilePicker()` to the card and to the note box's paperclip (`ActivityComposer`), so each record has one set of inputs. Accepted types come from `ACCEPT_ATTRIBUTE` in `lib/attachments.ts`. Do not add a second drop area inside it.
+
+### FileRow
+
+Files: `client/src/components/files/FileRow.tsx`
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None; the card divides the rows |
+| Primary text | File name as a `Button variant="link"` `text-sm font-medium wrap-anywhere`, the row's first control |
+| Secondary text | "size · uploader · time" `text-xs text-muted-foreground`, the time `whitespace-nowrap`; "on the deal …" or "from the lead …" `text-xs` |
+| Spacing | `flex items-start gap-2 py-2.5`; menu button `-my-1 -me-1.5` |
+| Interactive states | The name opens a preview or downloads (`aria-label` "Preview" or "Download" plus the name). Menu (`icon-sm` ghost, "Actions for <name>"): Download; Rename if `actions.rename`; Delete if `actions.delete` (`destructive`) |
+| Feedback | `aria-busy` while the file is being opened |
+| Accent | Coloured type icon from `fileKind` |
+
+**Pattern notes:** One stored file in the card. The link to its home record appears only when the file was added to another record. The menu follows `actions`, never the role name.
+
+### UploadRow
+
+Files: `client/src/components/files/UploadRow.tsx`
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None; a `li` in the card's list |
+| Primary text | File name `text-sm font-medium wrap-anywhere` |
+| Secondary text | "Waiting", "42%" or "Saving…" `text-xs text-muted-foreground tabular-nums`; the error `text-xs text-destructive` with `role="alert"` |
+| Spacing | `flex items-start gap-2`; the bar sits below with `mt-1.5` |
+| Interactive states | Cancel while queued or sending (not once saving). After a failure, Retry (only when the file passes `checkFile`) and Dismiss; ghost `sm` buttons with labels that name the file |
+| Feedback | `Progress` bar (track height `h-1`) while sending. The percent is shown, not announced |
+| Accent | Coloured type icon |
+
+**Pattern notes:** One upload from choosing until saved. Files go one after another, so a row waits its turn, and one failure does not stop the rest. A stopped upload may still have been saved by the server, so the list reloads after a cancel.
+
+### RenameFileDialog and DeleteFileDialog
+
+Files: `client/src/components/files/RenameFileDialog.tsx`, `client/src/components/files/DeleteFileDialog.tsx`
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Rename: `Dialog` `sm:max-w-md`. Delete: `AlertDialog` default |
+| Primary text | "Rename file"; "Delete this file?" (`AlertDialogTitle`) |
+| Secondary text | Delete names the file, `wrap-anywhere`: "… will be permanently deleted. This cannot be undone." Rename's "file type stays the same" is screen-reader only |
+| Spacing | Rename form `grid gap-4`, field `grid gap-2` |
+| Interactive states | Rename: one field, the extension shown as fixed text in an `InputGroup`; Cancel (outline) and a solid **Save**. Delete: Cancel and a destructive "Delete file" ("Deleting…" while saving) |
+| Feedback | `role="alert"` under the field (rename) or the text (delete). Closing is blocked while saving |
+| Accent | Destructive button, Delete only |
+
+**Pattern notes:** Rename keeps the stored extension and sends only the base name; the same name just closes. Delete is permanent (there is no bin) and says so. Both keep the file in state until the dialog has closed, so the text does not go blank. `RecordFiles` moves focus back to the row, or to the heading, when they close.
+
+### FilePreviewDialog
+
+Files: `client/src/components/files/FilePreviewDialog.tsx` (moved from `components/leads`)
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `DialogContent` `gap-4 p-4 sm:max-w-3xl sm:p-6` |
+| Primary text | File name as `DialogTitle`, `wrap-anywhere` |
+| Secondary text | Screen-reader description "File preview" |
+| Spacing | Header `pe-8`; title and Download share a wrapping row |
+| Interactive states | Outline "Download" `sm` with the download icon; it reuses the same object URL |
+| Feedback | PDF in an `iframe` `h-[70dvh]`; images `max-h-[70dvh]` |
+| Accent | None |
+
+**Pattern notes:** Shows PDFs and images from an object URL that `useRecordFiles.open` makes. The caller revokes that URL when `onClose` runs. On a phone, or for a narrow window, a PDF downloads instead of opening here. The dialog keeps the last preview until it has closed.
+
+### useRecordFiles
+
+Files: `client/src/hooks/useRecordFiles.ts` (exports `useRecordFiles`, type `RecordFiles`, `UploadItem`, `FILES_PAGE`)
+Last updated: 2026-12-17
+
+A hook, not a visual pattern; the look is in `RecordFiles`, `UploadRow` and `FileRow`.
+
+**Pattern notes:** Held by the record page (lead, company, contact, deal) and passed to `RecordFileDrop` and `RecordFiles`, so uploads keep going while the Activity tab is open. The queue runs one file at a time, and each file is sent to the record it was chosen for. The first 10 files show; "Show more" adds 10 up to 100; beyond 100, "Newer" and "Older" page the list. When the page is left for good, the running upload stops and the rest are marked "Try again", because their `File` objects are still held. Uploads are React state, not RTK Query state.
+
+### lib/upload-fetch.ts
+
+Files: `client/src/lib/upload-fetch.ts` (exports `uploadAwareFetch`, `registerUploadProgress`, `UPLOAD_PROGRESS_HEADER`)
+Last updated: 2026-12-17
+
+A helper, not a visual pattern.
+
+**Pattern notes:** `fetch` cannot report upload progress. `baseApi` passes `uploadAwareFetch` as `fetchFn` for every request, but only a request with the progress header (`x-upload-progress-key`) goes through `XMLHttpRequest`; it is answered with a normal `Response`, so token refresh and error handling stay the same. The header is never sent to the network. The body is read again on each send, so a retry after a token refresh sends the whole file. Only the upload path registers a key; no component calls the function directly.
+
+### lib/download.ts
+
+Files: `client/src/lib/download.ts` (exports `clickDownload`, `downloadObjectUrl`)
+Last updated: 2026-12-17
+
+A helper, not a visual pattern.
+
+**Pattern notes:** `downloadObjectUrl` starts a download from an object URL and keeps the URL for 60 seconds, because iPhones ask before saving and read the file only after the answer. `clickDownload` does not revoke the URL; the caller does. Downloads and previews both use the authenticated object URL made by `useRecordFiles.open`.
+
+### Progress (shadcn)
+
+Files: `client/src/components/ui/progress.tsx` (added with the shadcn CLI; not edited)
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Track `bg-muted rounded-4xl`, height set by the caller; indicator `bg-primary` |
+| Primary text | None |
+| Secondary text | None |
+| Spacing | `flex flex-wrap gap-3` on the root (`UploadRow` sets `gap-0`) |
+| Interactive states | None (read only). `UploadRow` gives the root an `aria-label` |
+| Feedback | Value 0 to 100 |
+| Accent | Primary |
+
+**Pattern notes:** Used for an upload in progress in `UploadRow`, with the track set to `h-1` through `[&_[data-slot=progress-track]]:h-1`. Do not edit `components/ui`.
 
 ### LeadStatusBadge
 
@@ -1453,7 +1592,7 @@ Last updated: 2026-12-17
 | Feedback | Loading `Skeleton h-16`; error `Alert variant="destructive"` "Could not load the converted leads." with Retry |
 | Accent | None |
 
-**Pattern notes:** Used by `AccountDetailView` (`entity="ACCOUNTS"`) and `ContactDetailView` (`entity="CONTACTS"`), on the "Lead records" tab. For the selected lead it shows its files, embedded (`LeadFiles` with `embedded`). The lead's notes and calls are in the lead's Activity tab, so they are not repeated here (feature 14). Do not add a write action here.
+**Pattern notes:** Used by `AccountDetailView` (`entity="ACCOUNTS"`) and `ContactDetailView` (`entity="CONTACTS"`), on the "Lead records" tab. Each lead shows its name and **Open lead**. Its files are in the Files card (`RecordFiles`) on the company's or contact's Overview, with a link back to the lead (feature 16). The lead's notes and calls are in the lead's Activity tab, so they are not repeated here (feature 14). Do not add a write action here.
 
 ### UndoConversionDialog
 
@@ -1806,11 +1945,11 @@ Last updated: 2026-12-17
 | Primary text | Note field, `aria-label="Write a note"` |
 | Secondary text | Status text while the note saves |
 | Spacing | Stack; the log buttons sit in a row under the note |
-| Interactive states | "Add note" is the default (primary) button, "Saving…" while busy; "Log call", "Log meeting" and "Log email" are outline buttons with `aria-label` "Log call" and so on; Ctrl or Cmd plus Enter adds the note; the attach-files button shows only when `onAttach` is given (leads) |
+| Interactive states | "Add note" is the default (primary) button, "Saving…" while busy; "Log call", "Log meeting" and "Log email" are outline buttons with `aria-label` "Log call" and so on; Ctrl or Cmd plus Enter adds the note; the attach-files button shows when the record's file drop area gives the picker and the person may add files (`useFilePicker`) |
 | Feedback | The draft stays when saving fails |
 | Accent | Primary button only |
 
-**Pattern notes:** Props: `entity`, `recordId`, `noteRef?`, `onAttach?`, `onLog(type)`. A note is saved at once (`ActivityType` `NOTE`). A call, meeting or email goes to `onLog`, which opens `ActivityDialog`. Used by `RecordNotes` only: the Activity tab has no composer, so each record has one note box.
+**Pattern notes:** Props: `entity`, `recordId`, `noteRef?`, `onLog(type)`. A note is saved at once (`ActivityType` `NOTE`). A call, meeting or email goes to `onLog`, which opens `ActivityDialog`. Used by `RecordNotes` only: the Activity tab has no composer, so each record has one note box.
 
 ### ActivityDialog
 
@@ -1878,7 +2017,7 @@ Last updated: 2026-12-17
 | Feedback | Error alert "Could not load notes and calls." with Retry; a later page's failure reads "Could not load more." and keeps the rows |
 | Accent | None |
 
-**Pattern notes:** The Overview panel on each record (feature 14). Props: `entity`, `recordId`, `recordName`, `canAdd`, `onAttach?`, `noteRef?`. Reads activities only (`show: "ACTIVITIES"`), with `refetchOnMountOrArgChange`. Changes stay on the Activity tab. Callers pass `canAdd` from the record's rule: `ACTIVITIES` create and `actions.edit` on a company, contact or deal; `showNote` on a lead. Keep one `RecordNotes` per page.
+**Pattern notes:** The Overview panel on each record (feature 14). Props: `entity`, `recordId`, `recordName`, `canAdd`, `noteRef?`. Reads activities only (`show: "ACTIVITIES"`), with `refetchOnMountOrArgChange`. Changes stay on the Activity tab. Callers pass `canAdd` from the record's rule: `ACTIVITIES` create and `actions.edit` on a company, contact or deal; `showNote` on a lead. Keep one `RecordNotes` per page.
 
 ### RecordActivity
 
@@ -1895,7 +2034,7 @@ Last updated: 2026-12-17
 | Feedback | `section aria-label="Activity"` with `tabIndex={-1}` as the focus fallback |
 | Accent | None |
 
-**Pattern notes:** The Activity tab of every record (feature 14): the timeline only, with no composer, so the composer is never on the tab. Props: `entity`, `id`, `recordName`. On a lead it blocks a dropped file from making the browser open it (`dragover` and `drop` on `window`).
+**Pattern notes:** The Activity tab of every record (feature 14): the timeline only, with no composer, so the composer is never on the tab. Props: `entity`, `id`, `recordName`. On every record it blocks a dropped file from making the browser open it (`dragover` and `drop` on `window`).
 
 ### HistoryEntry
 
