@@ -17,6 +17,7 @@ import {
 import { LeadHeader } from "@/components/leads/LeadHeader";
 import { LeadNeeds } from "@/components/leads/LeadNeeds";
 import { LeadNotes } from "@/components/leads/LeadNotes";
+import { UndoConversionDialog } from "@/components/leads/UndoConversionDialog";
 import { UnqualifyLeadDialog } from "@/components/leads/UnqualifyLeadDialog";
 import { ReassignDialog } from "@/components/ownership/ReassignDialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -30,7 +31,11 @@ import { usePermission } from "@/hooks/usePermission";
 import { useUnarchiveLead } from "@/hooks/useUnarchiveLead";
 import { isApiError } from "@/lib/api-error";
 import { ACCEPT_ATTRIBUTE } from "@/lib/attachments";
-import { leadNextStep, type LeadPathStatus } from "@/lib/leads";
+import {
+  leadNextStep,
+  type LeadClosedStatus,
+  type LeadPathStatus,
+} from "@/lib/leads";
 import { useListReturnUrl } from "@/lib/list-return";
 import { ownerSnapshot, type ReassignSnapshot } from "@/lib/ownership";
 import { useListLeadNotesQuery } from "@/store/api/leadNotesApi";
@@ -171,8 +176,12 @@ function LeadWorkspace({
   const { unarchive, isLoading: unarchiving } = useUnarchiveLead();
   const edit = useExitableDialog<{ focusField?: LeadFormField }>();
   const [converting, setConverting] = useState(false);
+  const [undoing, setUndoing] = useState(false);
   const archive = useExitableDialog<LeadDetail>();
-  const unqualify = useExitableDialog<LeadDetail>();
+  const unqualify = useExitableDialog<{
+    lead: LeadDetail;
+    to: LeadClosedStatus;
+  }>();
   const reassign = useExitableDialog<ReassignSnapshot>();
   const { hide: hideEdit } = edit;
   const { hide: hideArchive } = archive;
@@ -198,6 +207,7 @@ function LeadWorkspace({
       window.removeEventListener("drop", protect);
       hideEdit();
       setConverting(false);
+      setUndoing(false);
       hideArchive();
       hideReassign();
       hideUnqualify();
@@ -207,7 +217,10 @@ function LeadWorkspace({
     };
   }, [hideEdit, hideArchive, hideReassign, hideUnqualify]);
 
-  async function saveStatus(status: LeadPathStatus, expected?: "NEW") {
+  async function saveStatus(
+    status: LeadPathStatus,
+    expected?: "NEW",
+  ) {
     if (statusLock.current || status === lead.status) return;
     statusLock.current = true;
     setStatusBusy(true);
@@ -281,11 +294,12 @@ function LeadWorkspace({
         onEdit={(focusField) => edit.show({ focusField })}
         onConvert={canConvert ? () => setConverting(true) : undefined}
         onReassign={() => reassign.show(ownerSnapshot("LEADS", [lead]))}
+        onUndoConversion={() => setUndoing(true)}
         onArchive={() => archive.show(lead)}
         onUnarchive={() => void unarchive(lead)}
         onContact={afterContact}
         onChangeStatus={(status) => void saveStatus(status)}
-        onUnqualify={() => unqualify.show(lead)}
+        onUnqualify={(to) => unqualify.show({ lead, to })}
       />
       <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_24rem]">
         <LeadNeeds
@@ -339,6 +353,13 @@ function LeadWorkspace({
           onClose={() => setConverting(false)}
         />
       )}
+      {undoing && (
+        <UndoConversionDialog
+          lead={lead}
+          open={undoing}
+          onClose={() => setUndoing(false)}
+        />
+      )}
       <LeadFormSheet
         open={edit.open}
         session={edit.session}
@@ -358,7 +379,8 @@ function LeadWorkspace({
       <UnqualifyLeadDialog
         open={unqualify.open}
         session={unqualify.session}
-        lead={unqualify.value}
+        lead={unqualify.value?.lead ?? null}
+        to={unqualify.value?.to ?? "UNQUALIFIED"}
         onClose={unqualify.hide}
         onExited={unqualify.clear}
       />

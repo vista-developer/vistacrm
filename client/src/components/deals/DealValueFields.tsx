@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/select";
 import { BILLING_INTERVALS, BILLING_INTERVAL_LABEL } from "@/lib/deals";
 import { currencyLabel } from "@/lib/money";
+import { cn } from "@/lib/utils";
 import { useListCurrencyOptionsQuery } from "@/store/api/settingsApi";
 import type { BillingInterval } from "@/types";
 
@@ -42,6 +43,8 @@ export function DealValueFields({
   disabled,
   keepCurrency,
   onChange,
+  className,
+  gridClassName,
 }: {
   idPrefix: string;
   value: DealValueState;
@@ -50,6 +53,10 @@ export function DealValueFields({
   /** The currency the deal already has. */
   keepCurrency?: string;
   onChange: (patch: Partial<DealValueState>) => void;
+  /** For the wrapper, so a parent grid can place it. */
+  className?: string;
+  /** Replaces the three-column row, for a parent with its own columns. */
+  gridClassName?: string;
 }) {
   const options = useListCurrencyOptionsQuery();
   const { data } = options;
@@ -79,15 +86,23 @@ export function DealValueFields({
     label: BILLING_INTERVAL_LABEL[v],
   }));
 
+  // Only a repeating price needs the explanation.
+  const showHint = value.billingInterval !== "ONE_TIME";
   const amountId = `${idPrefix}-amount`;
   const currencyId = `${idPrefix}-currency`;
   const intervalId = `${idPrefix}-billingInterval`;
 
   return (
-    <div className="grid gap-3">
-      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,11rem)_minmax(0,9rem)]">
+    <div className={cn("grid gap-3", className)}>
+      <div
+        className={cn(
+          "grid gap-4",
+          gridClassName ??
+            "sm:grid-cols-[minmax(0,1fr)_minmax(0,11rem)_minmax(0,9rem)]",
+        )}
+      >
         <Field
-          className="max-sm:col-span-2"
+          className="gap-1.5 max-sm:col-span-2"
           data-invalid={errors.amount ? true : undefined}
         >
           <FieldLabel htmlFor={amountId}>Value</FieldLabel>
@@ -99,7 +114,11 @@ export function DealValueFields({
             value={value.amount}
             disabled={disabled}
             aria-invalid={errors.amount ? true : undefined}
-            aria-describedby={`${amountId}-hint${errors.amount ? ` ${amountId}-error` : ""}`}
+            aria-describedby={
+              [showHint && `${amountId}-hint`, errors.amount && `${amountId}-error`]
+                .filter(Boolean)
+                .join(" ") || undefined
+            }
             onChange={(e) => onChange({ amount: e.target.value })}
             className="tabular-nums"
           />
@@ -109,7 +128,7 @@ export function DealValueFields({
             </FieldError>
           ) : null}
         </Field>
-        <Field data-invalid={errors.currency ? true : undefined}>
+        <Field className="gap-1.5" data-invalid={errors.currency ? true : undefined}>
           <FieldLabel htmlFor={currencyId}>Currency</FieldLabel>
           <Select
             value={value.currency === "" ? null : value.currency}
@@ -127,17 +146,22 @@ export function DealValueFields({
                 errors.currency ? `${currencyId}-error` : undefined
               }
             >
-              <SelectValue
-                placeholder={
-                  data
-                    ? "Choose a currency"
-                    : options.isError
-                      ? "Not available"
-                      : "Loading…"
+              {/* Closed: the code only. The list shows code and name. */}
+              <SelectValue>
+                {(selected: string | null) =>
+                  selected
+                    ? selected === offCurrency
+                      ? `${selected} (turned off)`
+                      : selected
+                    : data
+                      ? "Choose a currency"
+                      : options.isError
+                        ? "Not available"
+                        : "Loading…"
                 }
-              />
+              </SelectValue>
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent className="w-max max-w-[calc(100vw-2rem)] min-w-(--anchor-width)">
               {items.map((item) => (
                 <SelectItem key={item.value} value={item.value}>
                   {item.label}
@@ -151,7 +175,10 @@ export function DealValueFields({
             </FieldError>
           ) : null}
         </Field>
-        <Field data-invalid={errors.billingInterval ? true : undefined}>
+        <Field
+          className="gap-1.5"
+          data-invalid={errors.billingInterval ? true : undefined}
+        >
           <FieldLabel htmlFor={intervalId}>Billing period</FieldLabel>
           <Select
             value={value.billingInterval}
@@ -187,9 +214,11 @@ export function DealValueFields({
           ) : null}
         </Field>
       </div>
-      <p id={`${amountId}-hint`} className="text-xs text-muted-foreground">
-        Price for one period, for example one month.
-      </p>
+      {showHint ? (
+        <p id={`${amountId}-hint`} className="text-xs text-muted-foreground">
+          Price for one period, for example one month.
+        </p>
+      ) : null}
       {options.isError && !data ? (
         <div
           role="alert"

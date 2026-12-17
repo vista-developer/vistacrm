@@ -38,6 +38,12 @@ import {
 } from '../common/constants';
 import { hasCode, isDeadlock, p2002Targets } from '../common/db-helpers';
 import { toTagRef } from '../tags/tag-color';
+import {
+  MSG_UNDO_GONE,
+  notFromLead,
+  type ContactUndoFacts,
+  type UndoContext,
+} from '../common/undo';
 import { describeError } from '../common/errors/describe-error';
 import { FORBIDDEN_MESSAGE } from '../common/guards/permission.guard';
 import { fieldError } from '../common/errors/field-error';
@@ -836,6 +842,98 @@ export class ContactsService implements OwnedRecords {
 
   async unarchive(user: AuthUser, id: string): Promise<ContactDetail> {
     return this.setArchived(user, id, false);
+  }
+
+  // --- undo of a lead conversion (plan 11a) ----------------------------------
+
+  /** As `AccountsService.undoFacts`, for the contact. */
+  async undoFacts(
+    db: Pick<Prisma.TransactionClient, '$queryRaw' | 'contact'>,
+    user: AuthUser,
+    ctx: UndoContext,
+    lock: boolean,
+  ): Promise<ContactUndoFacts> {
+    const id = ctx.contactId;
+    if (lock) {
+      const locked = await db.$queryRaw<{ id: string }[]>`
+        SELECT "id" FROM "Contact" WHERE "id" = ${id}::uuid
+          AND "companyId" = ${user.companyId}::uuid FOR UPDATE`;
+      if (locked.length === 0) throw new ConflictException(MSG_UNDO_GONE);
+    }
+    const row = await db.contact.findFirst({
+      where: { id, companyId: user.companyId },
+      select: {
+        firstName: true,
+        lastName: true,
+        ownerId: true,
+        accountId: true,
+        archivedAt: true,
+        updatedAt: true,
+        tags: {
+          where: { createdAt: { gt: ctx.convertedAt } },
+          take: 1,
+          select: { id: true },
+        },
+        _count: {
+          select: {
+            deals: {
+              where: ctx.dealId === null ? {} : { id: { not: ctx.dealId } },
+            },
+            convertedLeads: { where: { id: { not: ctx.leadId } } },
+            activities: { where: notFromLead(ctx.leadId) },
+            attachments: { where: notFromLead(ctx.leadId) },
+          },
+        },
+      },
+    });
+    if (!row) throw new ConflictException(MSG_UNDO_GONE);
+    const visible =
+      hasPermission(user, MODULE, 'view') &&
+      isInScope(user, MODULE, row.ownerId);
+    const counts = row._count;
+    return {
+      id,
+      visible,
+      name: visible ? fullName(row.firstName, row.lastName) : null,
+      archived: row.archivedAt !== null,
+      changed: row.updatedAt > ctx.convertedAt || row.tags.length > 0,
+      accountId: row.accountId,
+      otherDeals: counts.deals > 0,
+      otherLeads: counts.convertedLeads > 0,
+      otherRecords: counts.activities > 0 || counts.attachments > 0,
+    };
+  }
+
+  /** As `AccountsService.deleteForUndo`. The audit row carries no email or phone. */
+  async deleteForUndo(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    id: string,
+    leadId: string,
+  ): Promise<void> {
+    if (!hasPermission(user, MODULE, 'delete')) {
+      throw new ForbiddenException(FORBIDDEN_MESSAGE);
+    }
+    const row = await tx.contact.findFirst({
+      where: { id, ...this.scopeWhere(user) },
+      select: { firstName: true, lastName: true, ownerId: true },
+    });
+    if (!row) throw new ConflictException(MSG_UNDO_GONE);
+    const result = await tx.contact.deleteMany({
+      where: { id, ...this.scopeWhere(user) },
+    });
+    if (result.count !== 1) throw new ConflictException(MSG_UNDO_GONE);
+    await this.audit.record(tx, user, [
+      {
+        action: 'contact.deleted',
+        entityId: id,
+        before: {
+          name: fullName(row.firstName, row.lastName),
+          ownerId: row.ownerId,
+          leadId,
+        },
+      },
+    ]);
   }
 
   // --- helpers -------------------------------------------------------------

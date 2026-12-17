@@ -44,6 +44,7 @@
   --color-lead-contacted: var(--lead-contacted);
   --color-lead-qualified: var(--lead-qualified);
   --color-lead-unqualified: var(--lead-unqualified);
+  --color-lead-junk: var(--lead-junk);
   --color-lead-converted: var(--lead-converted);
   --color-lead-foreground: var(--lead-foreground);
   --color-stage-open: var(--stage-open);
@@ -108,6 +109,7 @@
   --lead-contacted: oklch(0.53 0.22 300);
   --lead-qualified: oklch(0.53 0.09 200);
   --lead-unqualified: oklch(0.55 0.2 22);
+  --lead-junk: oklch(0.48 0.02 260);
   --lead-converted: oklch(0.53 0.145 150);
   --lead-foreground: oklch(1 0 0);
   /* Deal stage badges: same values as lead-new, lead-converted, lead-unqualified; light and dark match. */

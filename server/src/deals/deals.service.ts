@@ -20,6 +20,11 @@ import {
 import type { HistoryQueryDto } from '../audit/dto/history-query.dto';
 import { hasPermission } from '../common/authorization/has-permission';
 import {
+  MSG_UNDO_GONE,
+  type DealUndoFacts,
+  type UndoContext,
+} from '../common/undo';
+import {
   isInScope,
   ownerScope,
   scopeUserIds,
@@ -290,6 +295,119 @@ export class DealsService implements OwnedRecords {
       select: { id: true, title: true },
     });
     return row ? { id: row.id, name: row.title } : null;
+  }
+
+  // --- undo of a lead conversion (plan 11a) ----------------------------------
+
+  /**
+   * As `AccountsService.undoFacts`, for the lead's own deal. The stage type
+   * (never the name) is reported even for a hidden deal: a Won or Lost deal
+   * blocks the undo whoever asks.
+   */
+  async undoFacts(
+    db: Pick<Prisma.TransactionClient, '$queryRaw' | 'deal'>,
+    user: AuthUser,
+    ctx: UndoContext,
+    lock: boolean,
+  ): Promise<DealUndoFacts> {
+    const id = ctx.dealId;
+    if (id === null) throw new ConflictException(MSG_UNDO_GONE);
+    if (lock) {
+      const locked = await db.$queryRaw<{ id: string }[]>`
+        SELECT "id" FROM "Deal" WHERE "id" = ${id}::uuid
+          AND "companyId" = ${user.companyId}::uuid FOR UPDATE`;
+      if (locked.length === 0) throw new ConflictException(MSG_UNDO_GONE);
+    }
+    const row = await db.deal.findFirst({
+      where: { id, companyId: user.companyId },
+      select: {
+        title: true,
+        ownerId: true,
+        accountId: true,
+        primaryContactId: true,
+        archivedAt: true,
+        updatedAt: true,
+        stage: { select: { type: true } },
+        sourceLead: { select: { id: true } },
+        tags: {
+          where: { createdAt: { gt: ctx.convertedAt } },
+          take: 1,
+          select: { id: true },
+        },
+      },
+    });
+    if (!row) throw new ConflictException(MSG_UNDO_GONE);
+    const visible =
+      hasPermission(user, MODULE, 'view') &&
+      isInScope(user, MODULE, row.ownerId);
+    return {
+      id,
+      visible,
+      name: visible ? row.title : null,
+      archived: row.archivedAt !== null,
+      changed: row.updatedAt > ctx.convertedAt || row.tags.length > 0,
+      accountId: row.accountId,
+      contactId: row.primaryContactId,
+      stage: row.stage.type,
+      otherLeads: row.sourceLead !== null && row.sourceLead.id !== ctx.leadId,
+      // Later modules (tasks, quotations, payments) add their relation here.
+      otherRecords: false,
+    };
+  }
+
+  /**
+   * Permanently deletes the deal a conversion created, with its whole stage
+   * history, which the append-only trigger allows only for the one deal named
+   * by a transaction-local setting. This is the only code that sets it, and it
+   * is reset right after the history rows go.
+   */
+  async deleteForUndo(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    id: string,
+    leadId: string,
+  ): Promise<void> {
+    if (!hasPermission(user, MODULE, 'delete')) {
+      throw new ForbiddenException(FORBIDDEN_MESSAGE);
+    }
+    const row = await tx.deal.findFirst({
+      where: { id, ...this.scopeWhere(user) },
+      select: {
+        title: true,
+        amount: true,
+        currency: true,
+        ownerId: true,
+        stage: { select: { name: true, type: true } },
+      },
+    });
+    if (!row || row.stage.type !== 'OPEN') {
+      throw new ConflictException(MSG_UNDO_GONE);
+    }
+    // Third argument true: local to this transaction, so it is gone at commit
+    // or rollback and can never reach a pooled connection.
+    await tx.$queryRaw`SELECT set_config('vista.deleting_deal_id', ${id}, true)`;
+    await tx.dealStageHistory.deleteMany({
+      where: { dealId: id, companyId: user.companyId },
+    });
+    await tx.$queryRaw`SELECT set_config('vista.deleting_deal_id', '', true)`;
+    const result = await tx.deal.deleteMany({
+      where: { id, ...this.scopeWhere(user) },
+    });
+    if (result.count !== 1) throw new ConflictException(MSG_UNDO_GONE);
+    await this.audit.record(tx, user, [
+      {
+        action: 'deal.deleted',
+        entityId: id,
+        before: {
+          title: row.title,
+          amount: row.amount === null ? null : row.amount.toFixed(2),
+          currency: row.currency,
+          stage: row.stage.name,
+          ownerId: row.ownerId,
+          leadId,
+        },
+      },
+    ]);
   }
 
   // --- reads -----------------------------------------------------------------

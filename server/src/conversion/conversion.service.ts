@@ -14,21 +14,48 @@ import { ContactsService } from '../contacts/contacts.service';
 import { DealsService } from '../deals/deals.service';
 import { hasPermission } from '../common/authorization/has-permission';
 import { BULK_TX_OPTIONS } from '../common/constants';
-import { hasCode, isDeadlock, p2002Targets } from '../common/db-helpers';
+import {
+  hasCode,
+  isDeadlock,
+  isForeignKeyViolation,
+  p2002Targets,
+} from '../common/db-helpers';
 import { describeError } from '../common/errors/describe-error';
 import { fieldError } from '../common/errors/field-error';
 import { FORBIDDEN_MESSAGE } from '../common/guards/permission.guard';
 import type { AuthUser } from '../common/types/auth-user';
 import type { Paginated } from '../common/types/paginated';
+import {
+  MSG_UNDO_BUSY,
+  MSG_UNDO_LOST,
+  MSG_UNDO_WON,
+  type UndoBlocked,
+  type UndoPreview,
+  type UndoResult,
+} from '../common/undo';
 import type { Prisma, PermissionModule } from '../generated/prisma/client';
-import { LeadsService } from '../leads/leads.service';
+import { LeadsService, type LeadUndoState } from '../leads/leads.service';
 import type { ConversionRef, LeadDetail } from '../leads/leads.types';
 import { PrismaService } from '../prisma/prisma.service';
 import { UsersService } from '../users/users.service';
-import type { ConvertLeadDto, ListLeadConversionsDto } from './conversion.dto';
+import type {
+  ConvertLeadDto,
+  ListLeadConversionsDto,
+  UndoConversionDto,
+} from './conversion.dto';
+import { planUndo, type UndoPlan, type UndoWanted } from './undo-plan';
 
+type UndoDb = Pick<
+  Prisma.TransactionClient,
+  '$queryRaw' | 'account' | 'contact' | 'deal'
+>;
+
+const NOT_WANTED: UndoWanted = { account: false, contact: false, deal: false };
+
+const MSG_NO_DEALS =
+  "Converting a lead creates a deal, and you can't create deals. Ask an admin to convert this lead";
 const MSG_OTHER_PERSON_DEAL =
-  "You can't create a deal for another person. Turn off the deal, or ask an admin to convert this lead";
+  "You can't create a deal for another person. Ask an admin to convert this lead";
 const MSG_OTHER_PERSON =
   "You can't create records for another person. Choose an existing company and contact, or ask an admin to convert this lead";
 
@@ -130,12 +157,12 @@ export class ConversionService {
         if (targets.includes('normalizedEmail'))
           throw fieldError(
             'email',
-            'This email belongs to an existing contact. Select a matching contact or use a different email.',
+            "This email belongs to an existing contact. Select a matching contact or use a different email. If you can't find it, ask an admin: it may be archived or assigned to someone else.",
           );
         if (targets.includes('normalizedDomain'))
           throw fieldError(
             'website',
-            'This website belongs to an existing company. Select a matching company or use a different website.',
+            "This website belongs to an existing company. Select a matching company or use a different website. If you can't find it, ask an admin: it may be archived or assigned to someone else.",
           );
         throw new ConflictException(
           'A matching record was created during conversion. Refresh and try again.',
@@ -175,7 +202,7 @@ export class ConversionService {
     const creates: PermissionModule[] = [];
     if (dto.newAccount) creates.push('ACCOUNTS');
     if (dto.newContact) creates.push('CONTACTS');
-    if (dto.newDeal) creates.push('DEALS');
+    creates.push('DEALS');
     for (const module of ['ACCOUNTS', 'CONTACTS'] as const) {
       if (
         !hasPermission(user, module, 'view') ||
@@ -191,42 +218,35 @@ export class ConversionService {
         throw new ForbiddenException(MSG_OTHER_PERSON);
       }
     }
-    if (dto.newDeal) {
-      if (
-        !hasPermission(user, 'DEALS', 'view') ||
-        !hasPermission(user, 'DEALS', 'create')
-      ) {
-        throw new ForbiddenException(FORBIDDEN_MESSAGE);
-      }
-      if (
-        before.ownerId !== user.id &&
-        !hasPermission(user, 'DEALS', 'assign')
-      ) {
-        throw new ForbiddenException(MSG_OTHER_PERSON_DEAL);
-      }
+    if (
+      !hasPermission(user, 'DEALS', 'view') ||
+      !hasPermission(user, 'DEALS', 'create')
+    ) {
+      throw new ForbiddenException(MSG_NO_DEALS);
     }
-    if (creates.length) {
-      try {
-        await this.users.lockAssignee(
-          tx,
-          user,
-          before.ownerId,
-          creates,
-          'ownerId',
-        );
-      } catch (error) {
-        if (!(error instanceof HttpException) || error.getStatus() !== 400)
-          throw error;
-        throw fieldError(
-          'ownerId',
-          'Reassign this lead to someone eligible for the new records before converting it',
-        );
-      }
+    if (before.ownerId !== user.id && !hasPermission(user, 'DEALS', 'assign')) {
+      throw new ForbiddenException(MSG_OTHER_PERSON_DEAL);
+    }
+    try {
+      await this.users.lockAssignee(
+        tx,
+        user,
+        before.ownerId,
+        creates,
+        'ownerId',
+      );
+    } catch (error) {
+      if (!(error instanceof HttpException) || error.getStatus() !== 400)
+        throw error;
+      throw fieldError(
+        'ownerId',
+        'Reassign this lead to someone eligible for the new records before converting it',
+      );
     }
     const locked = await this.leads.lockForConversion(tx, user, id);
     if (locked.status === 'CONVERTED') return false;
     this.assertQualified(locked);
-    if (creates.length && locked.ownerId !== before.ownerId) {
+    if (locked.ownerId !== before.ownerId) {
       throw new ConflictException(
         'The lead assignment changed. Refresh and try again.',
       );
@@ -271,17 +291,12 @@ export class ConversionService {
     }
 
     // Only a first conversion gets here, so a retry never creates a deal.
-    let dealId: string | undefined;
-    if (dto.newDeal) {
-      dealId = (
-        await this.deals.createWithin(
-          tx,
-          user,
-          { ...dto.newDeal, accountId, primaryContactId: contactId },
-          locked.ownerId,
-        )
-      ).id;
-    }
+    const { id: dealId } = await this.deals.createWithin(
+      tx,
+      user,
+      { ...dto.newDeal, accountId, primaryContactId: contactId },
+      locked.ownerId,
+    );
 
     await this.activities.linkLeadConversion(
       tx,
@@ -297,19 +312,214 @@ export class ConversionService {
       accountId,
       contactId,
     );
-    if (dealId === undefined) {
-      await this.leads.completeConversion(tx, user, id, accountId, contactId);
-    } else {
-      await this.leads.completeConversion(
-        tx,
+    await this.leads.completeConversion(tx, user, id, {
+      accountId,
+      contactId,
+      dealId,
+      // Set only when this conversion really created the record.
+      accountCreated: Boolean(dto.newAccount),
+      contactCreated: Boolean(dto.newContact),
+    });
+    return true;
+  }
+
+  // --- undo (plan 11a) -------------------------------------------------------
+
+  /** What an undo would do now, for the dialog. Reads only; nothing is locked. */
+  async undoPreview(user: AuthUser, id: string): Promise<UndoPreview> {
+    this.assertCanUndo(user);
+    try {
+      const state = await this.leads.undoPreviewState(user, id);
+      const plan = await this.planFor(
+        this.prisma,
         user,
         id,
-        accountId,
-        contactId,
-        dealId,
+        state,
+        false,
+        NOT_WANTED,
       );
+      return {
+        convertedAt: state.convertedAt.toISOString(),
+        blocked: plan.blocked,
+        items: plan.items,
+      };
+    } catch (error) {
+      if (error instanceof HttpException) throw error;
+      this.logger.error(
+        `[conversion:undoPreview] lead=${id} ${this.safeError(error)}`,
+      );
+      throw new InternalServerErrorException('Could not load the conversion');
     }
-    return true;
+  }
+
+  async undo(
+    user: AuthUser,
+    id: string,
+    dto: UndoConversionDto,
+  ): Promise<UndoResult> {
+    this.assertCanUndo(user);
+    try {
+      const run = (tx: Prisma.TransactionClient) =>
+        this.undoWithin(tx, user, id, dto);
+      const plan = await this.prisma
+        .$transaction(run, BULK_TX_OPTIONS)
+        .catch((error: unknown) => {
+          if (!isDeadlock(error)) throw error;
+          return this.prisma.$transaction(run, BULK_TX_OPTIONS);
+        });
+      this.logger.log(
+        `[conversion:undo] actor=${user.id} lead=${id} deleted=${plan.deleted.join(',')}`,
+      );
+      return {
+        lead: await this.leads.get(user, id),
+        deleted: plan.deleted,
+        kept: plan.kept,
+      };
+    } catch (error) {
+      if (error instanceof HttpException) throw error;
+      // A foreign key refusing a deletion rolled everything back.
+      if (isDeadlock(error) || isForeignKeyViolation(error))
+        throw new ConflictException(MSG_UNDO_BUSY);
+      this.logger.error(
+        `[conversion:undo] lead=${id} ${this.safeError(error)}`,
+      );
+      throw new InternalServerErrorException('Could not undo the conversion');
+    }
+  }
+
+  private async undoWithin(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    id: string,
+    dto: UndoConversionDto,
+  ): Promise<UndoPlan> {
+    // Lock order (plan 13, 5.7): lead, company, contact, deal.
+    const state = await this.leads.lockForUndo(
+      tx,
+      user,
+      id,
+      new Date(dto.convertedAt),
+    );
+    const plan = await this.planFor(tx, user, id, state, true, {
+      account: dto.deleteAccount,
+      contact: dto.deleteContact,
+      deal: dto.deleteDeal,
+    });
+    // After the deal row lock, before any write.
+    if (plan.blocked !== null)
+      throw new ConflictException(this.blockedMessage(plan.blocked));
+
+    await this.leads.completeUndo(tx, user, id, state.convertedAt);
+    await this.activities.unlinkLeadConversion(
+      tx,
+      user,
+      id,
+      state.accountId,
+      state.contactId,
+    );
+    await this.attachments.unlinkLeadConversion(
+      tx,
+      user,
+      id,
+      state.accountId,
+      state.contactId,
+    );
+    // Deal, contact, company: nothing still points at what goes first.
+    for (const kind of plan.deleted) {
+      switch (kind) {
+        case 'DEAL':
+          if (state.dealId !== null)
+            await this.deals.deleteForUndo(tx, user, state.dealId, id);
+          break;
+        case 'CONTACT':
+          await this.contacts.deleteForUndo(tx, user, state.contactId, id);
+          break;
+        case 'ACCOUNT':
+          await this.accounts.deleteForUndo(tx, user, state.accountId, id);
+          break;
+        default: {
+          const unreachable: never = kind;
+          return unreachable;
+        }
+      }
+    }
+    await this.leads.recordUndone(
+      tx,
+      user,
+      id,
+      {
+        accountId: state.accountId,
+        contactId: state.contactId,
+        dealId: state.dealId,
+      },
+      plan.deleted,
+    );
+    return plan;
+  }
+
+  /** Facts from each module, in lock order, then the pure plan. */
+  private async planFor(
+    db: UndoDb,
+    user: AuthUser,
+    leadId: string,
+    state: LeadUndoState,
+    lock: boolean,
+    wanted: UndoWanted,
+  ): Promise<UndoPlan> {
+    const ctx = {
+      leadId,
+      convertedAt: state.convertedAt,
+      accountId: state.accountId,
+      contactId: state.contactId,
+      dealId: state.dealId,
+    };
+    const account = await this.accounts.undoFacts(db, user, ctx, lock);
+    const contact = await this.contacts.undoFacts(db, user, ctx, lock);
+    const deal =
+      state.dealId === null
+        ? null
+        : await this.deals.undoFacts(db, user, ctx, lock);
+    const can = (module: PermissionModule): boolean =>
+      hasPermission(user, module, 'delete');
+    return planUndo(
+      {
+        deal,
+        contact,
+        account,
+        created: {
+          account: state.createdAccount,
+          contact: state.createdContact,
+        },
+        canDelete: {
+          ACCOUNT: can('ACCOUNTS'),
+          CONTACT: can('CONTACTS'),
+          DEAL: can('DEALS'),
+        },
+      },
+      wanted,
+    );
+  }
+
+  private assertCanUndo(user: AuthUser): void {
+    if (
+      !hasPermission(user, 'LEADS', 'view') ||
+      !hasPermission(user, 'LEADS', 'configure')
+    ) {
+      throw new ForbiddenException(FORBIDDEN_MESSAGE);
+    }
+  }
+
+  private blockedMessage(blocked: UndoBlocked): string {
+    switch (blocked) {
+      case 'WON':
+        return MSG_UNDO_WON;
+      case 'LOST':
+        return MSG_UNDO_LOST;
+      default: {
+        const unreachable: never = blocked;
+        return unreachable;
+      }
+    }
   }
 
   /** Error name (and Prisma code) only: messages and stacks can quote record data. */

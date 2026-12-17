@@ -1,14 +1,21 @@
 "use client";
 
-import { LeadStatusBadge } from "@/components/leads/LeadStatusBadge";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { CancelCircleIcon, SpamIcon } from "@hugeicons/core-free-icons";
+import { StepPath, type PathStep } from "@/components/common/StepPath";
+import {
+  LEAD_STATUS_ICON,
+  LeadStatusBadge,
+} from "@/components/leads/LeadStatusBadge";
 import { Button } from "@/components/ui/button";
 import {
+  isLeadClosed,
   LEAD_PATH_STATUSES,
   LEAD_STATUS_LABEL,
   LEAD_UNQUALIFIED_REASON_LABEL,
+  type LeadClosedStatus,
   type LeadPathStatus,
 } from "@/lib/leads";
-import { cn } from "@/lib/utils";
 import type { LeadDetail } from "@/types";
 
 export function LeadStatusPath({
@@ -22,69 +29,67 @@ export function LeadStatusPath({
   busy: boolean;
   hint: string;
   onChange: (status: LeadPathStatus) => void;
-  onUnqualify: () => void;
+  /** Asks for the reason; for the current status it changes the reason. */
+  onUnqualify: (to: LeadClosedStatus) => void;
 }) {
   const active = LEAD_PATH_STATUSES.findIndex(
     (status) => status === lead.status,
   );
-  const unqualified = lead.status === "UNQUALIFIED";
+  const steps: PathStep[] = LEAD_PATH_STATUSES.map((status, i) => ({
+    key: status,
+    label: LEAD_STATUS_LABEL[status],
+    // An unqualified or junk lead has reached no step (active is -1).
+    state: i < active ? "passed" : i === active ? "current" : "ahead",
+    icon: LEAD_STATUS_ICON[status],
+    disabled: busy || !lead.actions.edit,
+    onClick: () => onChange(status),
+  }));
   return (
-    <div className="min-w-0 border-t border-border/60 pt-4" aria-busy={busy}>
+    <div className="min-w-0" aria-busy={busy}>
       {lead.status === "CONVERTED" ? (
         <LeadStatusBadge status="CONVERTED" />
       ) : (
         <>
-          <div className="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-5">
-            <ol
-              aria-label="Lead status"
-              className="grid w-full min-w-0 flex-1 grid-cols-4 gap-2 sm:gap-3"
-            >
-              {LEAD_PATH_STATUSES.map((status, i) => (
-                <li key={status} className="min-w-0">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    aria-current={lead.status === status ? "step" : undefined}
-                    disabled={busy || !lead.actions.edit}
-                    onClick={() => onChange(status)}
-                    className={cn(
-                      "flex min-h-11 w-full flex-col items-start justify-start gap-1.5 p-0 text-start text-xs whitespace-normal sm:text-sm disabled:opacity-100",
-                      lead.status === status
-                        ? "font-semibold"
-                        : "font-normal text-muted-foreground",
-                    )}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={cn(
-                        "mt-0.5 h-0.5 w-full shrink-0 rounded-full",
-                        i <= active ? "bg-primary" : "bg-border",
-                      )}
-                    />
-                    <span className="min-w-0 wrap-anywhere">
-                      {LEAD_STATUS_LABEL[status]}
-                    </span>
-                  </Button>
-                </li>
-              ))}
-            </ol>
+          <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+            <StepPath
+              ariaLabel="Lead status"
+              layout="grid"
+              steps={steps}
+            />
             {lead.actions.edit && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="-ms-2 shrink-0 sm:ms-0"
-                disabled={busy}
-                onClick={onUnqualify}
-              >
-                {unqualified ? "Change reason" : "Mark unqualified"}
-              </Button>
+              <div className="flex shrink-0 flex-wrap gap-2">
+                {(["UNQUALIFIED", "JUNK"] as const).map((to) => (
+                  <Button
+                    key={to}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => onUnqualify(to)}
+                  >
+                    <HugeiconsIcon
+                      icon={to === "JUNK" ? SpamIcon : CancelCircleIcon}
+                      strokeWidth={2}
+                      aria-hidden
+                      className={
+                        to === "JUNK"
+                          ? "text-muted-foreground"
+                          : "text-destructive"
+                      }
+                      data-icon="inline-start"
+                    />
+                    {lead.status === to
+                      ? "Change reason"
+                      : LEAD_STATUS_LABEL[to]}
+                  </Button>
+                ))}
+              </div>
             )}
           </div>
-          {unqualified && (
-            <div className="mt-2 text-sm">
+          {isLeadClosed(lead.status) && (
+            <div className="mt-3 text-sm">
               <p className="flex flex-wrap items-center gap-2 font-semibold">
-                <LeadStatusBadge status="UNQUALIFIED" />
+                <LeadStatusBadge status={lead.status} />
                 {lead.unqualifiedReason
                   ? LEAD_UNQUALIFIED_REASON_LABEL[lead.unqualifiedReason]
                   : null}

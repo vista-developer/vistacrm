@@ -95,10 +95,7 @@ export function LeadContactActions({
   onContact: () => void;
 }) {
   return (
-    <div className="grid gap-2">
-      <div className="hidden flex-wrap gap-2 md:flex">
-        <ContactButtons lead={lead} onContact={onContact} />
-      </div>
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-2">
       <div className="flex min-w-0 flex-wrap items-center gap-x-4">
         {lead.phone && (
           <div className="flex min-w-0 items-center gap-1">
@@ -133,6 +130,9 @@ export function LeadContactActions({
             </Button>
           </div>
         )}
+      </div>
+      <div className="hidden shrink-0 gap-2 md:flex">
+        <ContactButtons lead={lead} onContact={onContact} />
       </div>
     </div>
   );

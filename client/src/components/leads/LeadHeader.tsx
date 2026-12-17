@@ -16,7 +16,7 @@ import { TagBadge } from "@/components/common/TagBadge";
 import { LeadContactActions } from "@/components/leads/LeadContactActions";
 import type { LeadFormField } from "@/components/leads/LeadFormSheet";
 import { LeadStatusPath } from "@/components/leads/LeadStatusPath";
-import type { LeadPathStatus } from "@/lib/leads";
+import type { LeadClosedStatus, LeadPathStatus } from "@/lib/leads";
 import { fullDateTime, relativeTime } from "@/lib/relative-time";
 import type { LeadDetail } from "@/types";
 
@@ -44,6 +44,7 @@ export function LeadHeader({
   onEdit,
   onConvert,
   onReassign,
+  onUndoConversion,
   onArchive,
   onUnarchive,
   onContact,
@@ -57,11 +58,12 @@ export function LeadHeader({
   onEdit: (field?: LeadFormField) => void;
   onConvert?: () => void;
   onReassign: () => void;
+  onUndoConversion: () => void;
   onArchive: () => void;
   onUnarchive: () => void;
   onContact: () => void;
   onChangeStatus: (status: LeadPathStatus) => void;
-  onUnqualify: () => void;
+  onUnqualify: (to: LeadClosedStatus) => void;
 }) {
   const { actions } = lead;
   const missing = missingFields.filter((field) => field.missing(lead));
@@ -130,7 +132,10 @@ export function LeadHeader({
               Edit
             </Button>
           )}
-          {(actions.reassign || actions.archive || actions.unarchive) && (
+          {(actions.reassign ||
+            actions.undoConversion ||
+            actions.archive ||
+            actions.unarchive) && (
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
@@ -148,6 +153,11 @@ export function LeadHeader({
                 {actions.reassign && (
                   <DropdownMenuItem onClick={onReassign}>
                     Reassign
+                  </DropdownMenuItem>
+                )}
+                {actions.undoConversion && (
+                  <DropdownMenuItem onClick={onUndoConversion}>
+                    Undo conversion
                   </DropdownMenuItem>
                 )}
                 {actions.archive && (
@@ -247,7 +257,7 @@ export function LeadHeader({
           type="button"
           variant="ghost"
           size="sm"
-          className="-ms-2 h-auto min-h-8 max-w-full justify-self-start text-start whitespace-normal"
+          className="-ms-3 h-auto min-h-8 max-w-full justify-self-start text-start whitespace-normal"
           onClick={() => onEdit(missing[0].key)}
         >
           Add missing details: {missing.map(({ label }) => label).join(", ")}

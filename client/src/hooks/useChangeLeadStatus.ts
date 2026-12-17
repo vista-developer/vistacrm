@@ -3,7 +3,11 @@
 import { useCallback, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { isApiError } from "@/lib/api-error";
-import { LEAD_STATUS_LABEL } from "@/lib/leads";
+import {
+  isLeadClosed,
+  LEAD_CLOSED_REASONS,
+  LEAD_STATUS_LABEL,
+} from "@/lib/leads";
 import { useAppDispatch, type RootState } from "@/store";
 import { leadsApi, useUpdateLeadMutation } from "@/store/api/leadsApi";
 import type {
@@ -27,7 +31,7 @@ export type StatusSubject = {
 
 export type StatusChange = {
   status: SettableLeadStatus;
-  /** With `UNQUALIFIED`. */
+  /** With `UNQUALIFIED` and `JUNK`. */
   reason?: LeadUnqualifiedReason;
   note?: string | null;
 };
@@ -79,18 +83,14 @@ export function observeLeadUndo(observer: UndoObserver): () => void {
 const STALE_MESSAGE =
   "This lead was changed by someone else, so nothing was changed.";
 
-function toRequest(
-  subject: StatusSubject,
-  change: StatusChange,
-): UpdateLeadRequest {
-  if (change.status !== "UNQUALIFIED") return { status: change.status };
-  const body: UpdateLeadRequest = {
+function toRequest(change: StatusChange): UpdateLeadRequest {
+  if (!isLeadClosed(change.status)) return { status: change.status };
+  // The status goes along even when it looks unchanged: a colleague may have changed it since.
+  return {
+    status: change.status,
     unqualifiedReason: change.reason,
     unqualifiedNote: change.note ?? null,
   };
-  // Already unqualified: only the reason or note changes.
-  if (subject.status !== "UNQUALIFIED") body.status = "UNQUALIFIED";
-  return body;
 }
 
 /**
@@ -126,7 +126,7 @@ export function useChangeLeadStatus() {
         let before = subject;
         if (
           options.expect ||
-          (subject.status === "UNQUALIFIED" && !subject.unqualifiedReason)
+          (isLeadClosed(subject.status) && !subject.unqualifiedReason)
         ) {
           const latest = await dispatch(
             leadsApi.endpoints.getLead.initiate(subject.id, {
@@ -156,7 +156,7 @@ export function useChangeLeadStatus() {
           expectedUpdatedAt:
             options.expectedUpdatedAt ??
             (options.expect ? before.updatedAt : undefined),
-          body: toRequest(before, next),
+          body: toRequest(next),
         });
         const saved = await request.unwrap();
         // The mutation's own fulfilled time. Its invalidation refetch starts after it, so a list
@@ -192,10 +192,14 @@ export function useChangeLeadStatus() {
         const previous: StatusChange | null =
           before.status === "CONVERTED"
             ? null
-            : before.status === "UNQUALIFIED"
-              ? before.unqualifiedReason
+            : isLeadClosed(before.status)
+              ? // A reason that has since moved to another status can't be chosen again: no Undo.
+                before.unqualifiedReason &&
+                LEAD_CLOSED_REASONS[before.status].includes(
+                  before.unqualifiedReason,
+                )
                 ? {
-                    status: "UNQUALIFIED",
+                    status: before.status,
                     reason: before.unqualifiedReason,
                     note: before.unqualifiedNote ?? null,
                   }

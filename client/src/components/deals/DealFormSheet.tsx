@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Controller,
   useForm,
   useWatch,
   type FieldErrors,
@@ -21,6 +22,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import { DatePicker } from "@/components/common/DatePicker";
 import { Input } from "@/components/ui/input";
 import {
   Sheet,
@@ -500,15 +502,24 @@ function DealForm({
             <FieldLabel htmlFor="deal-expectedCloseDate">
               Expected close date
             </FieldLabel>
-            <Input
-              id="deal-expectedCloseDate"
-              type="date"
-              aria-invalid={errors.expectedCloseDate ? true : undefined}
-              aria-describedby={
-                errors.expectedCloseDate ? "deal-date-error" : undefined
-              }
-              className="sm:w-48"
-              {...register("expectedCloseDate")}
+            <Controller
+              control={control}
+              name="expectedCloseDate"
+              render={({ field }) => (
+                <DatePicker
+                  id="deal-expectedCloseDate"
+                  label="Expected close date"
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                  ref={field.ref}
+                  invalid={Boolean(errors.expectedCloseDate)}
+                  describedBy={
+                    errors.expectedCloseDate ? "deal-date-error" : undefined
+                  }
+                  className="sm:w-48"
+                />
+              )}
             />
             {errors.expectedCloseDate ? (
               <FieldError id="deal-date-error" role="alert">

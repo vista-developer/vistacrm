@@ -4,6 +4,7 @@ import { buildAuditRows } from './audit.service';
 import {
   ACTION_ENTITY,
   AUDIT_FIELD_ALLOW_LIST,
+  RECORD_HISTORY_ACTIONS,
   type AuditAction,
 } from './audit.types';
 
@@ -289,5 +290,71 @@ describe('audit values', () => {
         after: { defaultCurrency: 'USD', activeCurrencies: ['AED', 'USD'] },
       },
     ]);
+  });
+});
+
+describe('undone conversion in audit', () => {
+  it('shows in lead History with kinds only, never names or ids', () => {
+    const items = toHistoryItems(
+      [
+        {
+          id: 'log',
+          action: 'lead.conversion_undone',
+          createdAt: new Date(0),
+          actorId: null,
+          before: { accountId: 'a1', contactId: 'c1', dealId: 'd1' },
+          after: { deleted: ['DEAL', 'ACCOUNT', 'OTHER'] },
+        },
+        {
+          id: 'log2',
+          action: 'lead.converted',
+          createdAt: new Date(0),
+          actorId: null,
+          before: null,
+          after: { accountId: 'a1', contactId: 'c1' },
+        },
+      ],
+      new Map(),
+      new Map(),
+    );
+    expect(items[0]).toMatchObject({
+      action: 'CONVERSION_UNDONE',
+      deletedKinds: ['DEAL', 'ACCOUNT'],
+      changes: [],
+    });
+    expect(JSON.stringify(items[0])).not.toMatch(/a1|c1|d1/);
+    expect(items[1]).toMatchObject({ action: 'CONVERTED', deletedKinds: [] });
+    expect(RECORD_HISTORY_ACTIONS.LEAD).toContain('lead.conversion_undone');
+  });
+
+  it('keeps deletions out of record History and maps them to their entity', () => {
+    for (const action of [
+      'account.deleted',
+      'contact.deleted',
+      'deal.deleted',
+    ] as const) {
+      for (const entity of ['ACCOUNT', 'CONTACT', 'DEAL', 'LEAD'] as const) {
+        expect(RECORD_HISTORY_ACTIONS[entity]).not.toContain(action);
+      }
+    }
+    expect(ACTION_ENTITY['lead.conversion_undone']).toBe('LEAD');
+    expect(ACTION_ENTITY['contact.deleted']).toBe('CONTACT');
+  });
+
+  it('writes a contact.deleted row with a name and no email or phone', () => {
+    const [row] = buildAuditRows({ companyId: 'c', id: 'u' }, [
+      {
+        action: 'contact.deleted',
+        entityId: 'contact',
+        before: { name: 'Asha Shah', ownerId: 'o', leadId: 'l' },
+      },
+    ]);
+    expect(row).toMatchObject({
+      action: 'contact.deleted',
+      entity: 'CONTACT',
+      entityId: 'contact',
+      before: { name: 'Asha Shah', ownerId: 'o', leadId: 'l' },
+    });
+    expect(JSON.stringify(row)).not.toMatch(/email|phone/i);
   });
 });

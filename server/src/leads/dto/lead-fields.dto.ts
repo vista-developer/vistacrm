@@ -43,6 +43,7 @@ export const SETTABLE_LEAD_STATUSES = [
   'CONTACTED',
   'QUALIFIED',
   'UNQUALIFIED',
+  'JUNK',
 ] as const satisfies readonly LeadStatus[];
 
 function lowerCaseId({ value }: { value: unknown }): unknown {

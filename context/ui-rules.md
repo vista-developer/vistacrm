@@ -69,9 +69,15 @@ The developer's already-configured shadcn theme. `client/components.json`, gener
 - The application font is whatever the existing theme defines; do not change it
 - No raw Tailwind palette utilities, hardcoded colors, or manual `dark:` modifier classes
 
+## Phone and date fields
+
+- Every phone number is entered through `PhoneInput` (react-phone-input-2), never a plain text or `tel` input (developer decision, 2026-12-17)
+- Every date is entered through `DatePicker`: our calendar popover on larger screens, the native date input on phones (developer decision, 2026-12-17)
+- A form that continues from a record shows what that record already holds as read-only text and asks only for what is missing (convert lead; developer decision, 2026-12-17)
+
 ## Finance workflow screens
 
-- Money is right-aligned with `tabular-nums` and always shows currency (e.g. `AED 1,299.00`)
+- Money is right-aligned with `tabular-nums` and always shows currency (`AED 1,299`, `AED 1,299.50`), through `formatMoney`; recurring prices add the period (`AED 1,000/m`, `/q`, `/y`) through `MoneyValue`
 - Document states (Quotation, Proforma, Billing cycle, Service cycle) use Badge with text label; overdue also shows an icon
 - Deal and client detail pages use Tabs: Overview, Quotations, Billing, Services, Documents, Timeline
 - Account detail, shown to staff as Company (`/companies/[id]`; label "Company", developer decision 2026-12-14) uses the standard record tabs (Overview, Timeline, Tasks, Files) plus Contacts and Deals; when the account is onboarded it shows a link to its `/clients/[id]` page

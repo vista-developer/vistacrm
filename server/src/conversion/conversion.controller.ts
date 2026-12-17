@@ -13,7 +13,12 @@ import { RequirePermission } from '../common/decorators/require-permission.decor
 import type { AuthUser } from '../common/types/auth-user';
 import type { Paginated } from '../common/types/paginated';
 import type { ConversionRef, LeadDetail } from '../leads/leads.types';
-import { ConvertLeadDto, ListLeadConversionsDto } from './conversion.dto';
+import type { UndoPreview, UndoResult } from '../common/undo';
+import {
+  ConvertLeadDto,
+  ListLeadConversionsDto,
+  UndoConversionDto,
+} from './conversion.dto';
 import { ConversionService } from './conversion.service';
 
 @Controller()
@@ -29,6 +34,26 @@ export class ConversionController {
     @Body() body: ConvertLeadDto,
   ): Promise<LeadDetail> {
     return this.conversion.convert(user, id, body);
+  }
+
+  @Get('leads/:id/undo-conversion')
+  @RequirePermission('LEADS', 'configure')
+  undoPreview(
+    @CurrentUser() user: AuthUser,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ): Promise<UndoPreview> {
+    return this.conversion.undoPreview(user, id);
+  }
+
+  @Post('leads/:id/undo-conversion')
+  @HttpCode(200)
+  @RequirePermission('LEADS', 'configure')
+  undo(
+    @CurrentUser() user: AuthUser,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() body: UndoConversionDto,
+  ): Promise<UndoResult> {
+    return this.conversion.undo(user, id, body);
   }
 
   @Get('lead-conversions')

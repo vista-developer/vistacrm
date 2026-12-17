@@ -7,10 +7,11 @@ export const LEAD_STATUS_LABEL: Record<LeadStatus, string> = {
   CONTACTED: "Contacted",
   QUALIFIED: "Qualified",
   UNQUALIFIED: "Unqualified",
+  JUNK: "Junk",
   CONVERTED: "Converted",
 };
 
-/** The path a lead normally follows, in order. Unqualified and Converted sit outside it. */
+/** The path a lead normally follows, in order. Unqualified, Junk and Converted sit outside it. */
 export const LEAD_PATH_STATUSES = [
   "NEW",
   "ATC",
@@ -23,6 +24,7 @@ export type LeadPathStatus = (typeof LEAD_PATH_STATUSES)[number];
 export const LEAD_SETTABLE_STATUSES = [
   ...LEAD_PATH_STATUSES,
   "UNQUALIFIED",
+  "JUNK",
 ] as const;
 
 export const LEAD_UNQUALIFIED_REASON_LABEL: Record<
@@ -35,13 +37,44 @@ export const LEAD_UNQUALIFIED_REASON_LABEL: Record<
   CHOSE_ANOTHER_FIRM: "Chose another firm",
   UNREACHABLE: "Could not reach them",
   DUPLICATE: "Duplicate",
+  SPAM: "Spam",
   INVALID_DETAILS: "Wrong or fake details",
+  JOB_SEEKER: "Job seeker",
+  COMPETITOR: "Competitor",
+  AFFILIATE: "Affiliate",
   OTHER: "Other",
 };
 
-export const LEAD_UNQUALIFIED_REASONS = Object.keys(
-  LEAD_UNQUALIFIED_REASON_LABEL,
-) as LeadUnqualifiedReason[];
+/** Statuses that take a lead off the path and need a reason. */
+export type LeadClosedStatus = "UNQUALIFIED" | "JUNK";
+
+export function isLeadClosed(status: LeadStatus): status is LeadClosedStatus {
+  return status === "UNQUALIFIED" || status === "JUNK";
+}
+
+/** The reasons each status offers. Matches server/src/leads/lead-status.ts. */
+export const LEAD_CLOSED_REASONS: Record<
+  LeadClosedStatus,
+  readonly LeadUnqualifiedReason[]
+> = {
+  UNQUALIFIED: [
+    "NOT_INTERESTED",
+    "NO_BUDGET",
+    "SERVICE_NOT_OFFERED",
+    "CHOSE_ANOTHER_FIRM",
+    "UNREACHABLE",
+    "DUPLICATE",
+    "OTHER",
+  ],
+  JUNK: [
+    "SPAM",
+    "INVALID_DETAILS",
+    "JOB_SEEKER",
+    "COMPETITOR",
+    "AFFILIATE",
+    "OTHER",
+  ],
+};
 
 const HINT: Partial<Record<LeadStatus, string>> = {
   NEW: "Make first contact.",

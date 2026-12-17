@@ -23,7 +23,7 @@ The project's shadcn theme is **already set up by the developer**. `client/compo
 
 `tag-<color>-bg` and `tag-<color>-fg` for the six tag colours (light and dark, in `globals.css`) colour a whole tag: background and text (developer decision, 2026-12-16). Use them only through `TagBadge` and `lib/tag-colors.ts`, only for tags. Keep each pair at 4.5:1 or better.
 
-`lead-new`, `lead-atc`, `lead-contacted`, `lead-qualified`, `lead-unqualified`, `lead-converted` with `lead-foreground` (white) colour the lead status badge: solid background, white text and icon, the same values in light and dark (developer decision, 2026-12-16). Use them only through `LeadStatusBadge` and the status menu. White text is at least 4.5:1 on each and each is at least 3:1 on the page and card backgrounds.
+`lead-new`, `lead-atc`, `lead-contacted`, `lead-qualified`, `lead-unqualified`, `lead-junk` (dark grey, 2026-12-17), `lead-converted` with `lead-foreground` (white) colour the lead status badge: solid background, white text and icon, the same values in light and dark (developer decision, 2026-12-16). Use them only through `LeadStatusBadge` and the status menu. White text is at least 4.5:1 on each and each is at least 3:1 on the page and card backgrounds.
 
 `stage-open`, `stage-won`, `stage-lost` with `stage-foreground` (white) colour the deal stage badge: blue for open stages, green for Won, red for Lost; solid background, white text and icon (developer decision, 2026-12-16, plan 12 Q4 A). Defined in `:root` only, so light and dark match, with the same values as `lead-new`, `lead-converted` and `lead-unqualified`. Use them only through `StageBadge`. The deal board (feature 13) decides its own column colours.
 

@@ -51,6 +51,11 @@ import {
   type RecordMove,
   type RecordOwner,
 } from '../ownership/ownership.types';
+import {
+  MSG_UNDO_GONE,
+  MSG_UNDO_LEAD_ARCHIVED,
+  type UndoKind,
+} from '../common/undo';
 import { PrismaService } from '../prisma/prisma.service';
 import { toTagRef } from '../tags/tag-color';
 import { TagsService } from '../tags/tags.service';
@@ -123,6 +128,15 @@ type LeadDb = Pick<
   'lead' | 'account' | 'contact' | 'deal'
 >;
 type LockMode = 'update' | 'change';
+
+export type LeadUndoState = {
+  convertedAt: Date;
+  accountId: string;
+  contactId: string;
+  dealId: string | null;
+  createdAccount: boolean;
+  createdContact: boolean;
+};
 type LockedLead = { archivedAt: Date | null; status: string };
 
 const SORT_MAP: Record<LeadSort, Prisma.LeadOrderByWithRelationInput> = {
@@ -922,10 +936,16 @@ export class LeadsService implements OwnedRecords, RecordAccess {
     tx: Prisma.TransactionClient,
     user: AuthUser,
     id: string,
-    accountId: string,
-    contactId: string,
-    dealId?: string,
+    result: {
+      accountId: string;
+      contactId: string;
+      dealId?: string;
+      /** True only when this conversion really created the record. */
+      accountCreated: boolean;
+      contactCreated: boolean;
+    },
   ): Promise<void> {
+    const { accountId, contactId, dealId } = result;
     const convertedAt = new Date();
     const saved = await tx.lead.updateMany({
       where: {
@@ -939,6 +959,8 @@ export class LeadsService implements OwnedRecords, RecordAccess {
         convertedAt,
         convertedAccountId: accountId,
         convertedContactId: contactId,
+        conversionCreatedAccount: result.accountCreated,
+        conversionCreatedContact: result.contactCreated,
         ...(dealId === undefined ? {} : { convertedDealId: dealId }),
       },
     });
@@ -954,6 +976,131 @@ export class LeadsService implements OwnedRecords, RecordAccess {
           dealId === undefined
             ? { accountId, contactId }
             : { accountId, contactId, dealId },
+      },
+    ]);
+  }
+
+  // --- undo of a conversion (plan 11a) ---------------------------------------
+
+  /**
+   * The lead's conversion as the undo needs it, read in a second query after
+   * the lock (`lockForUndo`) when there is one. Needs LEADS view and the lead
+   * in scope (404 otherwise). Refuses an archived lead and a lead
+   * that is not converted, or converted at another time than `expectedAt`.
+   */
+  private async readUndoState(
+    db: Pick<Prisma.TransactionClient, 'lead'>,
+    user: AuthUser,
+    id: string,
+    expectedAt?: Date,
+  ): Promise<LeadUndoState> {
+    const row = await db.lead.findFirst({
+      where: { id, ...this.scopeWhere(user) },
+      select: {
+        status: true,
+        archivedAt: true,
+        convertedAt: true,
+        convertedAccountId: true,
+        convertedContactId: true,
+        convertedDealId: true,
+        conversionCreatedAccount: true,
+        conversionCreatedContact: true,
+      },
+    });
+    if (!row) throw new NotFoundException(MSG_LEAD_NOT_FOUND);
+    if (row.archivedAt !== null) {
+      throw new ConflictException(MSG_UNDO_LEAD_ARCHIVED);
+    }
+    if (
+      row.status !== 'CONVERTED' ||
+      row.convertedAt === null ||
+      row.convertedAccountId === null ||
+      row.convertedContactId === null ||
+      (expectedAt !== undefined &&
+        row.convertedAt.getTime() !== expectedAt.getTime())
+    ) {
+      throw new ConflictException(MSG_UNDO_GONE);
+    }
+    return {
+      convertedAt: row.convertedAt,
+      accountId: row.convertedAccountId,
+      contactId: row.convertedContactId,
+      dealId: row.convertedDealId,
+      createdAccount: row.conversionCreatedAccount,
+      createdContact: row.conversionCreatedContact,
+    };
+  }
+
+  /** Preview: no lock. */
+  async undoPreviewState(user: AuthUser, id: string): Promise<LeadUndoState> {
+    if (!hasPermission(user, MODULE, 'view')) {
+      throw new ForbiddenException(FORBIDDEN_MESSAGE);
+    }
+    return this.readUndoState(this.prisma, user, id);
+  }
+
+  async lockForUndo(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    id: string,
+    expectedAt: Date,
+  ): Promise<LeadUndoState> {
+    if (!hasPermission(user, MODULE, 'view')) {
+      throw new ForbiddenException(FORBIDDEN_MESSAGE);
+    }
+    await this.lockRow(tx, user, id, 'update');
+    return this.readUndoState(tx, user, id, expectedAt);
+  }
+
+  /** Back to Qualified, clearing the conversion. Exactly one row, or 409. */
+  async completeUndo(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    id: string,
+    convertedAt: Date,
+  ): Promise<void> {
+    const saved = await tx.lead.updateMany({
+      where: {
+        id,
+        ...this.scopeWhere(user),
+        status: 'CONVERTED',
+        convertedAt,
+        archivedAt: null,
+      },
+      data: {
+        status: 'QUALIFIED',
+        convertedAt: null,
+        convertedAccountId: null,
+        convertedContactId: null,
+        convertedDealId: null,
+        conversionCreatedAccount: false,
+        conversionCreatedContact: false,
+        updatedAt: new Date(),
+      },
+    });
+    if (saved.count !== 1) throw new ConflictException(MSG_UNDO_GONE);
+  }
+
+  async recordUndone(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    id: string,
+    before: { accountId: string; contactId: string; dealId: string | null },
+    deleted: UndoKind[],
+  ): Promise<void> {
+    await this.audit.record(tx, user, [
+      {
+        action: 'lead.conversion_undone',
+        entityId: id,
+        before:
+          before.dealId === null
+            ? { accountId: before.accountId, contactId: before.contactId }
+            : {
+                accountId: before.accountId,
+                contactId: before.contactId,
+                dealId: before.dealId,
+              },
+        after: { deleted },
       },
     ]);
   }
@@ -1069,6 +1216,10 @@ export class LeadsService implements OwnedRecords, RecordAccess {
         addFile: item.actions.edit,
         addNote:
           item.actions.edit && hasPermission(user, ACTIVITIES_MODULE, 'create'),
+        undoConversion:
+          hasPermission(user, MODULE, 'configure') &&
+          record.status === 'CONVERTED' &&
+          record.archivedAt === null,
       },
     };
   }

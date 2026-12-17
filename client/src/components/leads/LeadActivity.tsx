@@ -22,6 +22,7 @@ import type { HistoryItem } from "@/types";
 const MARKERS = {
   CREATED: Add01Icon,
   CONVERTED: UserSwitchIcon,
+  CONVERSION_UNDONE: UserSwitchIcon,
   UPDATED: Edit02Icon,
   ARCHIVED: Archive02Icon,
   UNARCHIVED: Archive02Icon,

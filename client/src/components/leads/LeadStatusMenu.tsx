@@ -9,12 +9,18 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { LEAD_STATUS_DOT } from "@/components/leads/LeadStatusBadge";
 import { cn } from "@/lib/utils";
-import { LEAD_SETTABLE_STATUSES, LEAD_STATUS_LABEL } from "@/lib/leads";
+import {
+  isLeadClosed,
+  LEAD_SETTABLE_STATUSES,
+  LEAD_STATUS_LABEL,
+  type LeadClosedStatus,
+  type LeadPathStatus,
+} from "@/lib/leads";
 import type { LeadStatus } from "@/types";
 
 /**
- * "Status" sub-menu for a lead's row menu: the five statuses a person can set. Choosing
- * Unqualified opens the reason dialog instead of saving. Render it inside `DropdownMenuContent`.
+ * "Status" sub-menu for a lead's row menu: the statuses a person can set. Choosing
+ * Unqualified or Junk opens the reason dialog instead of saving. Render it inside `DropdownMenuContent`.
  */
 export function LeadStatusMenu({
   status,
@@ -22,8 +28,8 @@ export function LeadStatusMenu({
   onUnqualify,
 }: {
   status: LeadStatus;
-  onChange: (next: (typeof LEAD_SETTABLE_STATUSES)[number]) => void;
-  onUnqualify: () => void;
+  onChange: (next: LeadPathStatus) => void;
+  onUnqualify: (to: LeadClosedStatus) => void;
 }) {
   return (
     <DropdownMenuSub>
@@ -34,7 +40,7 @@ export function LeadStatusMenu({
           onValueChange={(value) => {
             const next = LEAD_SETTABLE_STATUSES.find((s) => s === value);
             if (!next || next === status) return;
-            if (next === "UNQUALIFIED") onUnqualify();
+            if (isLeadClosed(next)) onUnqualify(next);
             else onChange(next);
           }}
         >

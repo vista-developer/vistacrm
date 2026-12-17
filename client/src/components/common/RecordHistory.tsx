@@ -92,12 +92,18 @@ const ENTITY_NOUN: Record<ReassignEntity, string> = {
   LEADS: "lead",
   DEALS: "deal",
 };
+const DELETED_NOUN = {
+  ACCOUNT: "company",
+  CONTACT: "contact",
+  DEAL: "deal",
+} as const;
 const relativeDate = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 const fullDate = new Intl.DateTimeFormat("en-AE", {
   dateStyle: "medium",
   timeStyle: "short",
 });
 const fieldNames = new Intl.ListFormat("en", { type: "conjunction" });
+const deletedNames = new Intl.ListFormat("en-GB", { type: "conjunction" });
 
 function timeLabel(at: string) {
   const minutes = Math.round((new Date(at).getTime() - Date.now()) / 60_000);
@@ -179,7 +185,17 @@ export function HistoryEntry({
   const verb =
     row.action === "CONVERTED"
       ? "converted this lead"
-      : row.action === "NOTE_EDITED"
+      : row.action === "CONVERSION_UNDONE"
+        ? `undid the conversion${
+            row.deletedKinds.length
+              ? ` and deleted ${deletedNames.format(
+                  (["ACCOUNT", "CONTACT", "DEAL"] as const)
+                    .filter((kind) => row.deletedKinds.includes(kind))
+                    .map((kind, i) => `${i === 0 ? "the " : ""}${DELETED_NOUN[kind]}`),
+                )}`
+              : ""
+          }`
+        : row.action === "NOTE_EDITED"
         ? "edited a note"
         : row.action === "NOTE_DELETED"
           ? "deleted a note"

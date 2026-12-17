@@ -86,6 +86,10 @@ Implementation order: Database schema → Auth → Roles & permissions → Users
 - Deal creation follows in feature 13.
 - [x] Done (developer decision, 2026-12-16: the developer had it to test and asked to mark it done). Server and client typecheck, lint and build pass; server unit tests 149 of 149. One invariant-reviewer pass (with feature 10): no blockers. Newly created companies and contacts keep the lead's assignee. [Feature plan](plans/11-lead-conversion.md)
 
+### 11a Undo Conversion
+- Admin and Super Admin undo a lead conversion made by mistake. The company, contact and deal that the conversion created are permanently deleted (not archived); each can be unticked to keep it. A won or lost deal blocks the undo. Afterwards the lead is Qualified again, with its notes and files. [Feature plan](plans/11a-undo-conversion.md)
+- [x] Done (developer decision, 2026-12-17: the developer tested it by hand and said "undo is done"). Validation on the current tree: server `tsc` 0, eslint clean, build passes, jest 269 of 269 (36 suites); client `tsc` 0, lint 0, build passes. One invariant-reviewer pass, findings fixed, no blockers open. The undo was also run through the real services on the dev DB in rolled-back transactions. Not run: `test:db`, e2e, concurrency. Migration `20261217100000_add_undo_conversion`. Server: `server/src/conversion`, `server/src/common/undo.ts`, and the undo facts and delete methods of accounts, contacts and deals.
+
 ---
 
 ## Phase 4 — Pipeline & Deals
@@ -95,8 +99,8 @@ Implementation order: Database schema → Auth → Roles & permissions → Users
 - [x] Done (developer decision, 2026-12-16: the developer replied "yes I tested I think can move to 13" after test lists for Deal stages and the leads board; no step results reported). One pipeline; Awaiting Payment, Won and Lost fixed at the end (rename only); starting chances 30/60/90 for the default open stages. Server and client typecheck, lint and build pass; server unit tests 169 of 169. One invariant-reviewer pass with the leads board: no blockers. Not run: `test:db`, e2e, real concurrent requests. Plan: `context/plans/12-pipelines-stages.md`.
 
 ### 13 Deals
-- CRUD, kanban + list, stage history, lost reason; lead conversion option to create a deal
-- [ ] Done
+- CRUD, kanban + list, stage history, lost reason; converting a lead always creates a deal
+- [x] Done (developer decision, 2026-12-17: the developer replied "13 is done start 14"; no per-item test results reported). Server and client typecheck, lint and build pass; server unit tests 227 of 227 (35 suites). One invariant-reviewer pass: no blockers; 2 should-fix and 6 nits, all fixed, fixes not re-reviewed. The reviewer also rechecked the leads board after its move logic moved to `useBoardMoves`: no finding. Migrations `20261216180000_add_deals` and `20261216180100_add_deals_constraints` applied with `migrate deploy`. Not run: `npm run test:db`, e2e, real concurrent requests, browser checks by the orchestrator. Plan: `context/plans/13-deals.md` (section 9 answers, 2026-12-16).
 
 ---
 

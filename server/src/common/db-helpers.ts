@@ -67,3 +67,21 @@ export function isDeadlock(error: unknown): boolean {
     meta?.driverAdapterError?.cause?.originalCode === '40P01'
   );
 }
+
+/** A foreign key refused a write (Prisma P2003, or Postgres 23503 from the adapter). */
+export function isForeignKeyViolation(error: unknown): boolean {
+  const meta = (
+    error as {
+      meta?: {
+        code?: string;
+        driverAdapterError?: { cause?: { originalCode?: string } };
+      };
+    } | null
+  )?.meta;
+  return (
+    hasCode(error, 'P2003') ||
+    hasCode(error, '23503') ||
+    meta?.code === '23503' ||
+    meta?.driverAdapterError?.cause?.originalCode === '23503'
+  );
+}

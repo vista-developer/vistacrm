@@ -1,5 +1,6 @@
 import type { Prisma } from '../generated/prisma/client';
 import { AuditEntity } from '../generated/prisma/client';
+import type { UndoKind } from '../common/undo';
 import type { UserRef } from '../users/users.types';
 
 /** Who caused a reassignment. */
@@ -69,6 +70,26 @@ export type AuditPayloads = {
   'deal.reassigned': {
     before: { ownerId: string };
     after: { ownerId: string; via: Via };
+  };
+  'account.deleted': {
+    before: { name: string; ownerId: string; leadId: string };
+  };
+  'contact.deleted': {
+    before: { name: string; ownerId: string; leadId: string };
+  };
+  'deal.deleted': {
+    before: {
+      title: string;
+      amount: string | null;
+      currency: string;
+      stage: string;
+      ownerId: string;
+      leadId: string;
+    };
+  };
+  'lead.conversion_undone': {
+    before: { accountId: string; contactId: string; dealId?: string };
+    after: { deleted: UndoKind[] };
   };
   'setting.updated': { before: FieldMap; after: FieldMap };
   'lead.note_edited': { after: { noteId: string; authorId: string } };
@@ -169,6 +190,10 @@ export const ACTION_ENTITY: Record<AuditAction, AuditEntity> = {
   'deal.archived': AuditEntity.DEAL,
   'deal.unarchived': AuditEntity.DEAL,
   'deal.reassigned': AuditEntity.DEAL,
+  'account.deleted': AuditEntity.ACCOUNT,
+  'contact.deleted': AuditEntity.CONTACT,
+  'deal.deleted': AuditEntity.DEAL,
+  'lead.conversion_undone': AuditEntity.LEAD,
   'setting.updated': AuditEntity.SETTING,
   'lead.note_edited': AuditEntity.LEAD,
   'lead.note_deleted': AuditEntity.LEAD,
@@ -288,6 +313,7 @@ export const RECORD_HISTORY_ACTIONS: Record<
     'lead.updated',
     'lead.archived',
     'lead.converted',
+    'lead.conversion_undone',
     'lead.unarchived',
     'lead.reassigned',
     'lead.note_edited',
@@ -332,6 +358,7 @@ export type HistoryAction =
   | 'REASSIGNED'
   | 'NOTE_EDITED'
   | 'CONVERTED'
+  | 'CONVERSION_UNDONE'
   | 'NOTE_DELETED'
   | 'FILE_ADDED'
   | 'FILE_DELETED';
@@ -357,6 +384,8 @@ export type HistoryItem = {
   via: Via | null;
   /** File actions only. */
   fileName: string | null;
+  /** Conversion undone only: kinds, never names. Empty for other actions. */
+  deletedKinds: UndoKind[];
 };
 
 /** Fields whose values are company ids, shown as names the reader may see. */

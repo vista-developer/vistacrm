@@ -47,6 +47,7 @@ import {
   type StatusSubject,
 } from "@/hooks/useChangeLeadStatus";
 import type { LeadRowHandlers } from "@/components/leads/LeadActionsMenu";
+import { isLeadClosed, type LeadClosedStatus } from "@/lib/leads";
 import { UnqualifyLeadDialog } from "@/components/leads/UnqualifyLeadDialog";
 import { useUnarchiveLead } from "@/hooks/useUnarchiveLead";
 import { LEAD_BOARD_STATUSES, useLeadBoard } from "@/hooks/useLeadBoard";
@@ -149,7 +150,10 @@ export function LeadsManagement() {
   );
   const formDialog = useExitableDialog<{ leadId?: string }>();
   const archiveDialog = useExitableDialog<LeadListItem>();
-  const unqualifyDialog = useExitableDialog<StatusSubject>();
+  const unqualifyDialog = useExitableDialog<{
+    lead: StatusSubject;
+    to: LeadClosedStatus;
+  }>();
   const { hide: hideUnqualify } = unqualifyDialog;
   // The board move waiting for the reason dialog.
   const unqualifyMove = useRef<number | null>(null);
@@ -286,12 +290,12 @@ export function LeadsManagement() {
     )
       return;
     const token = board.begin(lead, to);
-    if (to === "UNQUALIFIED") {
-      // The card waits in Unqualified; closing the dialog without saving puts it back.
+    if (isLeadClosed(to)) {
+      // The card waits in the new column; closing the dialog without saving puts it back.
       unqualifyMove.current = token;
       // The dialog gives focus back itself; the card's button is found again once it has closed.
       menuFocusId.current = fromMenu ? lead.id : null;
-      unqualifyDialog.show(lead);
+      unqualifyDialog.show({ lead, to });
       return;
     }
     // The card's menu button was remounted in the new column: focus it again.
@@ -317,10 +321,10 @@ export function LeadsManagement() {
       boardLayout
         ? void moveLead(lead, status, { fromMenu: true })
         : void changeStatus(lead, { status }),
-    onUnqualify: (lead) =>
+    onUnqualify: (lead, to) =>
       boardLayout
-        ? void moveLead(lead, "UNQUALIFIED", { fromMenu: true })
-        : unqualifyDialog.show(lead),
+        ? void moveLead(lead, to, { fromMenu: true })
+        : unqualifyDialog.show({ lead, to }),
   };
 
   const toolbar = (
@@ -530,7 +534,8 @@ export function LeadsManagement() {
       <UnqualifyLeadDialog
         open={unqualifyDialog.open}
         session={unqualifyDialog.session}
-        lead={unqualifyDialog.value}
+        lead={unqualifyDialog.value?.lead ?? null}
+        to={unqualifyDialog.value?.to ?? "UNQUALIFIED"}
         onClose={() => {
           unqualifyDialog.hide();
           // Closed without saving: the card goes back to its column.

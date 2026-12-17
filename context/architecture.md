@@ -119,16 +119,22 @@ Component → RTK Query hook → NestJS route (JWT from authSlice / cookie)
 ### Lead conversion
 
 ```
-POST /leads/:id/convert { accountId? | newAccount, contactId? | newContact, createDeal?, deal? }
+POST /leads/:id/convert { accountId? | newAccount, contactId? | newContact, newDeal }
   → Service loads lead (company + scope checked)
   → Reject if status is already CONVERTED
   → $transaction:
       resolve/create Account → resolve/create Contact (linked to Account)
-      → optionally create Deal in the chosen pipeline's first open stage
+      → create Deal in the pipeline's first open stage (always; developer decision, 2026-12-17)
       → set lead.status = CONVERTED, convertedAt, convertedAccountId/ContactId/DealId
       → re-point lead activities/tasks/notes visibility to the new records (links added, not rewritten)
       → write AuditLog entry
   → return created record ids
+
+GET  /leads/:id/undo-conversion → what would be deleted and what stays
+POST /leads/:id/undo-conversion { convertedAt, deleteAccount, deleteContact, deleteDeal }
+  → $transaction: lock lead, account, contact, deal → refuse if the deal is Won or Lost
+      → decide again what may be deleted → lead back to QUALIFIED → unlink notes and files
+      → delete deal (with its stage history), contact, account → AuditLog
 ```
 
 ### Deal stage move
@@ -377,13 +383,13 @@ Rules the AI agent must never violate:
 - `PrismaService` is the only way modules touch the database.
 - Every `POST`/`PATCH`/`DELETE` has a `class-validator` DTO.
 - A record has exactly one owner; ownership changes go through the reassign flow and write `AuditLog`.
-- Lead conversion is one transaction and is idempotent: a `CONVERTED` lead cannot be converted again.
+- Lead conversion is one transaction and is idempotent: a lead cannot be converted again while it is `CONVERTED`. Undoing a conversion needs `LEADS.configure`, is one transaction, returns the lead to `QUALIFIED`, and never changes records that existed before the conversion. It is refused while the lead's deal is Won or Lost (developer decision, 2026-12-17).
 - Duplicate detection normalizes email (lowercase/trim), phone (E.164-style digits) and domain (lowercase, no `www.`) before comparison; uniqueness on normalized values is enforced per company where the model declares it.
 - A deal reaches WON only through its first recorded payment; manual moves to WON are rejected while no payment exists.
 - A deal's stage must belong to the deal's pipeline. Every stage change writes `DealStageHistory`; LOST requires `lostReason`; terminal stages set `closedAt`, and reopening clears it and records history.
-- `DealStageHistory` and `AuditLog` are append-only — no update or delete paths.
+- `DealStageHistory` and `AuditLog` are append-only — no update or delete paths. One exception: when undoing a lead conversion deletes a deal, that deal's whole stage history is deleted with it, in the same transaction. `AuditLog` has no exception.
 - Activities and tasks link to core records through typed nullable FKs, with a DB CHECK that at least one link is present (tasks may be standalone).
-- Records are archived (`archivedAt`) rather than hard-deleted unless the entity explicitly allows deletion; archived records are excluded from lists and reports by default.
+- Records are archived (`archivedAt`) rather than hard-deleted unless the entity explicitly allows deletion; archived records are excluded from lists and reports by default. One exception: undoing a lead conversion may permanently delete the company, contact and deal that the same conversion created, only while nothing else uses them, with an `AuditLog` row for each. Any feature that links new records to a company, contact or deal must add them to that module's `undoFacts`.
 - Money uses `Decimal`, never floats. Forecast = sum(amount × stage probability) over open deals.
 - Attachments stream only after permission + scope checks on the parent record.
 - Reminder and notification fan-out is idempotent through `(userId, dedupeKey)`.

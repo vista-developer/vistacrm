@@ -10,6 +10,7 @@ import {
   type HistoryValue,
   type Via,
 } from './audit.types';
+import { UNDO_KINDS, type UndoKind } from '../common/undo';
 import type { UserRef } from '../users/users.types';
 
 export type HistoryRow = {
@@ -24,6 +25,7 @@ export type HistoryRow = {
 const VERB_TO_HISTORY: Record<string, HistoryAction> = {
   created: 'CREATED',
   converted: 'CONVERTED',
+  conversion_undone: 'CONVERSION_UNDONE',
   updated: 'UPDATED',
   archived: 'ARCHIVED',
   unarchived: 'UNARCHIVED',
@@ -44,6 +46,12 @@ function asObject(value: unknown): Record<string, unknown> {
 
 function asString(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
+}
+
+/** Kinds listed in an undo row; anything else is dropped. */
+function deletedKindsOf(value: unknown): UndoKind[] {
+  if (!Array.isArray(value)) return [];
+  return UNDO_KINDS.filter((kind) => value.includes(kind));
 }
 
 /** Only plain display values pass; anything else becomes null. */
@@ -208,6 +216,8 @@ export function toHistoryItems(
           : kind === 'FILE_DELETED'
             ? asString(before.fileName)
             : null,
+      deletedKinds:
+        kind === 'CONVERSION_UNDONE' ? deletedKindsOf(after.deleted) : [],
     });
   }
   return items;

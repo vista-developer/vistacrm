@@ -98,6 +98,24 @@ export class AttachmentsService {
     });
   }
 
+  /** As the notes' version: files are never deleted and storage is not touched. */
+  async unlinkLeadConversion(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    leadId: string,
+    accountId: string,
+    contactId: string,
+  ): Promise<void> {
+    await tx.attachment.updateMany({
+      where: { companyId: user.companyId, leadId, accountId },
+      data: { accountId: null },
+    });
+    await tx.attachment.updateMany({
+      where: { companyId: user.companyId, leadId, contactId },
+      data: { contactId: null },
+    });
+  }
+
   async list(
     user: AuthUser,
     leadId: string,

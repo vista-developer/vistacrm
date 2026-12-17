@@ -67,6 +67,27 @@ export class ActivitiesService {
     });
   }
 
+  /**
+   * Undo of a conversion: clears only the links the conversion set. Notes are
+   * never deleted. `leadId` stays, so the link check still holds.
+   */
+  async unlinkLeadConversion(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    leadId: string,
+    accountId: string,
+    contactId: string,
+  ): Promise<void> {
+    await tx.activity.updateMany({
+      where: { companyId: user.companyId, leadId, accountId },
+      data: { accountId: null },
+    });
+    await tx.activity.updateMany({
+      where: { companyId: user.companyId, leadId, contactId },
+      data: { contactId: null },
+    });
+  }
+
   async list(
     user: AuthUser,
     leadId: string,

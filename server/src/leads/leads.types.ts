@@ -60,7 +60,11 @@ export type LeadDetail = Omit<LeadListItem, 'actions'> & {
   unqualifiedNote: string | null;
   /** Null: the lead was added automatically. */
   createdBy: UserRef | null;
-  actions: LeadListItem['actions'] & { addNote: boolean; addFile: boolean };
+  actions: LeadListItem['actions'] & {
+    addNote: boolean;
+    addFile: boolean;
+    undoConversion: boolean;
+  };
 };
 
 export type LeadDuplicateReason = 'EMAIL' | 'PHONE' | 'COMPANY_NAME' | 'DOMAIN';

@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Fragment,
   useCallback,
   useEffect,
   useId,
@@ -8,14 +9,23 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type ReactNode,
 } from "react";
+import { HugeiconsIcon } from "@hugeicons/react";
+import {
+  Agreement01Icon,
+  Building03Icon,
+  ContactBookIcon,
+  SquareLock02Icon,
+} from "@hugeicons/core-free-icons";
 import { skipToken } from "@reduxjs/toolkit/query";
 import { toast } from "sonner";
 import { AccountSelect } from "@/components/accounts/AccountSelect";
-import { OptionSelect } from "@/components/common/OptionSelect";
+import { ScrollDialogContent } from "@/components/common/ScrollDialogContent";
+import { DatePicker } from "@/components/common/DatePicker";
+import { PhoneInput } from "@/components/common/PhoneInput";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -25,6 +35,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@/components/ui/input-group";
 import { Label } from "@/components/ui/label";
 import {
   DealValueFields,
@@ -36,6 +51,8 @@ import { usePermission } from "@/hooks/usePermission";
 import { isApiError } from "@/lib/api-error";
 import { DEAL_TITLE_MAX_LENGTH } from "@/lib/constants";
 import { AMOUNT_PATTERN } from "@/lib/deals";
+import { cn } from "@/lib/utils";
+import { isValidPhone, toE164 } from "@/lib/phone";
 import { useGetMeQuery } from "@/store/api/authApi";
 import { useListContactsQuery } from "@/store/api/contactsApi";
 import { useConvertLeadMutation } from "@/store/api/leadConversionApi";
@@ -82,9 +99,9 @@ const FIELD_ORDER: FieldKey[] = [
   "contactId",
   "firstName",
   "lastName",
+  "jobTitle",
   "email",
   "phone",
-  "jobTitle",
   "title",
   "amount",
   "currency",
@@ -104,6 +121,46 @@ const DEAL_KEYS: FieldKey[] = [
 function toFieldKey(path: string): FieldKey | null {
   const key = path.replace(/^new(Account|Contact|Deal)\./, "");
   return FIELD_ORDER.includes(key as FieldKey) ? (key as FieldKey) : null;
+}
+
+const SECTION_ICON = {
+  company: { icon: Building03Icon, tone: "bg-nav-blue/15 text-nav-blue" },
+  contact: { icon: ContactBookIcon, tone: "bg-nav-teal/15 text-nav-teal" },
+  deal: { icon: Agreement01Icon, tone: "bg-nav-green/15 text-nav-green" },
+} as const;
+
+/** Section icon (as in the sidebar) and title at the start, the section's own choice at the end. */
+function SectionHeading({
+  titleId,
+  title,
+  kind,
+  children,
+}: {
+  titleId: string;
+  title: string;
+  kind: keyof typeof SECTION_ICON;
+  children?: ReactNode;
+}) {
+  const { icon, tone } = SECTION_ICON[kind];
+  return (
+    <legend className="mb-3 flex min-h-8 w-full items-center justify-between gap-3 p-0">
+      <span className="flex min-w-0 items-center gap-2.5">
+        <span
+          aria-hidden="true"
+          className={cn(
+            "flex size-8 shrink-0 items-center justify-center rounded-full",
+            tone,
+          )}
+        >
+          <HugeiconsIcon icon={icon} strokeWidth={2} className="size-4" />
+        </span>
+        <span id={titleId} className="text-base font-semibold">
+          {title}
+        </span>
+      </span>
+      {children}
+    </legend>
+  );
 }
 
 export function ConvertLeadDialog({
@@ -145,10 +202,10 @@ export function ConvertLeadDialog({
       EMAIL.test(lead.email ?? "") && lead.email!.length <= MAX.email
         ? lead.email!
         : "",
-    phone: (lead.phoneE164 ?? "").slice(0, MAX.phone),
+    // A number the lead has but that is not usable as stored still starts in the field.
+    phone: (lead.phoneE164 ?? lead.phone ?? "").slice(0, MAX.phone),
     jobTitle: (lead.jobTitle ?? "").slice(0, MAX.jobTitle),
   });
-  const [createDeal, setCreateDeal] = useState(true);
   const [dealTitle, setDealTitle] = useState(
     (lead.companyName ?? lead.name).trim().slice(0, MAX.dealTitle),
   );
@@ -158,7 +215,6 @@ export function ConvertLeadDialog({
     billingInterval: "ONE_TIME",
   });
   const [dealDate, setDealDate] = useState("");
-  const wantsDeal = canCreateDeal && createDeal;
   const [search, setSearch] = useState(
     EMAIL.test(lead.email ?? "") ? lead.email! : (lead.phoneE164 ?? lead.name),
   );
@@ -241,9 +297,27 @@ export function ConvertLeadDialog({
     (!canCreateAccount || companies.length > 0 ? "existing" : "new");
   const accountId = accountMode === "existing" ? account?.id : undefined;
   const canSearchContacts = Boolean(accountId) || canLinkContact;
+  // What the lead already has is shown as text and read from the lead when it is sent.
+  const leadCompany = lead.companyName?.trim() ?? "";
+  const readOnly = {
+    company: leadCompany !== "" && leadCompany.length <= MAX.name,
+    name:
+      first !== "" &&
+      first.length <= MAX.firstName &&
+      last.join(" ").length <= MAX.lastName,
+    email:
+      Boolean(lead.email) &&
+      EMAIL.test(lead.email ?? "") &&
+      (lead.email ?? "").length <= MAX.email,
+    phone:
+      Boolean(lead.phoneE164) && (lead.phoneE164 ?? "").length <= MAX.phone,
+    jobTitle:
+      Boolean(lead.jobTitle?.trim()) &&
+      (lead.jobTitle ?? "").trim().length <= MAX.jobTitle,
+  };
   const destinationsReady =
     accountMode === "new"
-      ? canCreateAccount && name.trim() !== ""
+      ? canCreateAccount && (readOnly.company || name.trim() !== "")
       : Boolean(accountId);
   const {
     currentData: contacts,
@@ -264,12 +338,13 @@ export function ConvertLeadDialog({
     contactPick ??
     (!canCreateContact || Boolean(contacts?.items.length) ? "existing" : "new");
   const dealReady =
-    !wantsDeal || (dealTitle.trim() !== "" && !currencyNotReady(dealValue));
+    dealTitle.trim() !== "" && !currencyNotReady(dealValue);
   const canSubmit =
+    canCreateDeal &&
     destinationsReady &&
     dealReady &&
     (contactMode === "new"
-      ? canCreateContact && person.firstName.trim() !== ""
+      ? canCreateContact && (readOnly.name || person.firstName.trim() !== "")
       : contact !== null);
 
   useEffect(() => {
@@ -284,6 +359,29 @@ export function ConvertLeadDialog({
           : `${uid}-${key}`;
     document.getElementById(target)?.focus();
   }, [errors, saving, contact, uid]);
+
+  // After a switch, focus moves into the section's first field (the switch keeps it if there is none).
+  const switched = useRef<"account" | "contact" | null>(null);
+  useEffect(() => {
+    const which = switched.current;
+    if (!which) return;
+    switched.current = null;
+    const ids =
+      which === "account"
+        ? accountMode === "existing"
+          ? ["account"]
+          : ["name", "website"]
+        : contactMode === "existing"
+          ? ["contact", "contact-change"]
+          : ["firstName", "jobTitle", "email", "phone"];
+    for (const key of ids) {
+      const element = document.getElementById(`${uid}-${key}`);
+      if (element && !(element as HTMLInputElement).readOnly) {
+        element.focus();
+        break;
+      }
+    }
+  });
 
   // Stable, so the value fields can fill in the default currency without looping.
   const patchDealValue = useCallback((patch: Partial<DealValueState>) => {
@@ -341,34 +439,56 @@ export function ConvertLeadDialog({
     if (contactMode === "existing" && !contact) return;
     setError(null);
     setErrors({});
-    if (wantsDeal) {
-      const amount = dealValue.amount.trim();
-      if (amount !== "" && !AMOUNT_PATTERN.test(amount)) {
-        pendingFocus.current = "amount";
-        setErrors({ amount: "Enter an amount like 12500 or 12500.50" });
+    const amount = dealValue.amount.trim();
+    if (amount !== "" && !AMOUNT_PATTERN.test(amount)) {
+      pendingFocus.current = "amount";
+      setErrors({ amount: "Enter an amount like 12500 or 12500.50" });
+      return;
+    }
+    let phone = person.phone;
+    if (
+      contactMode === "new" &&
+      !readOnly.phone &&
+      phone.replace(/\D/g, "") !== ""
+    ) {
+      if ((await isValidPhone(phone)) === false) {
+        pendingFocus.current = "phone";
+        setErrors({ phone: "Enter a valid phone number" });
         return;
       }
+      phone = (await toE164(phone)) ?? phone;
     }
     try {
       await convert({
         id: lead.id,
         ...(accountMode === "existing" && accountId
           ? { accountId }
-          : { newAccount: { name, website: website.trim() || undefined } }),
+          : {
+              newAccount: {
+                name: readOnly.company ? leadCompany : name,
+                website: website.trim() || undefined,
+              },
+            }),
         ...(contactMode === "existing" && contact
           ? { contactId: contact.id }
-          : { newContact: person }),
-        ...(wantsDeal
-          ? {
-              newDeal: {
-                title: dealTitle.trim(),
-                amount: dealValue.amount.trim() || undefined,
-                currency: dealValue.currency,
-                billingInterval: dealValue.billingInterval,
-                expectedCloseDate: dealDate || undefined,
+          : {
+              newContact: {
+                firstName: readOnly.name ? first : person.firstName,
+                lastName: readOnly.name ? last.join(" ") : person.lastName,
+                email: readOnly.email ? (lead.email ?? "") : person.email,
+                phone: readOnly.phone ? (lead.phoneE164 ?? "") : phone,
+                jobTitle: readOnly.jobTitle
+                  ? (lead.jobTitle ?? "").trim()
+                  : person.jobTitle,
               },
-            }
-          : {}),
+            }),
+        newDeal: {
+          title: dealTitle.trim(),
+          amount: amount || undefined,
+          currency: dealValue.currency,
+          billingInterval: dealValue.billingInterval,
+          expectedCloseDate: dealDate || undefined,
+        },
       }).unwrap();
       toast.success("Lead converted");
       finish(true);
@@ -384,9 +504,7 @@ export function ConvertLeadDialog({
             ? accountMode === "new"
             : key === "contactId"
               ? contactMode === "existing"
-              : DEAL_KEYS.includes(key)
-                ? wantsDeal
-                : contactMode === "new";
+              : DEAL_KEYS.includes(key) || contactMode === "new";
       const placed: FieldErrors = {};
       const rest: string[] = [];
       const entries = Object.entries(failure.fieldErrors ?? {});
@@ -407,23 +525,20 @@ export function ConvertLeadDialog({
     }
   }
 
-  const modeOptions = (noun: string, canCreate: boolean) => [
-    { value: "existing", label: `Use an existing ${noun}` },
-    ...(canCreate ? [{ value: "new", label: `Create a ${noun}` }] : []),
-  ];
   const field = (
     key: PersonKey,
     label: string,
     type = "text",
     required = false,
   ) => (
-    <div className="grid min-w-0 gap-1.5">
+    <div className="grid min-w-0 content-start gap-1.5">
       <Label htmlFor={id(key)}>{label}</Label>
       <Input
         id={id(key)}
         type={type}
         required={required}
         maxLength={MAX[key]}
+        placeholder={required ? undefined : "Optional"}
         value={person[key]}
         {...errorProps(key)}
         onChange={(event) => {
@@ -436,6 +551,79 @@ export function ConvertLeadDialog({
     </div>
   );
 
+  /** A value the lead already has: a read-only field with a lock. */
+  const fromLead = (
+    key: FieldKey,
+    label: string,
+    value: string,
+    errorKeys: FieldKey[] = [key],
+  ) => {
+    const failed = errorKeys.filter((errorKey) => errors[errorKey]);
+    return (
+      <div className="grid min-w-0 content-start gap-1.5">
+        <Label htmlFor={id(key)}>{label}</Label>
+        <InputGroup className="border-transparent bg-muted">
+          <InputGroupInput
+            id={id(key)}
+            readOnly
+            value={value}
+            title={value}
+            className="text-ellipsis"
+            aria-invalid={failed.length > 0 ? true : undefined}
+            aria-describedby={
+              failed
+                .map((errorKey) => id(`${errorKey}-error`))
+                .join(" ") || undefined
+            }
+          />
+          <InputGroupAddon align="inline-end">
+            <HugeiconsIcon
+              icon={SquareLock02Icon}
+              strokeWidth={2}
+              aria-hidden="true"
+              className="size-3.5"
+            />
+          </InputGroupAddon>
+        </InputGroup>
+        {errorKeys.map((errorKey) => (
+          <Fragment key={errorKey}>{errorText(errorKey)}</Fragment>
+        ))}
+      </div>
+    );
+  };
+
+  const showLeadNote =
+    (accountMode === "new" && readOnly.company) ||
+    (contactMode === "new" &&
+      (readOnly.name ||
+        readOnly.jobTitle ||
+        readOnly.email ||
+        readOnly.phone));
+  const canSwitchAccount = canCreateAccount;
+  const canSwitchContact = canCreateContact;
+
+  if (!canCreateDeal) {
+    return (
+      <Dialog open={open} onOpenChange={(next) => !next && finish(false)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>You can&apos;t convert this lead</DialogTitle>
+            <DialogDescription>
+              {viewDeals && createDeals
+                ? "Converting a lead creates a deal, and you can't create one for another person. Ask an admin to convert it."
+                : "Converting a lead creates a deal, and you can't create deals. Ask an admin to convert it."}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" onClick={() => finish(false)}>
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
   return (
     <Dialog
       open={open}
@@ -443,27 +631,28 @@ export function ConvertLeadDialog({
         if (!next && !saving) finish(false);
       }}
     >
-      <DialogContent
-        className="max-h-[calc(100dvh-2rem)] gap-4 overflow-y-auto sm:max-w-lg"
+      <ScrollDialogContent
+        className="gap-6 sm:max-w-2xl"
         showCloseButton={!saving}
       >
         <DialogHeader className="pe-6">
           <DialogTitle>Convert lead</DialogTitle>
           <DialogDescription className="wrap-anywhere">
-            Link {lead.name} to a company and contact. New records will be
-            assigned to {lead.owner.name}.
+            New records go to {lead.owner.name}.
+            {showLeadNote &&
+              " Locked details come from the lead. Edit the lead to change them."}
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={submit} className="grid min-w-0 gap-5">
+        <form onSubmit={submit} className="grid min-w-0 gap-8">
           {known.length > 0 && (
             <section
               aria-labelledby={id("known")}
-              className="grid min-w-0 gap-2"
+              className="grid min-w-0 gap-3"
             >
               <h3 id={id("known")} className="font-semibold">
                 Already in your contacts
               </h3>
-              <ul className="grid gap-2">
+              <ul className="grid gap-3">
                 {known.map((item) => {
                   const selected = contact?.id === item.id;
                   return (
@@ -497,22 +686,34 @@ export function ConvertLeadDialog({
           )}
           <fieldset
             disabled={saving}
-            className="grid min-w-0 gap-3"
+            aria-labelledby={id("company-title")}
+            className="grid min-w-0 gap-4"
             onFocusCapture={() => setAccountPick((pick) => pick ?? accountMode)}
           >
-            <legend className="mb-2 font-semibold">Company</legend>
-            <OptionSelect
-              aria-label="Company action"
-              options={modeOptions("company", canCreateAccount)}
-              value={accountMode}
-              onChange={(mode) =>
-                chooseAccount(mode === "existing" ? "existing" : "new")
-              }
-              disabled={saving}
-            />
+            <SectionHeading
+              titleId={id("company-title")}
+              title="Company"
+              kind="company"
+            >
+              {canSwitchAccount && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={saving}
+                  onClick={() => {
+                    switched.current = "account";
+                    chooseAccount(accountMode === "existing" ? "new" : "existing");
+                  }}
+                >
+                  {accountMode === "existing" ? "Create new" : "Use existing"}
+                  <span className="sr-only"> company</span>
+                </Button>
+              )}
+            </SectionHeading>
             {accountMode === "existing" ? (
               <>
-                <div className="grid gap-1.5">
+                <div className="grid min-w-0 content-start gap-1.5">
                   <Label htmlFor={id("account")}>Find a company</Label>
                   <AccountSelect
                     id={id("account")}
@@ -550,28 +751,33 @@ export function ConvertLeadDialog({
                 )}
               </>
             ) : (
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="grid min-w-0 gap-1.5">
-                  <Label htmlFor={id("name")}>Company name</Label>
-                  <Input
-                    id={id("name")}
-                    required
-                    maxLength={MAX.name}
-                    value={name}
-                    {...errorProps("name")}
-                    onChange={(event) => {
-                      setAccountPick("new");
-                      clear("name");
-                      setName(event.target.value);
-                    }}
-                  />
-                  {errorText("name")}
-                </div>
-                <div className="grid min-w-0 gap-1.5">
+              <div className="grid gap-x-4 gap-y-4 sm:grid-cols-2">
+                {readOnly.company ? (
+                  fromLead("name", "Company name", leadCompany)
+                ) : (
+                  <div className="grid min-w-0 content-start gap-1.5">
+                    <Label htmlFor={id("name")}>Company name</Label>
+                    <Input
+                      id={id("name")}
+                      required
+                      maxLength={MAX.name}
+                      value={name}
+                      {...errorProps("name")}
+                      onChange={(event) => {
+                        setAccountPick("new");
+                        clear("name");
+                        setName(event.target.value);
+                      }}
+                    />
+                    {errorText("name")}
+                  </div>
+                )}
+                <div className="grid min-w-0 content-start gap-1.5">
                   <Label htmlFor={id("website")}>Website</Label>
                   <Input
                     id={id("website")}
                     maxLength={MAX.website}
+                    placeholder="Optional"
                     value={website}
                     {...errorProps("website")}
                     onChange={(event) => {
@@ -587,21 +793,35 @@ export function ConvertLeadDialog({
           </fieldset>
           <fieldset
             disabled={saving}
-            className="grid min-w-0 gap-3"
+            aria-labelledby={id("contact-title")}
+            className="grid min-w-0 gap-4"
             onFocusCapture={() => setContactPick((pick) => pick ?? contactMode)}
           >
-            <legend className="mb-2 font-semibold">Contact</legend>
-            <OptionSelect
-              aria-label="Contact action"
-              options={modeOptions("contact", canCreateContact)}
-              value={contactMode}
-              onChange={(mode) =>
-                setContactPick(mode === "existing" ? "existing" : "new")
-              }
-              disabled={saving}
-            />
+            <SectionHeading
+              titleId={id("contact-title")}
+              title="Contact"
+              kind="contact"
+            >
+              {canSwitchContact && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={saving}
+                  onClick={() => {
+                    switched.current = "contact";
+                    setContactPick(
+                      contactMode === "existing" ? "new" : "existing",
+                    );
+                  }}
+                >
+                  {contactMode === "existing" ? "Create new" : "Use existing"}
+                  <span className="sr-only"> contact</span>
+                </Button>
+              )}
+            </SectionHeading>
             {contactMode === "existing" ? (
-              <div className="grid gap-2">
+              <div className="grid min-w-0 content-start gap-1.5">
                 {contact ? (
                   <>
                     <div className="flex items-center justify-between gap-2">
@@ -693,72 +913,109 @@ export function ConvertLeadDialog({
                 )}
               </div>
             ) : (
-              <div className="grid gap-3 sm:grid-cols-2">
-                {field("firstName", "First name", "text", true)}
-                {field("lastName", "Last name")}
-                {field("email", "Email", "email")}
-                {field("phone", "Phone", "tel")}
-                {field("jobTitle", "Job title")}
+              <div className="grid gap-4 sm:grid-cols-2">
+                {readOnly.name ? (
+                  fromLead("firstName", "Name", lead.name.trim(), [
+                    "firstName",
+                    "lastName",
+                  ])
+                ) : (
+                  <>
+                    {field("firstName", "First name", "text", true)}
+                    {field("lastName", "Last name")}
+                  </>
+                )}
+                {readOnly.jobTitle
+                  ? fromLead(
+                      "jobTitle",
+                      "Job title",
+                      (lead.jobTitle ?? "").trim(),
+                    )
+                  : field("jobTitle", "Job title")}
+                {readOnly.email
+                  ? fromLead("email", "Email", lead.email ?? "")
+                  : field("email", "Email", "email")}
+                {readOnly.phone ? (
+                  fromLead("phone", "Phone", lead.phoneE164 ?? "")
+                ) : (
+                  <div className="grid min-w-0 content-start gap-1.5">
+                    <Label htmlFor={id("phone")}>Phone</Label>
+                    <PhoneInput
+                      id={id("phone")}
+                      value={person.phone}
+                      invalid={Boolean(errors.phone)}
+                      describedBy={errors.phone ? id("phone-error") : undefined}
+                      disabled={saving}
+                      onChange={(next) => {
+                        setContactPick("new");
+                        clear("phone");
+                        setPerson((prev) => ({ ...prev, phone: next }));
+                      }}
+                    />
+                    {errorText("phone")}
+                  </div>
+                )}
               </div>
             )}
           </fieldset>
-          {canCreateDeal && (
-            <fieldset disabled={saving} className="grid min-w-0 gap-3">
-              <legend className="mb-2 font-semibold">Deal</legend>
-              <div className="flex items-center gap-2">
-                <Checkbox
-                  id={id("create-deal")}
-                  checked={createDeal}
-                  disabled={saving}
-                  onCheckedChange={(checked) => setCreateDeal(checked)}
+          <fieldset
+            disabled={saving}
+            aria-labelledby={id("deal-title-heading")}
+            className="grid min-w-0 gap-4"
+          >
+            <SectionHeading
+              titleId={id("deal-title-heading")}
+              title="Deal"
+              kind="deal"
+            />
+            <div className="grid gap-x-4 gap-y-4 sm:grid-cols-2">
+              <div className="grid min-w-0 content-start gap-1.5">
+                <Label htmlFor={id("title")}>Deal title</Label>
+                <Input
+                  id={id("title")}
+                  required
+                  maxLength={MAX.dealTitle}
+                  value={dealTitle}
+                  {...errorProps("title")}
+                  onChange={(event) => {
+                    clear("title");
+                    setDealTitle(event.target.value);
+                  }}
                 />
-                <Label htmlFor={id("create-deal")}>Create a deal</Label>
+                {errorText("title")}
               </div>
-              {createDeal && (
-                <>
-                  <div className="grid min-w-0 gap-1.5">
-                    <Label htmlFor={id("title")}>Deal title</Label>
-                    <Input
-                      id={id("title")}
-                      required
-                      maxLength={MAX.dealTitle}
-                      value={dealTitle}
-                      {...errorProps("title")}
-                      onChange={(event) => {
-                        clear("title");
-                        setDealTitle(event.target.value);
-                      }}
-                    />
-                    {errorText("title")}
-                  </div>
-                  <DealValueFields
-                    idPrefix={uid}
-                    value={dealValue}
-                    errors={errors}
-                    disabled={saving}
-                    onChange={patchDealValue}
-                  />
-                  <div className="grid min-w-0 gap-1.5">
-                    <Label htmlFor={id("expectedCloseDate")}>
-                      Expected close date
-                    </Label>
-                    <Input
-                      id={id("expectedCloseDate")}
-                      type="date"
-                      value={dealDate}
-                      className="sm:w-48"
-                      {...errorProps("expectedCloseDate")}
-                      onChange={(event) => {
-                        clear("expectedCloseDate");
-                        setDealDate(event.target.value);
-                      }}
-                    />
-                    {errorText("expectedCloseDate")}
-                  </div>
-                </>
-              )}
-            </fieldset>
-          )}
+              <div className="grid min-w-0 content-start gap-1.5">
+                <Label htmlFor={id("expectedCloseDate")}>
+                  Expected close date
+                </Label>
+                <DatePicker
+                  id={id("expectedCloseDate")}
+                  label="Expected close date"
+                  value={dealDate}
+                  disabled={saving}
+                  invalid={Boolean(errors.expectedCloseDate)}
+                  describedBy={
+                    errors.expectedCloseDate
+                      ? id("expectedCloseDate-error")
+                      : undefined
+                  }
+                  onChange={(next) => {
+                    clear("expectedCloseDate");
+                    setDealDate(next);
+                  }}
+                />
+                {errorText("expectedCloseDate")}
+              </div>
+            </div>
+            <DealValueFields
+              idPrefix={uid}
+              value={dealValue}
+              errors={errors}
+              disabled={saving}
+              onChange={patchDealValue}
+              gridClassName="grid-cols-2 sm:grid-cols-3"
+            />
+          </fieldset>
           {error && (
             <Alert variant="destructive">
               <AlertDescription>{error}</AlertDescription>
@@ -778,7 +1035,7 @@ export function ConvertLeadDialog({
             </Button>
           </DialogFooter>
         </form>
-      </DialogContent>
+      </ScrollDialogContent>
     </Dialog>
   );
 }

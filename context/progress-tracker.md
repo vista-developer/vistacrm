@@ -36,6 +36,55 @@ Newest entries first. Each entry: date, what changed, validation performed (test
 - Validation: tests run, typecheck/lint/build results, manual checks. State explicitly what was NOT verified.
 ```
 
+## 2026-12-17 - Feature 11a: Undo conversion
+
+- Lets an Admin or Super Admin undo a lead conversion made by mistake (plan `context/plans/11a-undo-conversion.md`). The dialog lists the company, contact and deal that the conversion created. Each is ticked to delete and can be unticked to keep it. Records that existed before the conversion are shown as staying. Deleted records are removed permanently, not archived. A won or lost deal blocks the undo. Afterwards the lead is Qualified again with its notes and files. Client files: `components/leads/UndoConversionDialog.tsx`, `components/common/ScrollDialogContent.tsx`, `components/common/RecordHistory.tsx` (CONVERSION_UNDONE), `components/leads/LeadHeader.tsx` ("Undo conversion" menu item, shown with `actions.undoConversion`), `components/leads/LeadDetailView.tsx` (mounts the dialog), `store/api/leadConversionApi.ts`. The server files and migration names were not supplied; this list is partial.
+- Server files: `server/src/conversion/`, `server/src/common/undo.ts`, and the undo facts and delete methods (`undoFacts`, `deleteForUndo`) of the accounts, contacts and deals services. Migration `20261217100000_add_undo_conversion`. The client files listed above are the UI side.
+- Decisions (developer, 2026-12-17; plan section 10 overrides the rest): Admin and Super Admin only; permanent deletion; a won or lost deal blocks the undo.
+- Validation (current tree, which includes 11a):
+  - Server: `tsc` 0; eslint clean; `npm run build` passes; jest 269 of 269 (36 suites).
+  - Client: `npx tsc --noEmit` 0; lint 0; `npm run build` passes.
+  - The undo was run through the real services on the dev database, in rolled-back transactions.
+  - invariant-reviewer, one pass: findings fixed; no blockers open.
+  - Manual: the developer tested it by hand and said "undo is done" (2026-12-17). No per-item results were reported.
+  - Status: `[x]` in `build-plan.md`.
+  - NOT run: `npm run test:db`; e2e; concurrency. Not reported as checked: re-admission of the same email or website after undo, and the History row in the browser beyond the developer's test.
+
+## 2026-12-17 - Leads and deals UI and behaviour round (not a build-plan feature)
+
+- Shared arrow steps `StepPath` (`components/common/StepPath.tsx`) for the lead status path and the deal stage path. Only the current step is primary blue; the others are grey, and each step is as wide as its text. Files: `components/leads/LeadStatusPath.tsx`, `components/deals/DealStagePath.tsx`.
+- Shared `DatePicker` (`components/common/DatePicker.tsx`): a calendar popover from `md` up and the native date input below it. Value and change are "YYYY-MM-DD". New shadcn `calendar` and `popover` (in `components/ui`, added by the CLI); new dependency `react-day-picker`. Used by `components/deals/DealFormSheet.tsx` and `components/leads/ConvertLeadDialog.tsx`.
+- `PhoneInput` for every phone field: company, contact, lead and convert forms (`AccountFormSheet`, `ContactFormSheet`, `LeadFormSheet`, `ConvertLeadDialog`).
+- Lead header contact row: phone and email on the left, the actions on the right (`components/leads/LeadHeader.tsx`, `LeadContactActions.tsx`).
+- `ConvertLeadDialog` redesign: known lead data is locked read-only; each section (Company, Contact, Deal) has "Use existing" / "Create new" buttons. Converting now always creates a deal (developer decision): no checkbox. Staff without the deal permission (DEALS view and create, or DEALS assign for someone else's lead) see a "You can't convert this lead" refusal dialog. The dialog uses `ScrollDialogContent`.
+- New lead status JUNK with its own reasons: Spam, Wrong or fake details, Job seeker, Competitor, Affiliate, Other (a note is required). Spam and Wrong or fake details moved off Unqualified; old leads keep them. Junk and Unqualified share the `unqualifiedReason` and `unqualifiedNote` columns. Migrations `20261217120000_add_lead_junk_status`, `20261217130000_add_junk_reasons` and `20261217130100_add_junk_reason_constraint`. Client: `components/leads/UnqualifyLeadDialog.tsx` (`to` prop: UNQUALIFIED or JUNK), `LeadStatusBadge.tsx`, `LeadStatusPath.tsx`, `LeadStatusMenu.tsx`, `lib/leads.ts`, `hooks/useLeadBoard.ts` (Junk column), `LeadFilters.tsx`.
+- Validation (as reported by the orchestrator):
+  - Server: `tsc` 0 errors; eslint clean; `npm run build` passes; `npm test` 269 of 269 pass (36 suites).
+  - Client: `npx tsc --noEmit` 0; lint 0; `npm run build` passes.
+  - Migrations applied to the dev database; schema up to date, no drift.
+  - Seen in headless Chrome with faked API data: the lead page, the junk dialog, the board Junk column, the convert dialog (light theme, dark theme and a phone-width view) and the calendar.
+  - Invariant review of this round, one pass: no blockers; 3 should-fix and 7 nits, all fixed. Fixes: no Undo offered when the old reason is no longer in that status's list; no `dark:` classes in `DatePicker`; "today" and Overdue use the company time zone through the new hook `hooks/useCompanyToday.ts` (`isOverdue` in `lib/deals.ts` takes `today`); the status is always sent with a reason; darker text on steps ahead; an arrow's point belongs to its own step; the date field reports blur after a choice; comments, indentation and `db-schema.md` corrected.
+  - After the review fixes: client `tsc` 0, lint 0, `npm run build` passes; server jest 269 of 269. No re-review of the fixes is recorded.
+  - NOT verified: dragging a card onto Junk; the deal page arrows and the deal form DatePicker in the running app; `npm run test:db`; e2e; concurrency.
+
+## 2026-12-17 - Feature 13: Deals
+
+- Built deals: the Deals board (one column per stage, Won takes no drop) and list, the deal page with stage path, stage history and History, lost reasons, reassign and hand-over, archive, tags, the Deals tab on the company page, a deal in lead conversion, and Settings > Currencies (AED default and USD, more added without a code change). Migrations `20261216180000_add_deals` (generated) and `20261216180100_add_deals_constraints` (raw SQL: money, currency, lost and note checks, the append-only trigger on `DealStageHistory`, and the widened `EntityTag` and `Lead` checks), both applied with `migrate deploy`; migration status is up to date. The full file list was not supplied; this list is partial. Client files the orchestrator confirmed exist: `components/deals/` (`DealsManagement`, `DealBoard`, `DealBoardColumn`, `DealBoardCard`, `DealStagePath`, `DealValueFields`, `DealContactSelect`, `LoseDealDialog`, `AccountDealsTab`, `DealStageHistory`, `DealFormSheet`), `components/common/MoneyValue.tsx`, `components/settings/currencies/CurrenciesManagement.tsx`, `hooks/useBoardMoves.ts`, `hooks/useStoredLayout.ts`, `hooks/useDealBoard.ts`, `hooks/useMoveDealStage.ts`, `lib/money.ts`, `store/api/dealsApi.ts`. The leads board moved its move state into `useBoardMoves` and its layout switch into `LayoutToggle` and `useStoredLayout` (the Lead-specific files were removed).
+- Decisions (plan 13 section 9, answered 2026-12-16):
+  - Removing a stage that has deals is refused; the deals must be moved first.
+  - Manual moves may go to every open stage, Awaiting Payment included. Won is never set by hand. Feature 19 may revisit Awaiting Payment.
+  - Lost reasons are a fixed list; Other needs a note.
+  - The value is the price of one period (`AED 1,000/m`); the deal stores its billing period. There is no yearly or cross-currency total.
+  - Currencies: AED is the default and USD is active from the start, with the `CURRENCY` setting (feature 13 plan 5.2a). Currencies with 3 or 4 decimals (BHD, KWD, OMR and others) cannot be added, because amounts are stored with two decimals.
+  - Turning a currency off changes no existing deal. Changing the default affects new deals only.
+- Validation:
+  - Server: `tsc` exit 0, eslint exit 0, `npm run build` exit 0, `npm test` 227 of 227 pass (35 suites).
+  - Client: `npx tsc --noEmit` exit 0, lint exit 0, `npm run build` exit 0. The build was rerun after the review fixes.
+  - Rolled-back script on the dev database, run against the real modules and services: create; money and currency rules; moves; Undo with a stale version; Won refused for Super Admin; lost reasons; reopen; stage history; History; a hidden company or contact with no name or id in the response; stage removal refused with active and archived deals; tag merge; conversion with and without a deal; retry; a full rollback on a bad deal. All gave the expected results and row counts were unchanged. The last step did not run because the script's transaction timed out: the DELETE on `DealStageHistory` was not checked. The UPDATE on it was refused by the trigger.
+  - invariant-reviewer, one pass: no blockers, 2 should-fix and 6 nits, all fixed (amount rounding for some currencies, duplicate DOM ids also in leads, currency options loading, hidden contact hint, refetch of stale lists, stage options error, stage history cache, ISO list: ANG to XCG and BGN removed). The fixes were not reviewed again. The reviewer rechecked the leads board after its move logic moved to `useBoardMoves`: no finding.
+  - Manual: the developer replied "13 is done start 14" on 2026-12-17. No per-item results were reported, so none are claimed.
+  - NOT verified: `npm run test:db`; e2e; real concurrent requests (two moves at once, move against stage removal, two admins changing currencies); browser checks by the orchestrator; the reviewer's re-check of the fixes; the DELETE trigger on `DealStageHistory`; the developer's per-item manual results. Features 01 to 13 are committed on `feature/crm-phases-1-4` (commit `1dabdda`).
+
 ## 2026-12-16 - Feature 12: Pipelines & Stages
 
 - Built one configurable pipeline of stages, each with a name, a chance to win and a type (OPEN, WON or LOST): add, rename, reorder by drag or Move up and Move down, and remove. Awaiting Payment, Won and Lost sit at the end, can be renamed, and cannot be moved or removed. Server (`server/src/pipelines/`: service, controller, DTOs, `stage-rules.ts` with its spec, module). Migrations `20261216170000_add_pipelines_and_stages` and `20261216170100_add_pipelines_constraints` (raw SQL constraints), both applied with `migrate deploy`. The seed creates the pipeline only when none exists. Client (`client/src/`): `components/pipelines/` (`StagesManagement`, `StageTable`, `StageBadge`) and `hooks/usePendingOrder.ts`, which lead sources also use. The full file list was not supplied; this list is partial.
@@ -272,12 +321,15 @@ Newest entries first. Each entry: date, what changed, validation performed (test
 - Feature 10 (Leads) is done based on the developer's CRUD check and approval to move on. The board view added on 2026-12-16 was reviewed with feature 12 (no blockers; all findings fixed) and the developer reported testing it on 2026-12-16 (no per-item results).
 - Feature 11 (Lead Conversion) is marked done on the developer's decision (2026-12-16). New companies and contacts keep the lead's assignee. Its database, e2e and concurrency checks are not run.
 - Feature 12 (Pipelines & Stages) is marked done on the developer's decision (2026-12-16), after the developer's test of Deal stages and the leads board. One invariant-reviewer pass with no blockers. Its database, e2e, concurrency and browser checks are not run (see Open decisions).
-- Next: 13 Deals (planning started; not built).
+- Feature 13 (Deals) is marked done on the developer's decision (2026-12-17): "13 is done start 14". One invariant-reviewer pass with no blockers; its fixes were not re-reviewed. Its database trigger check (DELETE on `DealStageHistory`), `test:db`, e2e, concurrency and browser checks are not run (see Open decisions).
+- Feature 11a (undo conversion) is marked done on the developer's test ("undo is done", 2026-12-17), with the validation and one reviewer pass recorded in its 2026-12-17 entry. Its `test:db`, e2e and concurrency checks are not run.
+- Leads and deals UI round (2026-12-17; not a build-plan feature): StepPath, DatePicker, PhoneInput everywhere, convert dialog redesign (deal always created), lead status JUNK. One invariant-reviewer pass: no blockers, all findings fixed (see its entry; the fixes were not re-reviewed).
+- Next: 14 Activities & Timeline.
 
 ## Open decisions
 
 - Final product name
-- Default currency and phone default country
+- Phone default country. (Answered and removed from this list: default currency is AED, from the `CURRENCY` setting, feature 13 plan section 9 Q5, 2026-12-16.)
 - Whether a public lead-intake endpoint (web form) is in v1
 - Exact UAE VAT/tax-invoice rules for invoice timing and content (confirm with the firm's accountants)
 - Which quotation/proforma/invoice template layout and numbering formats to use
@@ -303,6 +355,7 @@ Newest entries first. Each entry: date, what changed, validation performed (test
 - Feature 08 additions to the combined test pass (before real data goes in): the deferred list in plan 08 section 7 (routes per role and scope, hidden ids, new owner rules, contacts moved with a company, hand-over over several batches, races and deadlock retry, audit rollback and append-only triggers, no secrets in payloads, hidden company names in History). `server/test/helpers/db.ts` clean-up must be updated first, because `AuditLog` blocks deleting users and companies.
 - Feature 09 additions to the combined test pass (before real data goes in): the deferred list in plan 09 section 7 (every new route per role and scope, other-tenant ids, races and the deadlock retry, merge where a record has both tags, source limits and database checks, a new tag name without `LEADS.configure`, the seed, `test:db` and e2e). Feature 10 moved company, contact and lead tag links into `TagsService.replaceLinks`.
 - Feature 12 additions to the combined test pass (before real data goes in): `test:db` and e2e for pipelines and stages; real concurrent requests for stage reorder and remove; real concurrent moves on the leads board; a browser pass of the stage table and the board.
+- Feature 13 additions to the combined test pass (before real data goes in): the deferred list in plan 13 section 7 (routes per role and scope, other-tenant ids, all database checks and triggers, including the DELETE on `DealStageHistory`, move against remove-stage races, two admins changing currencies at once, two moves at once, conversion rollback, hand-over of many deals); `test:db` and e2e for deals and settings.
 - Feature 08: the audit log keeps old and new values, personal details included, and cannot be edited. Decide how to handle a client's data erasure request before real data goes in.
 - Feature 07 known limits, to revisit: the generic 409 for unrecognised unique conflicts; phone-like search covers phones only; the generic "Selected company" chip label after a reload.
 - Phase 3 (when reached): Meta lead-ads intake and inbound webhooks, modelled on the vistamanage leads module. Developer reminder, not yet in `build-plan.md`.

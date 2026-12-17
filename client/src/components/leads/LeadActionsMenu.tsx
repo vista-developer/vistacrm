@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { LeadStatusMenu } from "@/components/leads/LeadStatusMenu";
 import type { SettableLeadStatus } from "@/hooks/useChangeLeadStatus";
+import type { LeadClosedStatus } from "@/lib/leads";
 import type { LeadListItem } from "@/types";
 
 /** Stable id of a lead's menu button, so focus can return to it after the card moved. */
@@ -27,7 +28,8 @@ export type LeadRowHandlers = {
   onArchive: (lead: LeadListItem) => void;
   onUnarchive: (lead: LeadListItem) => void;
   onChangeStatus: (lead: LeadListItem, next: SettableLeadStatus) => void;
-  onUnqualify: (lead: LeadListItem) => void;
+  /** Unqualified or Junk: asks for the reason first. */
+  onUnqualify: (lead: LeadListItem, to: LeadClosedStatus) => void;
 };
 
 /** False when the person may do nothing with the lead, so no menu is drawn. */
@@ -74,7 +76,7 @@ export function LeadActionsMenu({
             <LeadStatusMenu
               status={lead.status}
               onChange={(next) => onChangeStatus(lead, next)}
-              onUnqualify={() => onUnqualify(lead)}
+              onUnqualify={(to) => onUnqualify(lead, to)}
             />
           ) : null}
           {actions.reassign ? (

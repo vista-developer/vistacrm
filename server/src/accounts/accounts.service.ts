@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   HttpException,
   Injectable,
   InternalServerErrorException,
@@ -23,13 +24,18 @@ import {
   type RecordOwner,
 } from '../ownership/ownership.types';
 import { hasPermission } from '../common/authorization/has-permission';
-import { ownerScope, scopeUserIds } from '../common/authorization/owner-scope';
+import {
+  isInScope,
+  ownerScope,
+  scopeUserIds,
+} from '../common/authorization/owner-scope';
 import {
   ACCOUNT_CHILDREN_MAX,
   ACCOUNT_DUPLICATES_MAX,
   ACCOUNT_PARENT_MAX_DEPTH,
   DEFAULT_TX_OPTIONS,
 } from '../common/constants';
+import { FORBIDDEN_MESSAGE } from '../common/guards/permission.guard';
 import { describeError } from '../common/errors/describe-error';
 import { fieldError } from '../common/errors/field-error';
 import {
@@ -40,6 +46,12 @@ import {
   uniqueDomainOf,
 } from '../common/normalize';
 import type { AuthUser } from '../common/types/auth-user';
+import {
+  MSG_UNDO_GONE,
+  notFromLead,
+  type AccountUndoFacts,
+  type UndoContext,
+} from '../common/undo';
 import type { Paginated } from '../common/types/paginated';
 import type { ConversionRef } from '../leads/leads.types';
 import {
@@ -733,6 +745,107 @@ export class AccountsService implements OwnedRecords {
     };
   }
 
+  // --- undo of a lead conversion (plan 11a) ----------------------------------
+
+  /**
+   * What this company holds, for the undo plan. With `lock`, the row is locked
+   * FOR UPDATE by tenant first (so no contact, deal or note can be added to it
+   * until the transaction ends), then the facts are read in a second query.
+   * Other modules' links are counted through Prisma relation filters only. The
+   * name is returned only to a reader who can see the company.
+   */
+  async undoFacts(
+    db: Pick<Prisma.TransactionClient, '$queryRaw' | 'account'>,
+    user: AuthUser,
+    ctx: UndoContext,
+    lock: boolean,
+  ): Promise<AccountUndoFacts> {
+    const id = ctx.accountId;
+    if (lock) {
+      const locked = await db.$queryRaw<{ id: string }[]>`
+        SELECT "id" FROM "Account" WHERE "id" = ${id}::uuid
+          AND "companyId" = ${user.companyId}::uuid FOR UPDATE`;
+      if (locked.length === 0) throw new ConflictException(MSG_UNDO_GONE);
+    }
+    const row = await db.account.findFirst({
+      where: { id, companyId: user.companyId },
+      select: {
+        name: true,
+        ownerId: true,
+        status: true,
+        archivedAt: true,
+        updatedAt: true,
+        tags: {
+          where: { createdAt: { gt: ctx.convertedAt } },
+          take: 1,
+          select: { id: true },
+        },
+        _count: {
+          select: {
+            contacts: { where: { id: { not: ctx.contactId } } },
+            deals: {
+              where: ctx.dealId === null ? {} : { id: { not: ctx.dealId } },
+            },
+            children: true,
+            convertedLeads: { where: { id: { not: ctx.leadId } } },
+            activities: { where: notFromLead(ctx.leadId) },
+            attachments: { where: notFromLead(ctx.leadId) },
+          },
+        },
+      },
+    });
+    if (!row) throw new ConflictException(MSG_UNDO_GONE);
+    const visible =
+      hasPermission(user, MODULE, 'view') &&
+      isInScope(user, MODULE, row.ownerId);
+    const counts = row._count;
+    return {
+      id,
+      visible,
+      name: visible ? row.name : null,
+      archived: row.archivedAt !== null,
+      changed: row.updatedAt > ctx.convertedAt || row.tags.length > 0,
+      isProspect: row.status === AccountStatus.PROSPECT,
+      otherContacts: counts.contacts > 0,
+      otherDeals: counts.deals > 0,
+      otherLeads: counts.convertedLeads > 0,
+      childCompanies: counts.children > 0,
+      otherRecords: counts.activities > 0 || counts.attachments > 0,
+    };
+  }
+
+  /**
+   * Permanently deletes the company a conversion created. The caller has run
+   * `planUndo` on facts read under the lock; this still checks Delete, scope
+   * and that exactly one row went. Tag links go by the existing cascade.
+   */
+  async deleteForUndo(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    id: string,
+    leadId: string,
+  ): Promise<void> {
+    if (!hasPermission(user, MODULE, 'delete')) {
+      throw new ForbiddenException(FORBIDDEN_MESSAGE);
+    }
+    const row = await tx.account.findFirst({
+      where: { id, ...this.scopeWhere(user) },
+      select: { name: true, ownerId: true },
+    });
+    if (!row) throw new ConflictException(MSG_UNDO_GONE);
+    const result = await tx.account.deleteMany({
+      where: { id, ...this.scopeWhere(user) },
+    });
+    if (result.count !== 1) throw new ConflictException(MSG_UNDO_GONE);
+    await this.audit.record(tx, user, [
+      {
+        action: 'account.deleted',
+        entityId: id,
+        before: { name: row.name, ownerId: row.ownerId, leadId },
+      },
+    ]);
+  }
+
   // --- helpers -------------------------------------------------------------
 
   private async setArchived(
@@ -955,7 +1068,9 @@ export class AccountsService implements OwnedRecords {
       );
       return new ConflictException(fallbackMessage);
     }
-    if (isDeadlock(error)) return new ConflictException(MSG_CHANGED);
+    // P2003: a linked company was deleted meanwhile (undoing a lead conversion).
+    if (hasCode(error, 'P2003') || isDeadlock(error))
+      return new ConflictException(MSG_CHANGED);
     this.logger.error(`[accounts:${method}] ${describeError(error)}`);
     return new InternalServerErrorException(fallbackMessage);
   }

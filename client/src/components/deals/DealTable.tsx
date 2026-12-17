@@ -29,6 +29,7 @@ import {
   type DealRowHandlers,
 } from "@/components/deals/DealActionsMenu";
 import { StageBadge } from "@/components/pipelines/StageBadge";
+import { useCompanyToday } from "@/hooks/useCompanyToday";
 import type { useRowSelection } from "@/hooks/useRowSelection";
 import {
   NO_COMPANY_ACCESS,
@@ -74,6 +75,7 @@ export function DealTable({
   selection: ReturnType<typeof useRowSelection<DealListItem>>;
   isVisible: (key: DealColumnKey) => boolean;
 } & DealRowHandlers) {
+  const today = useCompanyToday();
   const showSelection = selectableIds.length > 0;
   const allSelected = showSelection && selection.count === selectableIds.length;
   const eligible = new Set(selectableIds);
@@ -153,6 +155,7 @@ export function DealTable({
               deal.expectedCloseDate,
               deal.stage.type,
               Boolean(deal.archivedAt),
+              today,
             );
             return (
               <TableRow

@@ -27,6 +27,7 @@ import {
   formatDay,
   isOverdue,
 } from "@/lib/deals";
+import { useCompanyToday } from "@/hooks/useCompanyToday";
 import { cn } from "@/lib/utils";
 import type { DealDetail, StageRef } from "@/types";
 
@@ -58,10 +59,12 @@ export function DealHeader({
   onLose: () => void;
 }) {
   const { actions } = deal;
+  const today = useCompanyToday();
   const overdue = isOverdue(
     deal.expectedCloseDate,
     deal.stage.type,
     Boolean(deal.archivedAt),
+    today,
   );
   return (
     <ContentSurface className="grid min-w-0 gap-5" aria-labelledby="deal-heading">

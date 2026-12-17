@@ -47,16 +47,16 @@ export function formatDay(day: string): string {
   return dateFormat.format(parseDay(day));
 }
 
-/** Past its expected close date while the deal is still open. */
+/** Past its expected close date while the deal is still open. `today` is `useCompanyToday()`. */
 export function isOverdue(
   day: string | null,
   stageType: PipelineStageType,
   archived: boolean,
-  now = new Date(),
+  today: string,
 ): boolean {
   if (!day || stageType !== "OPEN" || archived) return false;
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  return parseDay(day).getTime() < today.getTime();
+  // Both are "YYYY-MM-DD", so text order is date order.
+  return day < today;
 }
 
 export const NO_COMPANY_ACCESS = "A company you can't see";

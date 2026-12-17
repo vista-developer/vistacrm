@@ -8,14 +8,14 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import type { PipelineStageType } from "@/types";
 
-const ICON: Record<PipelineStageType, typeof CircleIcon> = {
+export const STAGE_ICON: Record<PipelineStageType, typeof CircleIcon> = {
   OPEN: CircleIcon,
   WON: CheckmarkCircle02Icon,
   LOST: CancelCircleIcon,
 };
 
 /** Stage as a solid badge: the stage colour, white text and an icon, so colour is not the only signal. */
-const COLOR: Record<PipelineStageType, string> = {
+const STAGE_COLOR: Record<PipelineStageType, string> = {
   OPEN: "bg-stage-open text-stage-foreground",
   WON: "bg-stage-won text-stage-foreground",
   LOST: "bg-stage-lost text-stage-foreground",
@@ -40,10 +40,10 @@ export function StageBadge({
   return (
     <Badge
       title={name}
-      className={cn("h-6 max-w-full gap-1.5 border-0 px-3", COLOR[type], className)}
+      className={cn("h-6 max-w-full gap-1.5 border-0 px-3", STAGE_COLOR[type], className)}
     >
       <HugeiconsIcon
-        icon={ICON[type]}
+        icon={STAGE_ICON[type]}
         strokeWidth={2}
         aria-hidden
         className="size-3! shrink-0 text-stage-foreground"

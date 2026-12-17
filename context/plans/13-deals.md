@@ -2,6 +2,8 @@
 
 Build-plan item: Phase 4, feature 13. "CRUD, kanban + list, stage history, lost reason; lead conversion option to create a deal."
 
+> Changed 2026-12-17 (developer decision): the "Create a deal" checkbox is gone. `newDeal` is required, and converting a lead always creates a deal. Staff who cannot create deals (or not for the lead's assignee) cannot convert; they are told to ask an admin. This overrides every "optional" mention below.
+
 **Status of this contract:** confirmed by the developer on 2026-12-16. The answers are recorded in section 9.
 
 **Already in place:** `DEALS` permission module (seeded for every role), `Deal` and `DealStageHistory` tag types, the `pipelines` module and seed, `StageBadge`, `TagsService.replaceLinks`, `UsersService.lockAssignee`, `AccountsService.lockForLink`, `OwnershipService`, `AuditService`, the leads list, board and detail page. There is no `Deal` or `Setting` model and no `settings` module.

@@ -1,6 +1,7 @@
 import {
   MSG_NEEDS_NOTE,
   MSG_NEEDS_REASON,
+  MSG_REASON_NOT_LISTED,
   MSG_REASON_ONLY_UNQUALIFIED,
   resolveStatus,
   type StoredStatus,
@@ -26,6 +27,53 @@ describe('resolveStatus', () => {
     expect(
       resolveStatus({ ...active, status: 'QUALIFIED' }, { status: 'NEW' }),
     ).toEqual({ status: 'NEW' });
+  });
+
+  it('junk needs one of its own reasons, replaces an old one, and lets the lead come back', () => {
+    expect(() => resolveStatus(active, { status: 'JUNK' })).toThrow(
+      MSG_NEEDS_REASON,
+    );
+    // The reason of an unqualified lead never carries over.
+    expect(() => resolveStatus(excluded, { status: 'JUNK' })).toThrow(
+      MSG_NEEDS_REASON,
+    );
+    expect(() =>
+      resolveStatus(active, { status: 'JUNK', unqualifiedReason: 'NO_BUDGET' }),
+    ).toThrow(MSG_REASON_NOT_LISTED);
+    expect(() =>
+      resolveStatus(active, {
+        status: 'UNQUALIFIED',
+        unqualifiedReason: 'COMPETITOR',
+      }),
+    ).toThrow(MSG_REASON_NOT_LISTED);
+    const junk = {
+      status: 'JUNK',
+      unqualifiedReason: 'JOB_SEEKER',
+      unqualifiedNote: null,
+    } as const;
+    expect(
+      resolveStatus(excluded, {
+        status: 'JUNK',
+        unqualifiedReason: 'JOB_SEEKER',
+      }),
+    ).toEqual(junk);
+    expect(resolveStatus(junk, { status: 'NEW' })).toEqual({
+      status: 'NEW',
+      unqualifiedReason: null,
+      unqualifiedNote: null,
+    });
+  });
+
+  it('keeps an older unqualified lead with a reason that is now for junk editable', () => {
+    const old: StoredStatus = {
+      status: 'UNQUALIFIED',
+      unqualifiedReason: 'INVALID_DETAILS',
+      unqualifiedNote: null,
+    };
+    expect(resolveStatus(old, { unqualifiedNote: 'Wrong number' })).toEqual({
+      unqualifiedReason: 'INVALID_DETAILS',
+      unqualifiedNote: 'Wrong number',
+    });
   });
 
   it('requires a reason on entry and a note for Other', () => {

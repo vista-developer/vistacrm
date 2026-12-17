@@ -1,10 +1,17 @@
 "use client";
 
+import { HugeiconsIcon } from "@hugeicons/react";
+import { CancelCircleIcon } from "@hugeicons/core-free-icons";
+import { StepPath, type PathStep } from "@/components/common/StepPath";
+import {
+  STAGE_ICON,
+  StageBadge,
+} from "@/components/pipelines/StageBadge";
 import { Button } from "@/components/ui/button";
-import { StageBadge } from "@/components/pipelines/StageBadge";
 import { DEAL_LOST_REASON_LABEL } from "@/lib/deals";
-import { cn } from "@/lib/utils";
 import type { DealDetail, StageRef } from "@/types";
+
+const WON_NOTE = "Set when the first payment is recorded";
 
 /**
  * The deal's stages as steps in order. A click moves the deal; Won is the last step and is
@@ -34,83 +41,62 @@ export function DealStagePath({
     ? open.length
     : open.findIndex((s) => s.id === deal.stage.id);
   const canMove = deal.actions.move && !busy;
+  // A lost deal has reached no step (active is -1).
+  const steps: PathStep[] = [
+    ...open.map(
+      (stage, i): PathStep => ({
+        key: stage.id,
+        label: stage.name,
+        state: i < active ? "passed" : i === active ? "current" : "ahead",
+        icon: STAGE_ICON.OPEN,
+        disabled: !canMove || deal.stage.id === stage.id,
+        onClick: () => onChange(stage),
+      }),
+    ),
+    ...(won
+      ? [
+          {
+            key: won.id,
+            label: won.name,
+            state: isWon ? "current" : "ahead",
+            icon: STAGE_ICON.WON,
+            disabled: true,
+            onClick: () => undefined,
+            note: isWon ? undefined : WON_NOTE,
+          } satisfies PathStep,
+        ]
+      : []),
+  ];
 
   return (
-    <div className="min-w-0 border-t border-border/60 pt-4" aria-busy={busy}>
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:gap-5">
-        <ol
-          aria-label="Deal stage"
-          className="flex min-w-0 flex-1 gap-3 overflow-x-auto pb-1"
-        >
-          {open.map((stage, i) => {
-            const current = deal.stage.id === stage.id;
-            return (
-              <li key={stage.id} className="min-w-28 flex-1 shrink-0">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  aria-current={current ? "step" : undefined}
-                  disabled={!canMove || current}
-                  onClick={() => onChange(stage)}
-                  className={cn(
-                    "flex min-h-11 w-full flex-col items-start justify-start gap-1.5 p-0 text-start text-sm whitespace-normal disabled:opacity-100",
-                    current ? "font-semibold" : "font-normal text-muted-foreground",
-                  )}
-                >
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      "mt-0.5 h-0.5 w-full shrink-0 rounded-full",
-                      i <= active ? "bg-primary" : "bg-border",
-                    )}
-                  />
-                  <span className="min-w-0 wrap-anywhere">{stage.name}</span>
-                </Button>
-              </li>
-            );
-          })}
-          {won ? (
-            <li className="min-w-36 flex-1 shrink-0">
-              <Button
-                type="button"
-                variant="ghost"
-                disabled
-                aria-current={isWon ? "step" : undefined}
-                className={cn(
-                  "flex min-h-11 w-full flex-col items-start justify-start gap-1.5 p-0 text-start text-sm whitespace-normal disabled:opacity-100",
-                  isWon ? "font-semibold" : "font-normal text-muted-foreground",
-                )}
-              >
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "mt-0.5 h-0.5 w-full shrink-0 rounded-full",
-                    isWon ? "bg-primary" : "bg-border",
-                  )}
-                />
-                <span className="min-w-0 wrap-anywhere">{won.name}</span>
-                {isWon ? null : (
-                  <span className="text-xs font-normal">
-                    Set when the first payment is recorded
-                  </span>
-                )}
-              </Button>
-            </li>
-          ) : null}
-        </ol>
+    <div className="min-w-0" aria-busy={busy}>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+        <StepPath ariaLabel="Deal stage" layout="scroll" steps={steps} />
         {deal.actions.edit && !isWon ? (
           <Button
             type="button"
             variant="outline"
             size="sm"
-            className="shrink-0 self-start"
+            className="shrink-0 self-start sm:self-center"
             disabled={busy || !lostStageExists}
             onClick={onLose}
           >
+            <HugeiconsIcon
+              icon={CancelCircleIcon}
+              strokeWidth={2}
+              aria-hidden
+              className="text-destructive"
+              data-icon="inline-start"
+            />
             {lost ? "Change reason" : "Mark as lost"}
           </Button>
         ) : null}
       </div>
+      {won && !isWon ? (
+        <p className="mt-2 text-xs text-muted-foreground">
+          {won.name}: {WON_NOTE.charAt(0).toLowerCase() + WON_NOTE.slice(1)}
+        </p>
+      ) : null}
       {lost ? (
         <div className="mt-3 text-sm">
           <p className="flex flex-wrap items-center gap-2 font-semibold">

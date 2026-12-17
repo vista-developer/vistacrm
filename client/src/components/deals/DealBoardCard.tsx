@@ -19,6 +19,7 @@ import {
   formatDay,
   isOverdue,
 } from "@/lib/deals";
+import { useCompanyToday } from "@/hooks/useCompanyToday";
 import { cn } from "@/lib/utils";
 import type { DealListItem } from "@/types";
 
@@ -28,6 +29,7 @@ const CARD =
 
 /** The close date with "Overdue" in words and an icon, or the reason in the Lost column. */
 function WhenLine({ deal }: { deal: DealListItem }) {
+  const today = useCompanyToday();
   if (deal.stage.type === "LOST") {
     return deal.lostReason ? (
       <div className="mt-1 truncate text-xs text-muted-foreground">
@@ -41,6 +43,7 @@ function WhenLine({ deal }: { deal: DealListItem }) {
     deal.expectedCloseDate,
     deal.stage.type,
     Boolean(deal.archivedAt),
+    today,
   );
   return (
     <div

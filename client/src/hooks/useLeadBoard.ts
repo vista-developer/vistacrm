@@ -18,6 +18,7 @@ export const LEAD_BOARD_STATUSES: readonly LeadStatus[] = [
   "CONTACTED",
   "QUALIFIED",
   "UNQUALIFIED",
+  "JUNK",
   "CONVERTED",
 ];
 
@@ -117,6 +118,7 @@ export function useLeadBoard({
     UNQUALIFIED: useListLeadsQuery(argsOf("UNQUALIFIED"), {
       skip: !runs("UNQUALIFIED"),
     }),
+    JUNK: useListLeadsQuery(argsOf("JUNK"), { skip: !runs("JUNK") }),
     CONVERTED: useListLeadsQuery(argsOf("CONVERTED"), {
       skip: !runs("CONVERTED"),
     }),
@@ -184,6 +186,7 @@ export function useLeadBoard({
     CONTACTED: [],
     QUALIFIED: [],
     UNQUALIFIED: [],
+    JUNK: [],
     CONVERTED: [],
   });
 
@@ -252,6 +255,7 @@ export function useLeadBoard({
       CONTACTED: columns.CONTACTED.items,
       QUALIFIED: columns.QUALIFIED.items,
       UNQUALIFIED: columns.UNQUALIFIED.items,
+      JUNK: columns.JUNK.items,
       CONVERTED: columns.CONVERTED.items,
     };
   });

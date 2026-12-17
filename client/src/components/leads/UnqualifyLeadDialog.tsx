@@ -27,39 +27,44 @@ import {
 import { isApiError } from "@/lib/api-error";
 import { LEAD_UNQUALIFIED_NOTE_MAX_LENGTH } from "@/lib/constants";
 import {
-  LEAD_UNQUALIFIED_REASONS,
+  LEAD_CLOSED_REASONS,
   LEAD_UNQUALIFIED_REASON_LABEL,
+  type LeadClosedStatus,
 } from "@/lib/leads";
 import type { LeadDetail, LeadUnqualifiedReason } from "@/types";
 
-const REASON_ITEMS = LEAD_UNQUALIFIED_REASONS.map((value) => ({
-  value,
-  label: LEAD_UNQUALIFIED_REASON_LABEL[value],
-}));
-
 function UnqualifyForm({
   lead,
+  to,
   onClose,
   onSaved,
   onBusyChange,
 }: {
   lead: StatusSubject;
+  to: LeadClosedStatus;
   onClose: () => void;
   onSaved?: (lead: LeadDetail, savedAt: number) => void;
   onBusyChange: (busy: boolean) => void;
 }) {
   const id = useId();
   const change = useChangeLeadStatus();
-  const [reason, setReason] = useState<LeadUnqualifiedReason | null>(
-    lead.unqualifiedReason ?? null,
+  // Already there: start from what is stored. Coming from the other status: start empty.
+  const editing = lead.status === to;
+  const stored = editing ? (lead.unqualifiedReason ?? null) : null;
+  const [reason, setReason] = useState<LeadUnqualifiedReason | null>(stored);
+  const [note, setNote] = useState(
+    editing ? (lead.unqualifiedNote ?? "") : "",
   );
-  const [note, setNote] = useState(lead.unqualifiedNote ?? "");
+  // An older reason that is no longer offered stays selectable on its own lead.
+  const offered = LEAD_CLOSED_REASONS[to];
+  const items = (
+    stored && !offered.includes(stored) ? [...offered, stored] : offered
+  ).map((value) => ({ value, label: LEAD_UNQUALIFIED_REASON_LABEL[value] }));
   const [reasonError, setReasonError] = useState<string | null>(null);
   const [noteError, setNoteError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const submitting = useRef(false);
-  const editing = lead.status === "UNQUALIFIED";
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -80,7 +85,7 @@ function UnqualifyForm({
     onBusyChange(true);
     const result = await change(
       lead,
-      { status: "UNQUALIFIED", reason, note: note.trim() || null },
+      { status: to, reason, note: note.trim() || null },
       { quiet: true },
     );
     submitting.current = false;
@@ -122,7 +127,7 @@ function UnqualifyForm({
         <FieldLabel htmlFor={`${id}-reason`}>Reason</FieldLabel>
         <Select
           value={reason}
-          items={REASON_ITEMS}
+          items={items}
           disabled={pending}
           onValueChange={(next) => {
             if (typeof next === "string") {
@@ -140,7 +145,7 @@ function UnqualifyForm({
             <SelectValue placeholder="Choose a reason" />
           </SelectTrigger>
           <SelectContent>
-            {REASON_ITEMS.map((item) => (
+            {items.map((item) => (
               <SelectItem key={item.value} value={item.value}>
                 {item.label}
               </SelectItem>
@@ -197,7 +202,13 @@ function UnqualifyForm({
           Cancel
         </Button>
         <Button type="submit" disabled={pending}>
-          {pending ? "Saving…" : editing ? "Save reason" : "Mark unqualified"}
+          {pending
+            ? "Saving…"
+            : editing
+              ? "Save reason"
+              : to === "JUNK"
+                ? "Mark as junk"
+                : "Mark unqualified"}
         </Button>
       </DialogFooter>
     </form>
@@ -205,13 +216,14 @@ function UnqualifyForm({
 }
 
 /**
- * Asks why a lead is not a fit. Stays mounted and is driven by `open`; keep `lead` set until
+ * Asks why a lead is not a fit, or what kind of junk it is (`to`). Stays mounted and is driven by `open`; keep `lead` set until
  * `onExited`. The form is keyed by `session`, so each opening starts fresh.
  */
 export function UnqualifyLeadDialog({
   open,
   session,
   lead,
+  to,
   onClose,
   onSaved,
   onExited,
@@ -219,6 +231,7 @@ export function UnqualifyLeadDialog({
   open: boolean;
   session: number;
   lead: StatusSubject | null;
+  to: LeadClosedStatus;
   onClose: () => void;
   /** Called once the change is saved, just before `onClose`. */
   onSaved?: (lead: LeadDetail, savedAt: number) => void;
@@ -238,19 +251,22 @@ export function UnqualifyLeadDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            {lead?.status === "UNQUALIFIED"
+            {lead?.status === to
               ? "Change the reason"
-              : `Mark ${lead?.name ?? "lead"} unqualified`}
+              : `Mark ${lead?.name ?? "lead"} ${to === "JUNK" ? "as junk" : "unqualified"}`}
           </DialogTitle>
           <DialogDescription>
-            Choose why this lead is not a fit. You can reopen it later by
-            choosing another status.
+            {to === "JUNK"
+              ? "Junk is for leads that were never real customers."
+              : "Choose why this lead is not a fit."}{" "}
+            You can reopen it later by choosing another status.
           </DialogDescription>
         </DialogHeader>
         {lead ? (
           <UnqualifyForm
             key={session}
             lead={lead}
+            to={to}
             onClose={onClose}
             onSaved={onSaved}
             onBusyChange={setBusy}

@@ -899,7 +899,7 @@ Last updated: 2026-12-15
 ### PhoneInput
 
 Files: `client/src/components/common/PhoneInput.tsx`, `client/src/components/common/phone-input.css`
-Last updated: 2026-12-15
+Last updated: 2026-12-17
 
 | Property | Class / primitive |
 | --- | --- |
@@ -911,7 +911,7 @@ Last updated: 2026-12-15
 | Feedback | `aria-invalid` and `aria-describedby` on the input |
 | Accent | None |
 
-**Pattern notes:** Pair with `<Label htmlFor={id}>`. `onChange` gives E.164 (`+` plus digits), or an empty string when only the dial code is typed. Validation is google-libphonenumber on both sides; the server stores E.164. Do not add a second country dropdown here; use `CountrySelect` for the address country. The `react-phone-input-2` CSS import stays in this file.
+**Pattern notes:** Use it for every phone field: company, contact, lead and convert forms (2026-12-17). Pair with `<Label htmlFor={id}>`. `onChange` gives E.164 (`+` plus digits), or an empty string when only the dial code is typed. Validation is google-libphonenumber on both sides; the server stores E.164. Do not add a second country dropdown here; use `CountrySelect` for the address country. The `react-phone-input-2` CSS import stays in this file.
 
 ### CountrySelect
 
@@ -1026,11 +1026,11 @@ Last updated: 2026-12-16
 | Primary text | Name `h2` `text-2xl font-semibold tracking-tight break-words`, the page's record heading (the header title stays "Accounts"/"Companies" via `PAGE_META`) |
 | Secondary text | Header meta `text-sm text-muted-foreground`; field labels `dt text-xs text-muted-foreground`; "Not set" `text-muted-foreground` |
 | Spacing | Stack `flex flex-col gap-8`; grid `grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]`; field grid `grid gap-4 sm:grid-cols-2`; summary `aside` `flex flex-col gap-6 self-start` |
-| Interactive states | Actions `outline` (Edit, Archive, Unarchive), shown per `actions`; `TabsList variant="line"` (Overview and Contacts) |
+| Interactive states | Actions `outline` (Edit, Archive, Unarchive), shown per `actions`; `TabsList variant="line"` (Overview, Contacts and Deals) |
 | Feedback | "Archived" `Badge variant="outline"`; load error or 404 in `Alert variant="destructive"` with a link back to the list (secondary button); loading `Skeleton` with `aria-label="Loading company"` |
 | Accent | Tags are `TagBadge` (coloured when the tag has a colour); status uses `AccountStatusBadge` |
 
-**Pattern notes:** Left: tabs with the details (a definition list). Right: summary (owner, created by and date, tags, parent, shown as "outside your scope" when hidden, and child companies as links). Back link (`BackButton`) sits above the header card and uses `useListReturnUrl("/companies")`. The Contacts tab (feature 07, `AccountContactsTab`) is built. Deals, timeline, tasks and files arrive with features 13 to 16; do not add empty tabs.
+**Pattern notes:** Left: tabs with the details (a definition list). Right: summary (owner, created by and date, tags, parent, shown as "outside your scope" when hidden, and child companies as links). Back link (`BackButton`) sits above the header card and uses `useListReturnUrl("/companies")`. The Contacts tab (feature 07, `AccountContactsTab`) is built. The Deals tab (feature 13) is built; the timeline, tasks and files arrive with features 14 to 16; do not add empty tabs.
 
 ### ContactTable
 
@@ -1184,7 +1184,7 @@ A fixed checkbox column selects eligible records from the current page. The sele
 
 Files: `client/src/components/ownership/ReassignDialog.tsx`, `client/src/components/ownership/HandOverDialog.tsx`, `client/src/components/common/RecordHistory.tsx`
 
-Use the reassignment dialog for a selection of companies or contacts. Use the handover dialog for all visible records of one user, optionally after deactivation. History renders a paginated list with the actor, action, time and changed values. The API resolves company names within the reader's scope.
+Use the reassignment dialog for a selection of companies or contacts. Use the handover dialog for all visible records of one user, optionally after deactivation. History renders a paginated list with the actor, action, time and changed values. The API resolves company names within the reader's scope. `CONVERSION_UNDONE` (feature 11a, 2026-12-17) reads "undid the conversion and deleted the company, contact and deal" from `deletedKinds` (kinds only, never names), or "undid the conversion" when nothing was deleted. `LeadActivity` shows it with `UserSwitchIcon`.
 
 ### Sortable settings list (LeadSourceTable)
 
@@ -1274,8 +1274,8 @@ Notes keep their draft when saving fails and support Ctrl or Cmd plus Enter. Fil
 
 ### LeadStatusBadge
 
-Files: `client/src/components/leads/LeadStatusBadge.tsx` (exports `LeadStatusBadge`, `LEAD_STATUS_DOT`)
-Last updated: 2026-12-16
+Files: `client/src/components/leads/LeadStatusBadge.tsx` (exports `LeadStatusBadge`, `LEAD_STATUS_DOT`, `LEAD_STATUS_ICON`)
+Last updated: 2026-12-17
 
 | Property | Class / primitive |
 | --- | --- |
@@ -1284,27 +1284,27 @@ Last updated: 2026-12-16
 | Secondary text | None |
 | Spacing | `h-6 gap-1.5 px-3` |
 | Interactive states | None; the badge is not a control |
-| Feedback | Label and icon together: New `CircleIcon`, Attempted `CallOutgoing01Icon`, Contacted `Message01Icon`, Qualified `CheckmarkCircle02Icon`, Unqualified `CancelCircleIcon`, Converted `UserCheck01Icon`; icons `aria-hidden` |
-| Accent | Status colour from `globals.css` `--lead-*` tokens |
+| Feedback | Label and icon together: New `CircleIcon`, Attempted `CallOutgoing01Icon`, Contacted `Message01Icon`, Qualified `CheckmarkCircle02Icon`, Unqualified `CancelCircleIcon`, Junk `SpamIcon` (new 2026-12-17), Converted `UserCheck01Icon`; icons `aria-hidden` |
+| Accent | Status colour from `globals.css` `--lead-*` tokens; Junk is `bg-lead-junk` |
 
-**Pattern notes:** Use for a lead's status. `LEAD_STATUS_DOT` is the same colour as a small dot, used in board column headers and the status menu. Keep one colour per status, and keep the label, because colour is never the only signal.
+**Pattern notes:** Use for a lead's status. `LEAD_STATUS_DOT` is the same colour as a small dot, used in board column headers and the status menu. Keep one colour per status, and keep the label, because colour is never the only signal. Junk is a closed status with its own reasons (see `UnqualifyLeadDialog`); its badge and dot follow the same rule as the others.
 
 ### LeadStatusPath
 
 Files: `client/src/components/leads/LeadStatusPath.tsx`
-Last updated: 2026-12-16
+Last updated: 2026-12-17
 
 | Property | Class / primitive |
 | --- | --- |
-| Background / border / radius | Container `min-w-0 border-t border-border/60 pt-4`; no surface |
-| Primary text | Current step `font-semibold`; unqualified reason `font-semibold` |
-| Secondary text | Other steps `font-normal text-muted-foreground`; unqualified note `whitespace-pre-wrap text-muted-foreground`; hint `text-sm text-muted-foreground` |
-| Spacing | Steps `grid grid-cols-4 gap-2 sm:gap-3`, each `min-h-11`; "Mark unqualified" / "Change reason" beside them from `sm` up |
-| Interactive states | Each step is `Button variant="ghost"` with `aria-current="step"` on the current one; disabled while busy or without `actions.edit` |
-| Feedback | Progress line `h-0.5`: `bg-primary` up to the current step, `bg-border` after; `aria-busy` on the wrapper; sr-only `role="status"` "Saving status" or "Status: <label>" |
-| Accent | `bg-primary` progress line |
+| Background / border / radius | Container `min-w-0`; no surface. The steps are `StepPath` (`layout="grid"`) |
+| Primary text | Current step as `StepPath` (`font-semibold text-primary-foreground` on `bg-primary`); closed reason `font-semibold` |
+| Secondary text | Passed and ahead steps as `StepPath`; closed note `whitespace-pre-wrap text-muted-foreground`; hint `text-sm text-muted-foreground` |
+| Spacing | Row `flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6`; closing buttons `flex shrink-0 flex-wrap gap-2` beside the path from `sm` up; closed status block `mt-3 text-sm` |
+| Interactive states | Steps are `StepPath` buttons, disabled while busy or without `actions.edit`. "Mark unqualified" and "Mark as junk" are `outline sm` buttons, shown with `actions.edit`; on the current closed status the label is "Change reason"; the Junk button has a spam icon |
+| Feedback | `aria-busy` on the wrapper; sr-only `role="status"` "Saving status" or "Status: <label>"; a closed lead shows `LeadStatusBadge` with its reason |
+| Accent | Current step blue, from `StepPath`, only |
 
-**Pattern notes:** Status path on the lead detail page (in `LeadHeader`). Props: `lead`, `busy`, `hint`, `onChange(status)`, `onUnqualify()`. Steps come from `LEAD_PATH_STATUSES` in `lib/leads.ts`. Converted shows only `LeadStatusBadge`. Unqualified is set through the button and the reason dialog, not as a step.
+**Pattern notes:** Status path on the lead detail page (in `LeadHeader`). Props: `lead`, `busy`, `hint`, `onChange(status)`, `onUnqualify(to)`, where `to` is `UNQUALIFIED` or `JUNK` (`LeadClosedStatus`). Steps come from `LEAD_PATH_STATUSES` in `lib/leads.ts` (New, Attempted, Contacted, Qualified). Converted shows only `LeadStatusBadge`. Unqualified and Junk are not steps: they are set through the buttons and `UnqualifyLeadDialog`, so an unqualified or junk lead has no current step.
 
 ### LeadStatusMenu
 
@@ -1318,10 +1318,27 @@ Last updated: 2026-12-16
 | Secondary text | None |
 | Spacing | Menu defaults |
 | Interactive states | `DropdownMenuRadioGroup` with the current status checked; choosing the current status does nothing; offers `LEAD_SETTABLE_STATUSES` only (no Converted) |
-| Feedback | Choosing Unqualified calls `onUnqualify` (opens the reason dialog) instead of saving |
+| Feedback | Choosing Unqualified or Junk calls `onUnqualify(to)` (opens the reason dialog) instead of saving |
 | Accent | Status dot (`LEAD_STATUS_DOT`, `size-2`, `aria-hidden`) |
 
 **Pattern notes:** Render inside `DropdownMenuContent`. It is used by `LeadActionsMenu`, so it appears in the list row and the board card. Keep the reason step in the dialog, not here.
+
+### UnqualifyLeadDialog
+
+Files: `client/src/components/leads/UnqualifyLeadDialog.tsx`
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `Dialog` with `DialogContent`; the close action is blocked while saving |
+| Primary text | Title "Mark <lead> unqualified" or "Mark <lead> as junk"; "Change the reason" when the lead already has that status |
+| Secondary text | Description: "Choose why this lead is not a fit." (Unqualified) or "Junk is for leads that were never real customers." (Junk), then "You can reopen it later by choosing another status."; note hint "(optional)" `text-muted-foreground`, or a required `*` for Other |
+| Spacing | Form `grid gap-4`; `DialogFooter` for Cancel and the submit |
+| Interactive states | Reason is a shadcn `Select` over `LEAD_CLOSED_REASONS[to]`; Note is a `Textarea` (`LEAD_UNQUALIFIED_NOTE_MAX_LENGTH`); "Other" needs a note; submit reads "Mark unqualified", "Mark as junk" or "Save reason" (when editing), and "Saving…" while saving |
+| Feedback | Field errors `FieldError role="alert"` with `aria-invalid` and `aria-describedby`; form error in `Alert variant="destructive"` inside `aria-live="polite"`; server field errors map to the reason and note |
+| Accent | None |
+
+**Pattern notes:** One dialog for both closed statuses. `to` (`LeadClosedStatus`: `UNQUALIFIED` or `JUNK`) picks the title, the text and the reason list. Reasons come from `LEAD_CLOSED_REASONS` in `lib/leads.ts`, which matches the server. An older reason no longer offered for that status stays selectable on its own lead. Junk reasons are Spam, Wrong or fake details, Job seeker, Competitor, Affiliate and Other. Stays mounted and is driven by `open`; keep `lead` set until `onExited`. The form is keyed by `session`, so each opening starts fresh. Used by `LeadsManagement` for the row menu and for a drop on the board (the card waits in its new column until the dialog saves; closing puts it back).
 
 ### LeadActionsMenu
 
@@ -1342,8 +1359,8 @@ Last updated: 2026-12-16
 
 ### LeadBoard, LeadBoardColumn, LeadBoardCard and useLeadBoard
 
-Files: `client/src/components/leads/LeadBoard.tsx`, `LeadBoardColumn.tsx`, `LeadBoardCard.tsx`, `client/src/hooks/useLeadBoard.ts`
-Last updated: 2026-12-16
+Files: `client/src/components/leads/LeadBoard.tsx`, `LeadBoardColumn.tsx`, `LeadBoardCard.tsx`, `client/src/hooks/useLeadBoard.ts` (move state in `client/src/hooks/useBoardMoves.ts`)
+Last updated: 2026-12-17
 
 | Property | Class / primitive |
 | --- | --- |
@@ -1351,11 +1368,11 @@ Last updated: 2026-12-16
 | Primary text | Column heading `h2 text-sm font-medium`; card name `font-medium` |
 | Secondary text | Count `text-xs tabular-nums text-muted-foreground`; company, source, owner and age `text-xs text-muted-foreground`; "No leads" and "Show more" `text-muted-foreground` |
 | Spacing | Column `w-[min(18rem,85vw)]` below `md`, then `md:flex-1 md:basis-0 md:min-w-52 md:max-w-96`; header `px-3 py-2.5`; body `gap-2 px-2 pb-2`; card `p-3` |
-| Interactive states | Mouse drags after 6 px, touch after a 250 ms hold, only when `actions.edit`, not Converted, not archived and not moving. The name link stretches over the card; the menu sits above it and stops press propagation. Dragged card `opacity-40`. Converted column never takes a drop. Below `md` columns snap sideways |
+| Interactive states | Mouse drags after 6 px, touch after a 250 ms hold, only when `actions.edit`, not Converted, not archived and not moving. The name link stretches over the card; the menu sits above it and stops press propagation. Dragged card `opacity-40`. Converted column never takes a drop. A drop on Junk, or a menu move to it, opens the reason dialog first (`UnqualifyLeadDialog` with `to="JUNK"`); the card waits in the Junk column until the dialog saves, and closing the dialog puts it back. Below `md` columns snap sideways |
 | Feedback | `DragOverlay` shows the card preview; announcements use names and column labels, never ids; loading 3 `Skeleton h-24`; column error `role="alert"` with Retry; "Could not load more" `role="alert"` with Retry; past 100 loaded, "Showing the first 100 of N" |
 | Accent | Column dot `LEAD_STATUS_DOT` |
 
-**Pattern notes:** The board view for leads (plan 10 section 10). `LeadBoard` owns the `DndContext` and overlay. The page owns the data, the dialogs and `onMove`. `useLeadBoard` runs one query per status (`statuses=<one>`, 25 first, doubling up to 100). A move is held in state with its own token and drawn in its new column until the target column is fresh (a finished request that started at or after the save's `savedAt`) and every other column is fresh or no longer lists the lead. It ends after 1.5 s with no column fetching, or after 10 s at most. Only the move with that token can save, discard or time out, so a late answer never touches a newer move. Undo starts a reverse move through `observeLeadUndo`. The drop target is `pointerWithin` only (the column under the pointer), so a drop on Converted or outside the board takes no column and the card flies back. After a card's menu moves it, `restoreActionsFocus` in `LeadsManagement` focuses the new menu button, or the board region if the card left the board, but only while focus is nowhere else. **The Deals board should reuse this shape:** one `DndContext` with a `DragOverlay`, one query per column, a pending move with its own token, and no drop on a column that cannot take it. Do not add drag to the archived view.
+**Pattern notes:** The board view for leads (plan 10 section 10). `LeadBoard` owns the `DndContext` and overlay. The page owns the data, the dialogs and `onMove`. `useLeadBoard` runs one query per status (`statuses=<one>`, 25 first, doubling up to 100). A move is held in state with its own token and drawn in its new column until the target column is fresh (a finished request that started at or after the save's `savedAt`) and every other column is fresh or no longer lists the lead. It ends after 1.5 s with no column fetching, or after 10 s at most. Only the move with that token can save, discard or time out, so a late answer never touches a newer move. Undo starts a reverse move through `observeLeadUndo`. The drop target is `pointerWithin` only (the column under the pointer), so a drop on Converted or outside the board takes no column and the card flies back. After a card's menu moves it, `restoreActionsFocus` in `LeadsManagement` focuses the new menu button, or the board region if the card left the board, but only while focus is nowhere else. Since 2026-12-17 the move state (tokens, `begin`, `saved`, `discard`, timers) is in `useBoardMoves`, shared with the deals board; `useLeadBoard` keeps the queries and column drawing. **The Deals board (`DealBoard`, `useDealBoard`) uses the same shape:** one `DndContext` with a `DragOverlay`, one query per column, a pending move with its own token, and no drop on a column that cannot take it. Do not add drag to the archived view.
 
 ### observeLeadUndo (useChangeLeadStatus)
 
@@ -1374,10 +1391,10 @@ Last updated: 2026-12-16
 
 **Pattern notes:** `useChangeLeadStatus()` returns `change(subject, next, options)`, used by the detail page, the row menu and the board. `observeLeadUndo(observer)` registers the one observer for the board: it is told when Undo starts, moves the card at once, and settles it with `saved` or `failed`. `saved` receives the server's save time (the mutation's `fulfilledTimeStamp`) and the new `updatedAt`; the local clock is only a fallback. A list counts as fresh only if its request started at or after that time. `failed` drops the move at once, which puts the card back. It is a single slot; the cleanup removes it only if it is still the same observer. With no board mounted, Undo just saves.
 
-### LeadLayoutToggle and useLeadLayout
+### LayoutToggle and useStoredLayout
 
-Files: `client/src/components/leads/LeadLayoutToggle.tsx`, `client/src/hooks/useLeadLayout.ts`
-Last updated: 2026-12-16
+Files: `client/src/components/common/LayoutToggle.tsx`, `client/src/hooks/useStoredLayout.ts`
+Last updated: 2026-12-17
 
 | Property | Class / primitive |
 | --- | --- |
@@ -1389,7 +1406,7 @@ Last updated: 2026-12-16
 | Feedback | `value` is null until the stored choice is known, so nothing is pressed during hydration |
 | Accent | None |
 
-**Pattern notes:** Segmented List and Board switch (Hugeicons `LeftToRightListBulletIcon` and `KanbanIcon`). The choice lives in the URL key `layout=board|list` (`view` is taken by Archived) and is remembered in localStorage (`vista.leads.layout`); the URL wins. `useStoredLeadLayout()` uses `useSyncExternalStore` with a server value of "unknown", so server and first client render match. `storeLeadLayout` writes and notifies. Reuse the pair for any list-and-board page, such as Deals.
+**Pattern notes:** Segmented List and Board switch (Hugeicons `LeftToRightListBulletIcon` and `KanbanIcon`). The choice lives in the URL key `layout=board|list` (`view` is taken by Archived) and is remembered in localStorage under a page key: `LEADS_LAYOUT_KEY` (`vista.leads.layout`) or `DEALS_LAYOUT_KEY` (`vista.deals.layout`); the URL wins. `useStoredLayout(key)` uses `useSyncExternalStore` and returns "unknown" on the server and during hydration, so server and first client render match. `storeLayout(key, layout)` writes and notifies. Used by `LeadsManagement` and `DealsManagement`. Give any new list-and-board page its own key.
 
 ### lead-board.css (quiet scrollbars)
 
@@ -1411,19 +1428,19 @@ Last updated: 2026-12-16
 ### ConvertLeadDialog
 
 Files: `client/src/components/leads/ConvertLeadDialog.tsx`
-Last updated: 2026-12-16
+Last updated: 2026-12-17
 
 | Property | Class / primitive |
 | --- | --- |
-| Background / border / radius | shadcn `Dialog`; content `max-h-[calc(100dvh-2rem)] gap-4 overflow-y-auto sm:max-w-lg`; sections have no frame |
-| Primary text | Title "Convert lead"; section legends "Company", "Contact"; heading "Already in your contacts" `font-semibold` |
-| Secondary text | Description with the lead's name and owner; hints `text-xs text-muted-foreground` ("Choose a company first.", "No matching contacts.") |
-| Spacing | Form `grid gap-5`; fieldsets `grid gap-3`; new company and person fields `sm:grid-cols-2` |
-| Interactive states | Company and contact choose through `OptionSelect` (an existing one, or a new one only with the create permission and ownership or assign rights); known contacts get "Use" (`outline`) or "Selected" (`default`, `aria-pressed`); fieldsets `disabled` while saving; submit "Convert lead" / "Converting…" |
+| Background / border / radius | `ScrollDialogContent` (the page scrolls, not the card, with `showCloseButton={!saving}`); sections have no frame |
+| Primary text | Title "Convert lead"; section legends "Company", "Contact", "Deal" (`SectionHeading`: a tinted icon circle, blue, teal and green as in the sidebar, then `text-base font-semibold`); heading "Already in your contacts" `font-semibold` |
+| Secondary text | Description "New records go to <owner>." plus "Locked details come from the lead. Edit the lead to change them." when some details are locked; hints `text-xs text-muted-foreground` ("Choose a company first.", "No matching contacts.") |
+| Spacing | Form `grid min-w-0 gap-8`; section legends `mb-3`; the deal's `DealValueFields` uses `gridClassName="grid-cols-2 sm:grid-cols-3"` |
+| Interactive states | Each section's legend has a "Use existing" or "Create new" `outline sm` button (`canSwitchAccount` and the contact equivalent), which swaps between an existing record and a new one. Known lead data is locked: the matching fields are read-only and send the lead's own values. Known contacts get "Use", or "Selected" with `aria-pressed`. Submit "Convert lead" / "Converting…". The Deal section is always created when the person may create deals; there is no checkbox |
 | Feedback | Field errors `role="alert"` with `aria-invalid` and `aria-describedby`; focus goes to the first error in screen order; form error in `Alert variant="destructive"`; success toast "Lead converted"; cancel returns focus to the lead's convert button |
 | Accent | Primary submit button only |
 
-**Pattern notes:** The convert dialog for a lead (plan 11). Suggests existing companies from the duplicate check (company name and email) and existing contacts with the lead's exact email or phone. Server field paths (`newAccount.*`, `newContact.*`) map to the form fields. Deal creation is not here yet; it arrives with feature 13. Do not change the field order, because focus follows it.
+**Pattern notes:** The convert dialog for a lead (plan 11). Suggests existing companies from the duplicate check (company name and email) and existing contacts with the lead's exact email or phone. Server field paths (`newAccount.*`, `newContact.*`, `newDeal.*`) map to the form fields. Converting always creates a deal (developer decision, 2026-12-17), so there is no checkbox. The **Deal** section holds Title (preset from the company or lead name), `DealValueFields` (`idPrefix`, `value`, `errors`, `onChange`, `gridClassName`) and Expected close date (`DatePicker`). A person without DEALS view and create, or without DEALS assign for someone else's lead, gets the refusal dialog "You can't convert this lead" instead of the form. The converted lead's header shows "View deal" (`LeadHeader`). Do not change the field order, because focus follows it.
 
 ### ConvertedLeadRecords
 
@@ -1441,6 +1458,23 @@ Last updated: 2026-12-16
 | Accent | None |
 
 **Pattern notes:** Used by `AccountDetailView` (`entity="ACCOUNTS"`) and `ContactDetailView` (`entity="CONTACTS"`). For the selected lead it shows the lead's notes read-only (`addNote={false}`, only with the activities view permission) and its files, both embedded. Do not add a write action here.
+
+### UndoConversionDialog
+
+Files: `client/src/components/leads/UndoConversionDialog.tsx`
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `ScrollDialogContent className="gap-4 sm:max-w-md"`; sections have no frame |
+| Primary text | Title "Undo conversion?"; section headings "Delete permanently" and "These stay as they are" `h3 font-semibold`; record names `font-medium wrap-anywhere` |
+| Secondary text | Description "<lead> goes back to Qualified with its notes and files. You can convert it again."; kind labels "Company", "Contact", "Deal" `text-muted-foreground`; reasons and "Changed since the conversion." `text-sm text-muted-foreground`; "Nothing will be deleted." when no record can be |
+| Spacing | Form `grid min-w-0 gap-5`; sections `grid gap-3` |
+| Interactive states | One shadcn `Checkbox` per deletable record, all ticked by default (untick to keep). A record whose parent stays is disabled and says "Stays, because its ... stays." Footer: Cancel (`outline`) and the submit, which reads "Undo conversion" (default) or "Undo and delete" (`destructive`) when a record is ticked, and "Undoing…" while saving. Retry (`outline sm`) when the preview fails |
+| Feedback | "This can't be reversed. Untick anything you want to keep." in `text-destructive`; a blocked conversion (won or lost deal) shows `role="status"` text and only Close; errors in `Alert variant="destructive"`; a 404 or 409 on the preview closes the dialog with a toast and refreshes the lead; success toast names what was deleted and what was kept |
+| Accent | Destructive submit when something is ticked |
+
+**Pattern notes:** Undo for a converted lead (feature 11a, `context/plans/11a-undo-conversion.md`). Opened from the Undo conversion item in `LeadHeader`, which shows only when `actions.undoConversion` is true. `LeadDetailView` mounts it only while open (`{undoing && …}`), so it is not a stay-mounted dialog. It reads the preview with `useGetUndoPreviewQuery` (refetched on open) and sends `convertedAt` from that preview as the precondition. Records are deleted permanently, never archived. Deleted kinds go to History as kinds, never names. After it closes, focus goes to `#lead-heading`. A kept company or contact that is archived is shown with the reason; unarchive it before reusing its details.
 
 ### usePendingOrder
 
@@ -1493,15 +1527,252 @@ Last updated: 2026-12-16
 
 **Pattern notes:** Settings table for pipeline stages. Which rows can move or be removed comes from the server's `actions` flags; do not hard-code it. The page keeps the order with `usePendingOrder`. The drag and menu pattern matches `LeadSourceTable`. Do not use it for long or paged lists, because the whole order is sent on every change. Keep both paths: the handle and the Move items.
 
+### useBoardMoves
+
+Files: `client/src/hooks/useBoardMoves.ts`
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | n/a (state only) |
+| Primary text | n/a |
+| Secondary text | n/a |
+| Spacing | n/a |
+| Interactive states | n/a; the board's cards are the controls |
+| Feedback | A moved card is drawn in its new column until the lists show it. It ends when the lists catch up, after 1.5 s with nothing fetching, or after 10 s at most. A failed move is dropped at once |
+| Accent | n/a |
+
+**Pattern notes:** `useBoardMoves<Card, Column>({ isDone, fetching })` holds the pending moves of a board. It is shared by `useLeadBoard` and `useDealBoard`. Each move has its own token, so saving, discarding and the timers act only on that move and a late answer never touches a newer one. It returns `begin`, `saved`, `discard`, `cancelUnsaved` and `isMoving`, and clears everything when the page is hidden. It knows nothing about queries: the board says when a saved move `isDone` and whether a column is `fetching`. Keep query logic out of it.
+
+### MoneyValue and formatMoney
+
+Files: `client/src/components/common/MoneyValue.tsx`, `client/src/lib/money.ts`
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None (text only) |
+| Primary text | Amount `whitespace-nowrap tabular-nums`, inheriting the text colour, for example `AED 12,500.50` |
+| Secondary text | Empty value "No value yet" in `text-muted-foreground` (the caller can change it); period suffix `/m`, `/q` or `/y` |
+| Spacing | None; the caller right-aligns in tables (`text-end`) |
+| Interactive states | None |
+| Feedback | The suffix is `aria-hidden`; screen readers hear "per month", "per quarter" or "per year". One-time work has no suffix |
+| Accent | None |
+
+**Pattern notes:** Use for every price. `formatMoney(amount, currency)` takes the API's decimal string and formats it with `Intl.NumberFormat("en-AE")`: the currency code is shown and whole amounts drop the zeros (`AED 1,000`). Never turn an amount into a number. `PERIOD_SUFFIX` and `PERIOD_SPOKEN` hold the period labels. `formatAmount` gives a grouped number with no currency (History). `currencyLabel` gives "AED · UAE Dirham" for pickers, from `Intl.DisplayNames`. The Intl type widening lives in `lib/money.ts` only.
+
+### DealBoard, DealBoardColumn, DealBoardCard, useDealBoard and observeDealUndo
+
+Files: `client/src/components/deals/DealBoard.tsx`, `DealBoardColumn.tsx`, `DealBoardCard.tsx`, `client/src/hooks/useDealBoard.ts`, `client/src/hooks/useMoveDealStage.ts` (`observeDealUndo`)
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Column `rounded-xl bg-muted/50`; card `rounded-lg bg-card p-3 shadow-xs ring-1 ring-border/60`; drop highlight `bg-accent ring-2 ring-ring/60 ring-inset`; the Won column fades while dragging (`opacity-60`) |
+| Primary text | Card title is a link `font-medium` that stretches over the card; column heading `h2 text-sm font-medium` |
+| Secondary text | Company `text-xs text-muted-foreground`, italic "A company you can't see" when hidden, "(archived)" suffix; due date `text-xs text-muted-foreground`; "Overdue" in `font-medium text-destructive` with an icon; count `text-xs tabular-nums`; "No deals" in an empty column |
+| Spacing | Column `w-[min(18rem,85vw)]` below `md`, then `md:flex-1 md:basis-0 md:min-w-40 md:max-w-80`; header `px-3 py-2.5`; body `gap-2 px-2 pb-2` |
+| Interactive states | Mouse drag after a few pixels, touch after a press and hold; the dragged card is `opacity-40`; the menu sits above the link and stops press propagation; a click within 300 ms after a drag is ignored. Won never takes a drop. "Show more" raises the limit for the whole board (25, 50, 100) |
+| Feedback | Drag overlay (`DealBoardCardPreview`); "Showing the first 100 of N" at the maximum; skeleton columns while loading |
+| Accent | Column dot `STAGE_DOT` (colour by stage type) |
+
+**Pattern notes:** The deals board, adapted from the leads board. `DealBoard` owns the `DndContext` (`pointerWithin` only); the page owns the data, dialogs and `onMove`. `useDealBoard` makes one `GET /deals/board` query for every column and holds moves through `useBoardMoves`. While the board is mounted, `observeDealUndo` (the deal counterpart of `observeLeadUndo`) starts the reverse move at once when Undo is pressed. The archived view cannot drag. `deal-board.css` copies `lead-board.css` (`deal-board-column-scroll`). Keep the no-drop rule for Won.
+
+### DealStagePath
+
+Files: `client/src/components/deals/DealStagePath.tsx`
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Container `min-w-0`; no surface. The steps are `StepPath` (`layout="scroll"`) |
+| Primary text | Current step as `StepPath`; the lost reason `font-semibold` |
+| Secondary text | Won's note "Set when the first payment is recorded" `text-xs` under the path (until Won is reached); lost note `whitespace-pre-wrap text-muted-foreground`; "Choose a stage to reopen this deal." `text-muted-foreground` |
+| Spacing | Row `flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6`; "Mark as lost" / "Change reason" (`outline sm`) beside the path from `sm` up; the path scrolls sideways inside itself |
+| Interactive states | Open stages and Won are `StepPath` buttons. Open stages are disabled while busy, without `actions.move`, or when current; Won is always disabled. "Mark as lost" or "Change reason" (`actions.edit`, not Won) opens `LoseDealDialog`; it is disabled without a Lost stage |
+| Feedback | `aria-busy` on the wrapper; sr-only `role="status"` "Saving stage" or "Stage: <name>"; a lost deal shows `StageBadge` with its reason |
+| Accent | Current step blue, from `StepPath`, only |
+
+**Pattern notes:** The stage path on the deal page. Props: `deal`, `stages`, `busy`, `onChange(stage)`, `onLose()`. Open stages in order, Won last and disabled. Lost is never a step; it is set through the dialog. Awaiting Payment is an ordinary open step (plan 13 Q2). Do not add a Won control.
+
+### DealValueFields
+
+Files: `client/src/components/deals/DealValueFields.tsx`
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None; sits in the form |
+| Primary text | Field labels "Value", "Currency", "Billing period" |
+| Secondary text | Hint `text-xs text-muted-foreground`, linked with `aria-describedby` |
+| Spacing | Grid `gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,11rem)_minmax(0,9rem)]`; Value is `max-sm:col-span-2` |
+| Interactive states | Value is an `Input` (`tabular-nums`, placeholder "12500"); Currency and Billing period are `Select`s, `w-full`; `disabled` passes through |
+| Feedback | Field errors through `FieldError`; load failure "Currencies could not be loaded." with Retry (`variant="secondary"`) in `text-destructive`; a turned-off currency shows as "(turned off)" |
+| Accent | None |
+
+**Pattern notes:** Shared by the deal sheet and the convert dialog. Props: `idPrefix` (ids `<prefix>-amount`, `-currency`, `-billingInterval`), `value`, `errors` (`DealValueErrors`), `disabled`, `keepCurrency`, `onChange(patch)`, `className` (on the wrapper, which is `grid gap-3`, so a parent grid can place it) and `gridClassName` (replaces the three-column row; the convert dialog passes `grid-cols-2 sm:grid-cols-3`). `DealValueState` is `{ amount, currency, billingInterval }`, with the amount as typed decimal text. Currency is `""` until the active currencies load; then the default is filled in, so the caller keeps Save disabled until then. `keepCurrency` keeps a turned-off currency visible on an existing deal. Options come from `useListCurrencyOptionsQuery`, labels from `currencyLabel`. Do not convert `amount` to a number.
+
+### DealContactSelect
+
+Files: `client/src/components/deals/DealContactSelect.tsx`
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `Combobox` (`ComboboxInput`, `ComboboxContent`, `ComboboxList`); no surface of its own |
+| Primary text | Contact name (`ComboboxItem`) |
+| Secondary text | "Searching…" while fetching; "No contacts for this company." when there are none |
+| Spacing | Options stacked as in the other pickers |
+| Interactive states | Disabled until a company is chosen (`accountId` null); server search through `useListContactsQuery` filtered by `accountIds`; placeholder "Search contacts"; `invalid` and `describedBy` pass through |
+| Feedback | `ComboboxEmpty` shows the text above |
+| Accent | None |
+
+**Pattern notes:** The single contact picker for a deal, limited to one company. Needs CONTACTS view; without it the caller does not draw it. It is the contact counterpart of `AccountSelect`. The deal sheet clears the contact when the company changes. Do not add client-side filtering.
+
+### LoseDealDialog
+
+Files: `client/src/components/deals/LoseDealDialog.tsx`
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `Dialog`; the close button is hidden while saving (`showCloseButton={!busy}`) |
+| Primary text | Title "Mark <title> as lost" (`wrap-anywhere`) |
+| Secondary text | "You can reopen it later by choosing another stage."; "Reason" marked `text-destructive` (`aria-hidden`); Note label `text-muted-foreground` |
+| Spacing | `DialogHeader` and `DialogFooter`; form `grid gap-4` |
+| Interactive states | Reason is a `Select` over the fixed `DEAL_LOST_REASONS` list; Note is a `Textarea` (max 500, required for "Other"); Cancel is `secondary`; both disabled while saving |
+| Feedback | Field errors `FieldError role="alert"` with ids (`-reason-error`, `-note-error`); form error in `Alert variant="destructive"` inside `aria-live="polite"` |
+| Accent | None |
+
+**Pattern notes:** Reason and note for a move to Lost, and for "Change reason" on a lost deal. Uses `useMoveDealStage`. Cancelling leaves the card where it was (the drop is not applied). Labels come from `lib/deals.ts`. Do not add a reason outside the fixed list.
+
+### AccountDealsTab
+
+Files: `client/src/components/deals/AccountDealsTab.tsx`
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None on the tab; shadcn `Table` |
+| Primary text | Deal title `font-medium` |
+| Secondary text | Empty state "No deals for this company yet."; "Archived" badge on archived deals |
+| Spacing | Stack `flex flex-col gap-4`, as in `AccountContactsTab` |
+| Interactive states | "Add deal" is inside `PermissionGate module="DEALS" action="create"` and hidden when the company is archived; row menu is `DealActionsMenu` without "Change stage"; Retry is `secondary` |
+| Feedback | Loading: `Skeleton h-11` rows with `aria-busy` and `aria-label="Loading deals"`; error "Deals could not be loaded" with Retry; table `aria-label="Deals of <company>"` |
+| Accent | None |
+
+**Pattern notes:** The Deals tab on the company page, copied from `AccountContactsTab`. Mounted only while the tab is open. It queries `-createdAt` with `ListPagination`. Add opens `DealFormSheet` with the company preset; archive opens `ArchiveDealDialog`. The menu leaves out "Change stage", which lives on the Deals page and the deal page.
+
+### CurrenciesManagement
+
+Files: `client/src/components/settings/currencies/CurrenciesManagement.tsx`, `AddCurrencyDialog.tsx`, `TurnOffCurrencyDialog.tsx`
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Inside the settings `ContentSurface`; the table has no frame of its own |
+| Primary text | Currency code `font-medium`; name in the row |
+| Secondary text | Intro `text-sm text-muted-foreground`; status line `role="status"`; "Default" badge is solid `bg-primary text-primary-foreground` (`h-6 border-0 px-3`) |
+| Spacing | Stack `flex flex-col gap-4`; header `h-10 text-xs font-medium text-muted-foreground`; rows `h-12 border-border/60 hover:bg-muted/40` |
+| Interactive states | Solid "Add currency" button (`max-md:h-9`) opens `AddCurrencyDialog` (a searchable `Combobox` over the available codes, matching code and name). Row menu `aria-label="Actions for <code>"`, `w-60`: Make default, and Turn off (disabled on the default, "Make another currency the default first") |
+| Feedback | "Currencies could not be refreshed" alert with Retry, above the last rows; "Currencies could not be loaded" with Retry when there is no data; skeleton rows `h-11` with `aria-label="Loading currencies"`; Turn off is an `AlertDialog` "Turn off <code>?" with a destructive confirm |
+| Accent | Default badge uses `bg-primary`; the destructive colour only on Turn off |
+
+**Pattern notes:** Settings > Currencies, a dense list of active currencies with the default first. Codes come from the API (`CurrencySettings`) and names from `currencyName`, so no list is copied into the client. Make default changes new deals only. Turn off changes no deal; a turned-off currency is added back with Add currency. Both dialogs use `useExitableDialog`. The page is gated by `SETTINGS configure` as in plan 6.3.
+
+### STAGE_DOT
+
+Files: `client/src/components/pipelines/StageBadge.tsx` (export `STAGE_DOT`)
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Solid dot, `rounded-full`; the caller sets the size (`size-2 shrink-0`) |
+| Primary text | None |
+| Secondary text | None |
+| Spacing | Set by the caller |
+| Interactive states | None |
+| Feedback | `aria-hidden` dot; the stage name is always shown beside it |
+| Accent | `bg-stage-open` (blue), `bg-stage-won` (green), `bg-stage-lost` (red) |
+
+**Pattern notes:** The stage colour as a dot, by stage type, with the same tokens as `StageBadge`. Used in the board column headers (`DealBoardColumn`), the stage menu (`DealStageMenu`) and the stage history (`DealStageHistory`). Do not add a colour per stage.
+
+### StepPath
+
+Files: `client/src/components/common/StepPath.tsx` (exports `StepPath`, type `PathStep`)
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Arrow shapes made with `clip-path` on an absolutely positioned inner span, `rounded-lg` on the ends; no surface around them. Only that span takes the pointer, so an arrow's point belongs to its own step; each arrow's point is `--p` (0.75rem) wide and the next step overlaps it by 3px |
+| Primary text | Current step `font-semibold text-primary-foreground` on `bg-primary` |
+| Secondary text | Passed steps `font-medium text-foreground` on `bg-foreground/15`; steps ahead `font-medium text-foreground/70` on `bg-foreground/5` (darker than muted, for contrast) |
+| Spacing | Each step `h-11`, as wide as its text (`max-w-56` in `scroll`); arrow point `--p: 0.75rem`; `grid` is two columns on phones and one row from `sm`; `scroll` is `flex w-max` inside an `overflow-x-auto` wrapper |
+| Interactive states | Each step is a `button` with `disabled` from the step; `aria-current="step"` on the current one; hover tint only when enabled; focus ring `focus-visible:ring-[3px] focus-visible:ring-ring` |
+| Feedback | Icon and label on every step except steps ahead, which have no icon. A passed step shows a check and an sr-only "(completed)"; `note` adds sr-only text; `title` is the full label |
+| Accent | `bg-primary` on the current step only |
+
+**Pattern notes:** Used by the lead status path (`LeadStatusPath`, `layout="grid"`, four steps) and the deal stage path (`DealStagePath`, `layout="scroll"`, any number of steps, which scroll sideways inside the path). Pass `steps` (`PathStep[]`: `key`, `label`, `state` of `passed`, `current` or `ahead`, `icon`, `disabled`, `onClick`, optional `note`) and `ariaLabel`. Only the current step is blue; do not colour the others. Keep the icon and label on every step, because colour is never the only signal. Steps ahead use `text-foreground/70` for contrast, not `text-muted-foreground`.
+
+### DatePicker
+
+Files: `client/src/components/common/DatePicker.tsx` (exports `DatePicker`, `parseDay`, `formatDayValue`)
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Desktop trigger is a `button` styled like shadcn `Input` (`h-9 rounded-4xl border-input bg-input/30`) with a calendar icon; popover content is shadcn `PopoverContent` `w-auto gap-0 p-0` |
+| Primary text | Chosen date as "d MMM yyyy"; placeholder "Choose a date" in `text-muted-foreground` |
+| Secondary text | Caption buttons; "Today" and "Clear" (`ghost sm`); Clear is hidden when `required` |
+| Spacing | Calendar weeks start on Monday (`weekStartsOn={1}`); month and year grids `grid w-62 grid-cols-3 gap-2 p-3`; footer `p-3 pt-0` |
+| Interactive states | Desktop: calendar day view, a month view and a year view (12 years a page) through the caption; previous and next step by month, month or 12 years; `min` and `max` disable days, months and years; arrow keys move between months and years. Below `md` (`useIsMobile`): the browser's own `input type="date"` with the same value, `min` and `max` |
+| Feedback | `data-invalid` on the desktop trigger and `aria-invalid` on the native input; desktop trigger `aria-label` is "<label>, <date>" when `label` is set; `onBlur` fires after a day is chosen and when the popover closes; the native input reports blur too |
+| Accent | None (the calendar is the shadcn `Calendar`, react-day-picker v10) |
+
+**Pattern notes:** The date field for the deal form and the convert dialog. `value` and `onChange` are "YYYY-MM-DD" or "" (never a `Date` or an ISO string). Convert with `parseDay` and `formatDayValue`; never `new Date("YYYY-MM-DD")`, which is UTC and shifts the day. Pass `label` so the desktop button's name includes the date. `ref` goes to the focusable element, so react-hook-form can focus it on error. "Today" is the firm's day from `useCompanyToday`, not the browser's. The file has no `dark:` classes: invalid and focus states come from the shared tokens. Dependencies: `react-day-picker`, `date-fns`. The shadcn `calendar` and `popover` are in `components/ui`; do not edit them.
+
+### useCompanyToday
+
+Files: `client/src/hooks/useCompanyToday.ts`
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | n/a (non-visual) |
+| Primary text | n/a |
+| Secondary text | n/a |
+| Spacing | n/a |
+| Interactive states | n/a |
+| Feedback | Returns "YYYY-MM-DD" for today in the company's time zone (`useGetMeQuery`, `company.timezone`; `Asia/Dubai` until the user loads) |
+| Accent | n/a |
+
+**Pattern notes:** Use it for every "today" the firm sees: the `DatePicker` today and Today button, the deal board and list, the deal page and the company's Deals tab (Overdue). Never `new Date()` for the firm's today, because the browser's day can differ from the firm's. `isOverdue(day, stageType, archived, today)` in `lib/deals.ts` takes this value as its last argument. Keep the day as a string; compare "YYYY-MM-DD" strings, never `Date` objects.
+
+### ScrollDialogContent
+
+Files: `client/src/components/common/ScrollDialogContent.tsx`
+Last updated: 2026-12-17
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Card `rounded-4xl bg-popover text-popover-foreground ring-1 ring-foreground/5`, `gap-6 p-6`, `sm:max-w-md` by default (override with `className`) |
+| Primary text | Inherits `text-sm text-popover-foreground` |
+| Secondary text | Inherits |
+| Spacing | Viewport `fixed inset-0 overflow-y-auto overscroll-contain`; wrapper `min-h-full p-4 sm:p-6` centres the card when it fits and starts at the top when it does not |
+| Interactive states | Close button `ghost icon-sm` at `top-4 end-4`, shown unless `showCloseButton={false}` (hide it while a save runs); pressing outside the card closes it |
+| Feedback | The whole page behind the dialog scrolls, not a bar inside the card |
+| Accent | None |
+
+**Pattern notes:** The `DialogContent` for long forms (Base UI's outside-scroll dialog). Same props and look as `DialogContent`; compose it with `Dialog`, `DialogHeader`, `DialogFooter` and the rest. Used by `ConvertLeadDialog` and `UndoConversionDialog`. Do not put a scroll area inside it.
+
 ## Planned patterns (register when built)
 
 - `StatusBadge` — maps lead/deal/task state to `status-*` tokens
 - `ActivityTimeline` — shared timeline for lead/contact/account/deal
 - `QuickLogDialog` — log call / meeting / note + optional follow-up task
-- `DealBoard` / `DealCard` — kanban with list-view fallback
 - `KpiCard`, `FunnelChart`, `ForecastChart`
 - `PackageCard` / `PackageComparison` — included/not-included service lists per interval
 - `QuotationEditor`, `LineItemsTable`, `DocumentStatusBadge`
 - `OnboardingWizard` — billing mode, interval, services
 - `BillingCycleTable`, `RecordPaymentDialog`, `AttachTaxInvoiceDialog`
-- `ServiceCycleBoard`, `ReminderRuleDialog`, `MoneyText`
+- `ServiceCycleBoard`, `ReminderRuleDialog`

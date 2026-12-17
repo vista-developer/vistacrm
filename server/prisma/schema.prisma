@@ -422,9 +422,11 @@ enum LeadStatus {
   CONTACTED
   QUALIFIED
   UNQUALIFIED
+  JUNK // spam, fake details, job seekers, competitors; needs a reason
   CONVERTED // set only by the conversion flow (11)
 }
 
+/// Why a lead left the path: shared by UNQUALIFIED and JUNK. lead-status.ts says which fits which.
 enum LeadUnqualifiedReason {
   NOT_INTERESTED
   NO_BUDGET
@@ -432,44 +434,51 @@ enum LeadUnqualifiedReason {
   CHOSE_ANOTHER_FIRM
   UNREACHABLE
   DUPLICATE
-  INVALID_DETAILS
+  INVALID_DETAILS // junk
+  SPAM // junk
+  JOB_SEEKER // junk
+  COMPETITOR // junk
+  AFFILIATE // junk
   OTHER
 }
 
 model Lead {
-  id                    String                 @id @default(uuid()) @db.Uuid
-  companyId             String                 @db.Uuid
-  ownerId               String                 @db.Uuid
+  id                       String                 @id @default(uuid()) @db.Uuid
+  companyId                String                 @db.Uuid
+  ownerId                  String                 @db.Uuid
   // Null only for a lead that arrived automatically (then intakeKey is set).
-  createdById           String?                @db.Uuid
+  createdById              String?                @db.Uuid
   // Null only for an automatic lead with no known source.
-  sourceId              String?                @db.Uuid
-  name                  String
-  companyName           String?
-  normalizedCompanyName String?
-  jobTitle              String?
+  sourceId                 String?                @db.Uuid
+  name                     String
+  companyName              String?
+  normalizedCompanyName    String?
+  jobTitle                 String?
   // As entered or received. May be unusable on an automatic lead.
-  email                 String?
-  normalizedEmail       String?
-  phone                 String?
-  normalizedPhone       String?
+  email                    String?
+  normalizedEmail          String?
+  phone                    String?
+  normalizedPhone          String?
   // From the email; null for free-mail addresses.
-  normalizedDomain      String?
-  requirement           String?
+  normalizedDomain         String?
+  requirement              String?
   // Online form answers in form order: [{ question, answer }], as received.
-  intakeAnswers         Json?
-  status                LeadStatus             @default(NEW)
-  unqualifiedReason     LeadUnqualifiedReason?
-  unqualifiedNote       String?
+  intakeAnswers            Json?
+  status                   LeadStatus             @default(NEW)
+  unqualifiedReason        LeadUnqualifiedReason?
+  unqualifiedNote          String?
   // Stable id of an automatic delivery, so a repeat creates no second lead.
-  intakeKey             String?
-  convertedAt           DateTime?              @db.Timestamptz(3)
-  convertedAccountId    String?                @db.Uuid
-  convertedContactId    String?                @db.Uuid
-  convertedDealId       String?                @unique @db.Uuid
-  archivedAt            DateTime?              @db.Timestamptz(3)
-  createdAt             DateTime               @default(now()) @db.Timestamptz(3)
-  updatedAt             DateTime               @updatedAt @db.Timestamptz(3)
+  intakeKey                String?
+  convertedAt              DateTime?              @db.Timestamptz(3)
+  convertedAccountId       String?                @db.Uuid
+  convertedContactId       String?                @db.Uuid
+  convertedDealId          String?                @unique @db.Uuid
+  // True only when the current conversion created the record; undo may delete only those.
+  conversionCreatedAccount Boolean                @default(false)
+  conversionCreatedContact Boolean                @default(false)
+  archivedAt               DateTime?              @db.Timestamptz(3)
+  createdAt                DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt                DateTime               @updatedAt @db.Timestamptz(3)
 
   company          Company      @relation(fields: [companyId], references: [id], onDelete: Restrict)
   owner            User         @relation("LeadOwner", fields: [ownerId], references: [id], onDelete: Restrict)

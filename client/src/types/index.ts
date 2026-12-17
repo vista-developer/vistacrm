@@ -592,6 +592,7 @@ export type HistoryAction =
   | "REASSIGNED"
   | "NOTE_EDITED"
   | "CONVERTED"
+  | "CONVERSION_UNDONE"
   | "NOTE_DELETED"
   | "FILE_ADDED"
   | "FILE_DELETED";
@@ -609,6 +610,8 @@ export type HistoryItem = {
   via: "DIRECT" | "COMPANY" | "HANDOVER" | null;
   /** FILE_ADDED and FILE_DELETED only (leads). */
   fileName?: string | null;
+  /** CONVERSION_UNDONE: what was deleted. Kinds, never names. Empty for other actions. */
+  deletedKinds: UndoKind[];
 };
 
 export type HistoryParams = { id: string; page?: number; limit?: number };
@@ -620,6 +623,7 @@ export type LeadStatus =
   | "CONTACTED"
   | "QUALIFIED"
   | "UNQUALIFIED"
+  | "JUNK"
   | "CONVERTED";
 
 export type LeadUnqualifiedReason =
@@ -630,6 +634,10 @@ export type LeadUnqualifiedReason =
   | "UNREACHABLE"
   | "DUPLICATE"
   | "INVALID_DETAILS"
+  | "SPAM"
+  | "JOB_SEEKER"
+  | "COMPETITOR"
+  | "AFFILIATE"
   | "OTHER";
 
 export type LeadSourceOption = { id: string; name: string; isActive: boolean };
@@ -677,7 +685,57 @@ export type LeadDetail = LeadListItem & {
   unqualifiedNote: string | null;
   /** Null: added automatically. */
   createdBy: UserRef | null;
-  actions: LeadListItem["actions"] & { addNote: boolean; addFile: boolean };
+  actions: LeadListItem["actions"] & {
+    addNote: boolean;
+    addFile: boolean;
+    /** LEADS configure, converted and not archived. */
+    undoConversion: boolean;
+  };
+};
+
+// Undo conversion (feature 11a). Mirrors section 4 of plans/11a-undo-conversion.md.
+export type UndoKind = "ACCOUNT" | "CONTACT" | "DEAL";
+
+export type UndoReason =
+  | "NOT_CREATED"
+  | "HIDDEN"
+  | "NO_PERMISSION"
+  | "CLIENT"
+  | "OTHER_CONTACTS"
+  | "OTHER_DEALS"
+  | "OTHER_LEADS"
+  | "OTHER_COMPANIES"
+  | "OTHER_RECORDS";
+
+export type UndoItem = {
+  kind: UndoKind;
+  /** Null when hidden. */
+  id: string | null;
+  /** Null when hidden. */
+  name: string | null;
+  /** Ignoring `needs`. */
+  canDelete: boolean;
+  /** Empty when canDelete. */
+  reasons: UndoReason[];
+  /** Edited, moved, tagged, reassigned or archived since the conversion. */
+  changed: boolean;
+  archived: boolean;
+  /** Can be deleted only if these are deleted too. */
+  needs: UndoKind[];
+};
+
+/** Closed deal (by stage type): the whole undo is refused and `items` is empty. */
+export type UndoPreview = {
+  convertedAt: string;
+  blocked: "WON" | "LOST" | null;
+  items: UndoItem[];
+};
+
+export type UndoResult = {
+  lead: LeadDetail;
+  deleted: UndoKind[];
+  /** Asked to delete, but the server kept it. */
+  kept: UndoKind[];
 };
 
 export type LeadNote = {

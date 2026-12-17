@@ -83,7 +83,7 @@ Navigation is role-aware: Dashboard, Leads, Accounts, Contacts, Deals, Clients, 
 ## Core User Flows
 
 ### Lead follow-up
-- Lead has owner, source, status (NEW, ATC = Attempted to contact, CONTACTED, QUALIFIED, UNQUALIFIED, CONVERTED) and `nextFollowUpAt`
+- Lead has owner, source, status (NEW, ATC = Attempted to contact, CONTACTED, QUALIFIED, UNQUALIFIED, JUNK = never a real customer: spam, wrong details, job seeker, competitor, affiliate, CONVERTED) and `nextFollowUpAt`
 - Scheduling a follow-up creates a follow-up task; reminders go to the owner (and optionally the reporting manager when overdue) per reminder rules
 - Duplicate check on email, phone and company domain before create
 

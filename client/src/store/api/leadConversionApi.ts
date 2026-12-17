@@ -5,7 +5,18 @@ import type {
   LeadDetail,
   NewDealRequest,
   Paginated,
+  UndoPreview,
+  UndoResult,
 } from "@/types";
+
+export type UndoConversionRequest = {
+  id: string;
+  /** From the preview; the server refuses another conversion. */
+  convertedAt: string;
+  deleteAccount: boolean;
+  deleteContact: boolean;
+  deleteDeal: boolean;
+};
 
 export type ConversionTarget = { entity: "ACCOUNTS" | "CONTACTS" | "DEALS"; id: string };
 
@@ -24,8 +35,8 @@ export type ConvertLeadRequest = { id: string } & (
         };
       }
   ) & {
-    /** Creates the lead's deal in the same step. Left out: the request is as before. */
-    newDeal?: NewDealRequest;
+    /** The lead's deal, always created in the same step. */
+    newDeal: NewDealRequest;
   };
 
 const CONVERSIONS = { type: "Lead", id: "CONVERSIONS" } as const;
@@ -78,8 +89,47 @@ export const leadConversionApi = baseApi.injectEndpoints({
           : [{ type: "Lead", id }, ...currency];
       },
     }),
+    // No tags and no caching: a finished undo must not refetch this into a 409.
+    getUndoPreview: builder.query<UndoPreview, string>({
+      query: (id) => `/leads/${id}/undo-conversion`,
+      keepUnusedDataFor: 0,
+    }),
+    undoConversion: builder.mutation<UndoResult, UndoConversionRequest>({
+      query: ({ id, ...body }) => ({
+        url: `/leads/${id}/undo-conversion`,
+        method: "POST",
+        body,
+      }),
+      async onQueryStarted({ id }, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          dispatch(leadsApi.util.updateQueryData("getLead", id, () => data.lead));
+        } catch {
+          // The dialog displays the error.
+        }
+      },
+      // Also on an error: the undo may have been saved although the answer was lost.
+      invalidatesTags: (_result, _error, { id }) => [
+        { type: "Lead", id },
+        { type: "Activity", id: `LEAD:${id}` },
+        { type: "Attachment", id: `LEAD:${id}` },
+        { type: "Lead", id: "LIST" },
+        { type: "Lead", id: "DUPLICATES" },
+        CONVERSIONS,
+        "Account",
+        "Contact",
+        "Deal",
+        "DealStageHistory",
+        "Tag",
+        { type: "User", id: "OWNED" },
+      ],
+    }),
   }),
 });
 
-export const { useConvertLeadMutation, useListLeadConversionsQuery } =
-  leadConversionApi;
+export const {
+  useConvertLeadMutation,
+  useListLeadConversionsQuery,
+  useGetUndoPreviewQuery,
+  useUndoConversionMutation,
+} = leadConversionApi;

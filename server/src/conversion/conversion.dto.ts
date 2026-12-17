@@ -1,6 +1,8 @@
 import { Type, Transform } from 'class-transformer';
 import {
+  IsBoolean,
   IsEmail,
+  IsISO8601,
   IsIn,
   IsNotEmpty,
   IsObject,
@@ -87,12 +89,11 @@ export class ConvertLeadDto {
   @Type(() => ConversionContactDto)
   newContact?: ConversionContactDto;
 
-  /** Optional deal for the converted lead, in the first stage. */
-  @ValidateIf((_dto, value) => value !== undefined)
-  @IsObject()
+  /** Every converted lead becomes a deal, in the first stage. */
+  @IsObject({ message: 'Enter the deal details' })
   @ValidateNested()
   @Type(() => DealFieldsDto)
-  newDeal?: DealFieldsDto;
+  newDeal!: DealFieldsDto;
 }
 
 export class ListLeadConversionsDto extends HistoryQueryDto {
@@ -101,4 +102,18 @@ export class ListLeadConversionsDto extends HistoryQueryDto {
 
   @IsUUID('4')
   id!: string;
+}
+
+export class UndoConversionDto {
+  @IsISO8601({ strict: true })
+  convertedAt!: string;
+
+  @IsBoolean()
+  deleteAccount!: boolean;
+
+  @IsBoolean()
+  deleteContact!: boolean;
+
+  @IsBoolean()
+  deleteDeal!: boolean;
 }

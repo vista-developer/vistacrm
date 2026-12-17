@@ -45,6 +45,7 @@ const STATUS_ORDER: LeadStatus[] = [
   "CONTACTED",
   "QUALIFIED",
   "UNQUALIFIED",
+  "JUNK",
   "CONVERTED",
 ];
 /** The URL spells statuses in lower case ("atc"). */

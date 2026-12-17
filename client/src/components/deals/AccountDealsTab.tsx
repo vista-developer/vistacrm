@@ -29,6 +29,7 @@ import {
 import { DealFormSheet } from "@/components/deals/DealFormSheet";
 import { StageBadge } from "@/components/pipelines/StageBadge";
 import { ReassignDialog } from "@/components/ownership/ReassignDialog";
+import { useCompanyToday } from "@/hooks/useCompanyToday";
 import { useExitableDialog } from "@/hooks/useExitableDialog";
 import { useUnarchiveDeal } from "@/hooks/useUnarchiveDeal";
 import { formatDay, isOverdue } from "@/lib/deals";
@@ -50,6 +51,7 @@ export function AccountDealsTab({
   account: { id: string; name: string; archivedAt: string | null };
 }) {
   const router = useRouter();
+  const today = useCompanyToday();
   const [page, setPage] = useState(1);
   const { unarchive } = useUnarchiveDeal();
   const formDialog = useExitableDialog<{ dealId?: string }>();
@@ -164,6 +166,7 @@ export function AccountDealsTab({
                 deal.expectedCloseDate,
                 deal.stage.type,
                 Boolean(deal.archivedAt),
+                today,
               );
               return (
                 <TableRow key={deal.id} className="h-11">
