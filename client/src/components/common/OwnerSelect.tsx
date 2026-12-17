@@ -1,17 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import {
-  Combobox,
-  ComboboxContent,
-  ComboboxEmpty,
-  ComboboxInput,
-  ComboboxItem,
-  ComboboxList,
-} from "@/components/ui/combobox";
+import { PersonSelect } from "@/components/common/PersonSelect";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useListAssigneeOptionsQuery } from "@/store/api/usersApi";
-import type { AssigneeOption, ReassignEntity } from "@/types";
+import type { AssigneeOption, HandOverEntity } from "@/types";
 
 /**
  * Single-choice picker for the person who will own records (assign mode). Server search over
@@ -29,7 +22,7 @@ export function OwnerSelect({
   describedBy,
 }: {
   id: string;
-  modules: ReassignEntity[];
+  modules: HandOverEntity[];
   /** Hides the current owner when every record shares one. */
   excludeId?: string;
   value: AssigneeOption | null;
@@ -58,56 +51,19 @@ export function OwnerSelect({
   }, [data, excludeId, value]);
 
   return (
-    <Combobox<AssigneeOption>
+    <PersonSelect
+      id={id}
       items={items}
       value={value}
-      filter={null}
+      onChange={onChange}
+      onSearchChange={setSearch}
+      isFetching={isFetching}
+      isError={isError}
+      searching={Boolean(debounced)}
+      emptyText="No one else you can assign to"
       disabled={disabled}
-      itemToStringLabel={(u) => u.name}
-      isItemEqualToValue={(a, b) => a.id === b.id}
-      onValueChange={(next) => onChange(next ?? null)}
-      onInputValueChange={(text, details) => {
-        if (details.reason === "input-change") setSearch(text);
-        if (
-          details.reason === "input-clear" ||
-          details.reason === "clear-press"
-        ) {
-          setSearch("");
-        }
-      }}
-    >
-      <ComboboxInput
-        id={id}
-        placeholder="Search people"
-        showClear={value !== null}
-        disabled={disabled}
-        aria-invalid={invalid ? true : undefined}
-        aria-describedby={describedBy}
-      />
-      <ComboboxContent>
-        <ComboboxEmpty>
-          {isFetching
-            ? "Searching…"
-            : isError
-              ? "People could not be loaded."
-              : debounced
-                ? "No one found."
-                : "No one else you can assign to"}
-        </ComboboxEmpty>
-        <ComboboxList>
-          {(person: AssigneeOption) => (
-            <ComboboxItem key={person.id} value={person}>
-              <span className="flex min-w-0 flex-col">
-                <span className="truncate">{person.name}</span>
-                <span className="truncate text-xs text-muted-foreground">
-                  {person.roleName}
-                  {person.invited ? " · Invited" : null}
-                </span>
-              </span>
-            </ComboboxItem>
-          )}
-        </ComboboxList>
-      </ComboboxContent>
-    </Combobox>
+      invalid={invalid}
+      describedBy={describedBy}
+    />
   );
 }

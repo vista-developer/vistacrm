@@ -83,6 +83,7 @@ export const leadConversionApi = baseApi.injectEndpoints({
               "Account",
               "Contact",
               "Deal",
+              "FollowUp",
               { type: "User", id: "OWNED" },
               ...currency,
             ]
@@ -120,6 +121,7 @@ export const leadConversionApi = baseApi.injectEndpoints({
         "Contact",
         "Deal",
         "DealStageHistory",
+        "FollowUp",
         "Tag",
         { type: "User", id: "OWNED" },
       ],

@@ -29,6 +29,7 @@ import { ConvertedLeadRecords } from "@/components/leads/ConvertedLeadRecords";
 import { useListLeadConversionsQuery } from "@/store/api/leadConversionApi";
 import { RecordActivity } from "@/components/activities/RecordActivity";
 import { RecordNotes } from "@/components/activities/RecordNotes";
+import { RecordFollowUps } from "@/components/follow-ups/RecordFollowUps";
 import { useExitableDialog } from "@/hooks/useExitableDialog";
 import { AccountFormSheet } from "@/components/accounts/AccountFormSheet";
 import { AccountStatusBadge } from "@/components/accounts/AccountStatusBadge";
@@ -168,6 +169,7 @@ function Summary({ account }: { account: AccountDetail }) {
 export function AccountDetailView({ id }: { id: string }) {
   const canReadNotes = usePermission("ACTIVITIES", "view");
   const canAddNotes = usePermission("ACTIVITIES", "create");
+  const canViewFollowUps = usePermission("TASKS", "view");
   const [tab, setTab] = useState("overview");
   const canViewLeads = usePermission("LEADS", "view");
   const { currentData: conversions } = useListLeadConversionsQuery(
@@ -400,14 +402,28 @@ export function AccountDetailView({ id }: { id: string }) {
                 </ContentSurface>
                 <Summary account={account} />
               </div>
-              {canReadNotes ? (
-                <RecordNotes
-                  key={account.id}
-                  entity="ACCOUNTS"
-                  recordId={account.id}
-                  recordName={account.name}
-                  canAdd={canAddNotes && actions.edit}
-                />
+              {canViewFollowUps || canReadNotes ? (
+                <div className="grid min-w-0 gap-4">
+                  {canViewFollowUps ? (
+                    <RecordFollowUps
+                      key={account.id}
+                      entity="ACCOUNTS"
+                      recordId={account.id}
+                      recordName={account.name}
+                      ownerId={account.owner.id}
+                      canEdit={actions.edit}
+                    />
+                  ) : null}
+                  {canReadNotes ? (
+                    <RecordNotes
+                      key={account.id}
+                      entity="ACCOUNTS"
+                      recordId={account.id}
+                      recordName={account.name}
+                      canAdd={canAddNotes && actions.edit}
+                    />
+                  ) : null}
+                </div>
               ) : null}
             </div>
           </Activity>

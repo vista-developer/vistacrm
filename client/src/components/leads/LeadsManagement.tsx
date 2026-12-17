@@ -17,6 +17,7 @@ import {
 } from "@/components/common/ListPagination";
 import { LayoutToggle } from "@/components/common/LayoutToggle";
 import { ListToolbar } from "@/components/common/ListToolbar";
+import { useFollowUpDialogs } from "@/components/follow-ups/useFollowUpDialogs";
 import { ListPageLayout } from "@/components/layout/ListPageLayout";
 import { ArchiveLeadDialog } from "@/components/leads/ArchiveLeadDialog";
 import { LeadBoard, LEAD_BOARD_REGION_ID } from "@/components/leads/LeadBoard";
@@ -78,6 +79,8 @@ const SORTS: LeadSort[] = [
   "-updatedAt",
   "createdAt",
   "-createdAt",
+  "nextFollowUpAt",
+  "-nextFollowUpAt",
 ];
 
 function parseSize(value: string | null): number {
@@ -148,6 +151,7 @@ export function LeadsManagement() {
     LEAD_COLUMN_KEYS,
     LEAD_DEFAULT_HIDDEN,
   );
+  const followUpDialogs = useFollowUpDialogs();
   const formDialog = useExitableDialog<{ leadId?: string }>();
   const archiveDialog = useExitableDialog<LeadListItem>();
   const unqualifyDialog = useExitableDialog<{
@@ -209,7 +213,7 @@ export function LeadsManagement() {
     useListLeadsQuery(params, { skip: layout !== "list" });
 
   // The board asks for one column at a time; the list's page and size do not apply to it.
-  const { sourceIds, ownerIds, tagIds } = leadFilterApiParams(filters);
+  const { sourceIds, ownerIds, tagIds, followUps } = leadFilterApiParams(filters);
   const board = useLeadBoard({
     enabled: layout === "board",
     filters: {
@@ -217,6 +221,7 @@ export function LeadsManagement() {
       sourceIds,
       ownerIds,
       tagIds,
+      followUps,
       archived: filters.archived || undefined,
       sort,
     },
@@ -257,6 +262,7 @@ export function LeadsManagement() {
   const clearFilters = () =>
     setParams({
       status: null,
+      followup: null,
       source: null,
       owner: null,
       tag: null,
@@ -314,6 +320,8 @@ export function LeadsManagement() {
   const boardLayout = layout === "board";
   const rowHandlers: LeadRowHandlers = {
     onEdit: (lead) => formDialog.show({ leadId: lead.id }),
+    onAddFollowUp: (lead, trigger) =>
+      followUpDialogs.add({ entity: "LEADS", id: lead.id, name: lead.name }, trigger),
     onReassign: (lead) => reassignDialog.show(ownerSnapshot("LEADS", [lead])),
     onArchive: (lead) => archiveDialog.show(lead),
     onUnarchive: (lead) => void unarchive(lead),
@@ -490,6 +498,7 @@ export function LeadsManagement() {
                     setParams({
                       q: null,
                       status: null,
+                      followup: null,
                       source: null,
                       owner: null,
                       tag: null,
@@ -531,6 +540,7 @@ export function LeadsManagement() {
         onCreated={(created: LeadDetail) => router.push(`/leads/${created.id}`)}
       />
       <ReassignDialog dialog={reassignDialog} onMoved={selection.clear} />
+      {followUpDialogs.dialogs}
       <UnqualifyLeadDialog
         open={unqualifyDialog.open}
         session={unqualifyDialog.session}

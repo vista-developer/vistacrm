@@ -12,8 +12,10 @@ import {
   ValidateNested,
 } from 'class-validator';
 import {
+  HANDOVER_ENTITIES,
   REASSIGN_ENTITIES,
   REASSIGN_MAX_RECORDS,
+  type HandoverEntity,
   type ReassignEntity,
 } from '../../common/constants';
 
@@ -55,7 +57,10 @@ export class ReassignRecordsDto extends EntityDto {
   withContacts = false;
 }
 
-export class HandOverDto extends EntityDto {
+export class HandOverDto {
+  @IsIn(HANDOVER_ENTITIES)
+  entity!: HandoverEntity;
+
   @IsUUID('4')
   @Transform(lowerCaseUuid)
   fromUserId!: string;

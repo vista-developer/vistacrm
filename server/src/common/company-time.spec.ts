@@ -1,4 +1,11 @@
-import { parseLocalDate, zonedToInstant } from './company-time';
+import {
+  addLocalDays,
+  companyClock,
+  companyDay,
+  isoWeekday,
+  parseLocalDate,
+  zonedToInstant,
+} from './company-time';
 
 describe('zonedToInstant', () => {
   it('reads Dubai time, which has no daylight saving', () => {
@@ -58,5 +65,42 @@ describe('parseLocalDate', () => {
     });
     expect(parseLocalDate('2027-02-29')).toBeNull();
     expect(parseLocalDate('2026-04-31')).toBeNull();
+  });
+});
+
+describe('companyDay and the calendar helpers', () => {
+  it('names the company day of an instant', () => {
+    // 21:00 UTC on 17 Dec is already 18 Dec in Dubai.
+    expect(companyDay(new Date('2026-12-17T21:00:00.000Z'), 'Asia/Dubai')).toBe(
+      '2026-12-18',
+    );
+    expect(companyDay(new Date('2026-12-17T19:59:59.000Z'), 'Asia/Dubai')).toBe(
+      '2026-12-17',
+    );
+    expect(
+      companyDay(new Date('2026-03-08T04:30:00.000Z'), 'America/New_York'),
+    ).toBe('2026-03-07');
+    expect(
+      companyDay(new Date('2026-03-08T05:00:00.000Z'), 'America/New_York'),
+    ).toBe('2026-03-08');
+  });
+
+  it('reads the wall clock', () => {
+    expect(
+      companyClock(new Date('2026-12-17T21:05:30.000Z'), 'Asia/Dubai'),
+    ).toBe('01:05');
+  });
+
+  it('adds days across months and years and finds the ISO weekday', () => {
+    expect(addLocalDays('2026-12-30', 3)).toBe('2027-01-02');
+    expect(addLocalDays('2028-02-28', 1)).toBe('2028-02-29');
+    expect(addLocalDays('2026-12-17', -17)).toBe('2026-11-30');
+    expect(isoWeekday('2026-12-19')).toBe(6);
+    expect(isoWeekday('2026-12-20')).toBe(7);
+    expect(isoWeekday('2026-12-21')).toBe(1);
+  });
+
+  it('refuses an impossible calendar date', () => {
+    expect(() => addLocalDays('2026-02-30', 1)).toThrow(RangeError);
   });
 });

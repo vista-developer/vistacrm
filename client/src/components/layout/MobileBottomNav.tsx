@@ -10,7 +10,7 @@ import { isNavItemActive, visibleNavItems } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 
 const slotClass =
-  "flex min-h-14 flex-1 flex-col items-center justify-center gap-1 rounded-md px-2 text-xs transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 outline-none";
+  "flex min-h-14 flex-1 flex-col items-center justify-center gap-1 rounded-md px-1 text-xs whitespace-nowrap transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 outline-none";
 
 export function MobileBottomNav() {
   const pathname = usePathname();

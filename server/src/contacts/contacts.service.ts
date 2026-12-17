@@ -271,17 +271,17 @@ export class ContactsService implements OwnedRecords, RecordAccess {
   async assertCanView(
     user: AuthUser,
     id: string,
-  ): Promise<{ readOnly: boolean }> {
+  ): Promise<{ readOnly: boolean; ownerId: string }> {
     if (!hasPermission(user, MODULE, 'view')) {
       throw new ForbiddenException(FORBIDDEN_MESSAGE);
     }
     try {
       const row = await this.prisma.contact.findFirst({
         where: { id, ...this.scopeWhere(user) },
-        select: { archivedAt: true },
+        select: { archivedAt: true, ownerId: true },
       });
       if (!row) throw new NotFoundException(MSG_NOT_FOUND);
-      return { readOnly: row.archivedAt !== null };
+      return { readOnly: row.archivedAt !== null, ownerId: row.ownerId };
     } catch (error) {
       throw this.fail('assertCanView', error, MSG_LOAD_FAILED);
     }
@@ -299,6 +299,23 @@ export class ContactsService implements OwnedRecords, RecordAccess {
     if (row.archivedAt !== null) {
       throw new ConflictException(MSG_ARCHIVED_READONLY);
     }
+  }
+
+  /** See `RecordAccess.lockForFollowUp`: no permission check. */
+  async lockForFollowUp(
+    tx: Prisma.TransactionClient,
+    companyId: string,
+    id: string,
+  ): Promise<{ ownerId: string; readOnly: boolean } | null> {
+    const [row] = await tx.$queryRaw<
+      { ownerId: string; archivedAt: Date | null }[]
+    >`
+      SELECT "ownerId"::text AS "ownerId", "archivedAt" FROM "Contact"
+      WHERE "id" = ${id}::uuid AND "companyId" = ${companyId}::uuid
+      FOR NO KEY UPDATE`;
+    return row
+      ? { ownerId: row.ownerId, readOnly: row.archivedAt !== null }
+      : null;
   }
 
   /**
@@ -355,8 +372,8 @@ export class ContactsService implements OwnedRecords, RecordAccess {
     user: AuthUser,
     accounts: MovedRecord[],
     newOwnerId: string,
-  ): Promise<number> {
-    if (accounts.length === 0) return 0;
+  ): Promise<MovedRecord[]> {
+    if (accounts.length === 0) return [];
     const oldOwners = new Map(
       accounts.map(({ id, fromOwnerId }) => [id, fromOwnerId]),
     );
@@ -379,7 +396,7 @@ export class ContactsService implements OwnedRecords, RecordAccess {
       return { id, fromOwnerId };
     });
     await this.recordMoves(tx, user, moved, newOwnerId, 'COMPANY');
-    return moved.length;
+    return moved;
   }
 
   // --- reads ---------------------------------------------------------------
@@ -910,6 +927,7 @@ export class ContactsService implements OwnedRecords, RecordAccess {
             convertedLeads: { where: { id: { not: ctx.leadId } } },
             activities: { where: notFromLead(ctx.leadId) },
             attachments: { where: notFromLead(ctx.leadId) },
+            followUps: true,
           },
         },
       },
@@ -928,7 +946,8 @@ export class ContactsService implements OwnedRecords, RecordAccess {
       accountId: row.accountId,
       otherDeals: counts.deals > 0,
       otherLeads: counts.convertedLeads > 0,
-      otherRecords: counts.activities > 0 || counts.attachments > 0,
+      otherRecords:
+        counts.activities > 0 || counts.attachments > 0 || counts.followUps > 0,
     };
   }
 

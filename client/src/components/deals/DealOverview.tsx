@@ -3,6 +3,7 @@
 import { format } from "date-fns";
 import { ContentSurface } from "@/components/layout/ContentSurface";
 import { RecordNotes } from "@/components/activities/RecordNotes";
+import { RecordFollowUps } from "@/components/follow-ups/RecordFollowUps";
 import { Detail, NotSet } from "@/components/common/DetailFields";
 import { TagBadge } from "@/components/common/TagBadge";
 import { DealLead } from "@/components/deals/DealLead";
@@ -20,6 +21,7 @@ import type { DealDetail } from "@/types";
 export function DealOverview({ deal }: { deal: DealDetail }) {
   const canReadNotes = usePermission("ACTIVITIES", "view");
   const canAddNotes = usePermission("ACTIVITIES", "create");
+  const canViewFollowUps = usePermission("TASKS", "view");
   const canViewLeads = usePermission("LEADS", "view");
   return (
     <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_24rem]">
@@ -78,14 +80,28 @@ export function DealOverview({ deal }: { deal: DealDetail }) {
           <DealStageHistory id={deal.id} />
         </ContentSurface>
       </div>
-      {canReadNotes ? (
-        <RecordNotes
-          key={deal.id}
-          entity="DEALS"
-          recordId={deal.id}
-          recordName={deal.title}
-          canAdd={canAddNotes && deal.actions.edit}
-        />
+      {canViewFollowUps || canReadNotes ? (
+        <div className="grid min-w-0 gap-4">
+          {canViewFollowUps ? (
+            <RecordFollowUps
+              key={deal.id}
+              entity="DEALS"
+              recordId={deal.id}
+              recordName={deal.title}
+              ownerId={deal.owner.id}
+              canEdit={deal.actions.edit}
+            />
+          ) : null}
+          {canReadNotes ? (
+            <RecordNotes
+              key={deal.id}
+              entity="DEALS"
+              recordId={deal.id}
+              recordName={deal.title}
+              canAdd={canAddNotes && deal.actions.edit}
+            />
+          ) : null}
+        </div>
       ) : null}
     </div>
   );

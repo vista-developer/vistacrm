@@ -46,7 +46,7 @@ export const TAG_TYPES = [
   "DealStageHistory",
   "Pipeline",
   "Activity",
-  "Task",
+  "FollowUp",
   "Attachment",
   "Notification",
   "ImportJob",
@@ -116,3 +116,8 @@ export function industryLabel(value: string | null): string | null {
   if (!value) return null;
   return ACCOUNT_INDUSTRIES.find((i) => i.value === value)?.label ?? value;
 }
+
+// Mirrors server constants (feature 15).
+export const FOLLOW_UP_TITLE_MAX_LENGTH = 200;
+export const FOLLOW_UP_STEPS_MAX = 15;
+export const FOLLOW_UP_STEP_DAY_MAX = 90;

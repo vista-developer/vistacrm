@@ -530,11 +530,14 @@ export type ReassignResult = {
   skipped: { id: string; reason: SkipReason }[];
 };
 
+/** What a hand-over can move: the four records, and the person's open follow-ups (`TASKS`). */
+export type HandOverEntity = ReassignEntity | "TASKS";
+
 export type HandOverResult = { moved: number; remaining: number };
 
 export type OwnedSummary = {
   /** Archived records are included. */
-  items: { entity: ReassignEntity; count: number; canMove: boolean }[];
+  items: { entity: HandOverEntity; count: number; canMove: boolean }[];
   /** False when the user may own records the caller cannot see. */
   complete: boolean;
 };
@@ -555,7 +558,7 @@ export type ReassignRecordsRequest = {
 };
 
 export type HandOverRequest = {
-  entity: ReassignEntity;
+  entity: HandOverEntity;
   fromUserId: string;
   newOwnerId: string;
 };
@@ -563,7 +566,7 @@ export type HandOverRequest = {
 export type OwnedSummaryParams = { ownerId: string };
 
 export type ListAssigneeOptionsParams = {
-  /** Comma-separated `ReassignEntity` values. */
+  /** Comma-separated `HandOverEntity` values. */
   modules: string;
   search?: string;
   excludeId?: string;
@@ -617,7 +620,7 @@ export type HistoryItem = {
 };
 
 // Activities and the timeline (feature 14). Mirrors sections 4 and 6 of plans/14-activities-timeline.md.
-export type ActivityType = "NOTE" | "CALL" | "MEETING" | "EMAIL";
+export type ActivityType = "NOTE" | "CALL" | "WHATSAPP" | "MEETING" | "EMAIL";
 
 export type ActivityOrigin = {
   entity: ReassignEntity;
@@ -715,6 +718,8 @@ export type LeadListItem = {
   owner: UserRef;
   tags: TagRef[];
   archivedAt: string | null;
+  /** The earliest open follow-up, or null. */
+  nextFollowUpAt: string | null;
   createdAt: string;
   updatedAt: string;
   actions: {
@@ -835,7 +840,11 @@ export type LeadSort =
   | "createdAt"
   | "-createdAt"
   | "updatedAt"
-  | "-updatedAt";
+  | "-updatedAt"
+  | "nextFollowUpAt"
+  | "-nextFollowUpAt";
+
+export type LeadFollowUpFilter = "OVERDUE" | "TODAY" | "UPCOMING" | "NONE";
 
 export type ListLeadsParams = {
   page?: number;
@@ -846,6 +855,8 @@ export type ListLeadsParams = {
   tagIds?: string;
   sourceIds?: string;
   statuses?: string;
+  /** Comma-separated `LeadFollowUpFilter` values. */
+  followUps?: string;
   archived?: boolean;
   sort?: LeadSort;
 };
@@ -1020,3 +1031,141 @@ export type MoveDealStageRequest = {
 
 export type CurrencyOptions = { default: string; active: string[] };
 export type CurrencySettings = CurrencyOptions & { available: string[] };
+
+// Follow-ups (feature 15). Mirrors section 4 of plans/15-follow-ups.md.
+export type FollowUpType = "CALL" | "WHATSAPP" | "EMAIL" | "MEETING" | "OTHER";
+export type FollowUpStatus = "WAITING" | "OPEN" | "DONE" | "CANCELLED";
+export type FollowUpOutcome = "NO_ANSWER" | "REACHED";
+
+export type FollowUpItem = {
+  id: string;
+  type: FollowUpType;
+  /** Null: shown as the type ("Call"). */
+  title: string | null;
+  /** Later steps of a plan: the date they will really get. */
+  dueAt: string;
+  allDay: boolean;
+  status: FollowUpStatus;
+  outcome: FollowUpOutcome | null;
+  assignee: UserRef;
+  /** Null: added by the plan. */
+  createdBy: UserRef | null;
+  closedAt: string | null;
+  closedBy: UserRef | null;
+  /** Null when the reader may not open the record. */
+  record: { entity: ReassignEntity; id: string; name: string } | null;
+  recordHidden: boolean;
+  plan: { step: number; total: number } | null;
+  /** The plan step that comes after finishing this one, if any. */
+  upNext: { type: FollowUpType; title: string | null; dueAt: string } | null;
+  actions: {
+    /** Also finish and cancel. */
+    edit: boolean;
+    assign: boolean;
+    reopen: boolean;
+    delete: boolean;
+    /** Finishing is logged in Activity. */
+    log: boolean;
+    /** No answer / Reached them. */
+    outcome: boolean;
+    planNext: boolean;
+  };
+};
+
+export type RecordFollowUps = Paginated<FollowUpItem> & {
+  /** Leads only, otherwise null. Its steps are not repeated in `items`. */
+  plan: {
+    running: boolean;
+    steps: FollowUpItem[];
+    suggestUnreachable: boolean;
+    actions: { start: boolean; stop: boolean };
+  } | null;
+};
+
+export type CompleteResult = {
+  followUp: FollowUpItem;
+  next: FollowUpItem | null;
+  suggestUnreachable: boolean;
+};
+
+export type FollowUpView = "DUE" | "UPCOMING" | "DONE";
+export type FollowUpSort = "dueAt" | "-dueAt" | "closedAt" | "-closedAt";
+
+export type ListFollowUpsParams = {
+  page?: number;
+  limit?: number;
+  search?: string;
+  view?: FollowUpView;
+  /** Comma-separated lists. */
+  types?: string;
+  assigneeIds?: string;
+  sort?: FollowUpSort;
+};
+
+export type ListRecordFollowUpsParams = {
+  entity: ReassignEntity;
+  recordId: string;
+  status?: "OPEN" | "CLOSED";
+  page?: number;
+  limit?: number;
+};
+
+export type ListFollowUpAssigneesParams = {
+  entity: ReassignEntity;
+  recordId: string;
+  search?: string;
+  limit?: number;
+};
+
+/** `date` and `time` are in the company's time zone; no `time` means all day. */
+export type FollowUpWhen = {
+  date: string;
+  time?: string | null;
+};
+
+export type CreateFollowUpRequest = FollowUpWhen & {
+  entity: ReassignEntity;
+  recordId: string;
+  type: FollowUpType;
+  title?: string;
+  assigneeId?: string;
+};
+
+/** Only changed fields. `time` only with `date`. */
+export type UpdateFollowUpRequest = {
+  id: string;
+  type?: FollowUpType;
+  title?: string | null;
+  date?: string;
+  time?: string | null;
+  assigneeId?: string;
+};
+
+export type NextFollowUpRequest = FollowUpWhen & {
+  type: FollowUpType;
+  title?: string;
+};
+
+export type CompleteFollowUpRequest = {
+  id: string;
+  outcome?: FollowUpOutcome;
+  body?: string;
+  next?: NextFollowUpRequest;
+};
+
+export type FollowUpPlanStartStatus = "ATC" | "CONTACTED";
+
+export type FollowUpPlanStep = {
+  day: number;
+  type: FollowUpType;
+  title: string;
+};
+
+export type FollowUpPlanSettings = {
+  enabled: boolean;
+  startStatuses: FollowUpPlanStartStatus[];
+  /** ISO weekdays, 1 Monday to 7 Sunday; only 6 and 7 can be chosen today. */
+  daysOff: number[];
+  steps: FollowUpPlanStep[];
+  updatedAt: string | null;
+};

@@ -88,6 +88,7 @@ export const contactsApi = baseApi.injectEndpoints({
         LEAD_DUPLICATES,
         CONTACT_RELATIONS,
         DEALS,
+        "FollowUp",
       ],
     }),
     unarchiveContact: builder.mutation<ContactDetail, string>({
@@ -103,6 +104,7 @@ export const contactsApi = baseApi.injectEndpoints({
         LEAD_DUPLICATES,
         CONTACT_RELATIONS,
         DEALS,
+        "FollowUp",
       ],
     }),
   }),

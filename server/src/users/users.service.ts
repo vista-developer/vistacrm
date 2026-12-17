@@ -32,6 +32,7 @@ import {
   SystemRole,
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import type { PermissionAction } from '../common/authorization/permission-action';
 import { RolesService } from '../roles/roles.service';
 import type { CreateUserDto } from './dto/create-user.dto';
 import type { ListUsersDto, UserSort } from './dto/list-users.dto';
@@ -70,6 +71,8 @@ const MSG_LAST_SUPER_ADMIN =
   'The company must keep at least one active Super Admin.';
 const MSG_NO_LIST_ACCESS = "You don't have access to this list";
 const MSG_ASSIGNEE_INVALID = 'Choose an active person you can assign these to';
+const MSG_CANNOT_OPEN =
+  "This person can't open this record. Choose someone else, or reassign the record first";
 const MSG_SAVE_FAILED = 'Failed to save user';
 const MSG_LOAD_FAILED = 'Failed to load users';
 
@@ -292,6 +295,8 @@ export class UsersService {
   async assigneeOptions(
     user: AuthUser,
     query: AssigneeOptionsDto,
+    /** Extra filter ANDed in, such as `canOpenWhere` for a follow-up picker. */
+    extra?: Prisma.UserWhereInput,
   ): Promise<Paginated<AssigneeOption>> {
     const modules: PermissionModule[] = query.modules;
     if (
@@ -318,6 +323,7 @@ export class UsersService {
             ownerScope(user, module, 'id'),
           ),
           ...(query.excludeId ? [{ id: { not: query.excludeId } }] : []),
+          ...(extra ? [extra] : []),
           ...(query.search
             ? [
                 {
@@ -395,6 +401,96 @@ export class UsersService {
     ) {
       throw fieldError(field, MSG_ASSIGNEE_INVALID);
     }
+  }
+
+  /**
+   * Who can open a record of `module` owned by `ownerId`, by their own role
+   * (plan 15, 5.3): a Super Admin; or a role with view on the module and either
+   * Company scope, or being the owner, or Team scope and being the owner's
+   * reporting manager or the manager of the owner's team. Picker and save use
+   * this same filter.
+   */
+  canOpenWhere(
+    module: PermissionModule,
+    ownerId: string,
+  ): Prisma.UserWhereInput {
+    const viewing = (scope?: 'COMPANY' | 'TEAM'): Prisma.UserWhereInput => ({
+      companyRole: {
+        permissions: {
+          some: {
+            module,
+            canView: true,
+            ...(scope === undefined ? {} : { scope }),
+          },
+        },
+      },
+    });
+    return {
+      OR: [
+        { companyRole: { systemRole: SystemRole.SUPER_ADMIN } },
+        { AND: [viewing('COMPANY')] },
+        { id: ownerId, AND: [viewing()] },
+        {
+          AND: [
+            viewing('TEAM'),
+            {
+              OR: [
+                { directReports: { some: { id: ownerId } } },
+                {
+                  managedTeams: {
+                    some: { members: { some: { id: ownerId } } },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+  }
+
+  /**
+   * 400 on `field` unless the person can open the record (see
+   * `canOpenWhere`). Run after `lockAssignee` in the same transaction.
+   */
+  async assertCanOpen(
+    tx: Pick<Prisma.TransactionClient, 'user'>,
+    companyId: string,
+    personId: string,
+    module: PermissionModule,
+    ownerId: string,
+    field: string,
+  ): Promise<void> {
+    const found = await tx.user.count({
+      where: {
+        id: personId,
+        companyId,
+        AND: [this.canOpenWhere(module, ownerId)],
+      },
+    });
+    if (found === 0) throw fieldError(field, MSG_CANNOT_OPEN);
+  }
+
+  /** Whether the person's role has every action on every module; share-locks the role. */
+  async roleAllows(
+    tx: Prisma.TransactionClient,
+    companyId: string,
+    personId: string,
+    modules: readonly PermissionModule[],
+    actions: readonly PermissionAction[],
+  ): Promise<boolean> {
+    const [person] = await tx.$queryRaw<{ companyRoleId: string }[]>`
+      SELECT "companyRoleId" FROM "User"
+      WHERE "id" = ${personId}::uuid AND "companyId" = ${companyId}::uuid
+      FOR SHARE`;
+    if (!person) return false;
+    return this.roles.lockRoleAllowing(
+      tx,
+      companyId,
+      person.companyRoleId,
+      modules,
+      actions,
+    );
   }
 
   async assertOwnershipSource(

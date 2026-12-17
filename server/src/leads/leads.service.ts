@@ -15,6 +15,7 @@ import { diffFields, diffTagsById } from '../audit/audit-diff';
 import { AuditService } from '../audit/audit.service';
 import { AUDIT_FIELD_ALLOW_LIST, type Via } from '../audit/audit.types';
 import { hasPermission } from '../common/authorization/has-permission';
+import { startOfNextDay } from '../common/company-time';
 import { ownerScope, scopeUserIds } from '../common/authorization/owner-scope';
 import {
   CONTACT_SEARCH_MAX_WORDS,
@@ -37,8 +38,13 @@ import type { Paginated } from '../common/types/paginated';
 import type { RecordAccess } from '../common/types/record-access';
 import { ContactsService } from '../contacts/contacts.service';
 import { DealsService } from '../deals/deals.service';
+import { FollowUpPlanService } from '../follow-up-plan/follow-up-plan.service';
 import { LeadSourcesService } from '../lead-sources/lead-sources.service';
-import { PermissionModule, Prisma } from '../generated/prisma/client';
+import {
+  PermissionModule,
+  Prisma,
+  type FollowUpOutcome,
+} from '../generated/prisma/client';
 import {
   classifySkipped,
   type MovedRecord,
@@ -57,20 +63,25 @@ import { TagsService } from '../tags/tags.service';
 import { UsersService } from '../users/users.service';
 import type { CheckLeadDuplicatesDto } from './dto/check-lead-duplicates.dto';
 import type { CreateLeadDto, UpdateLeadDto } from './dto/lead-fields.dto';
-import type { LeadSort, ListLeadsDto } from './dto/list-leads.dto';
+import type {
+  LeadFollowUpFilter,
+  LeadSort,
+  ListLeadsDto,
+} from './dto/list-leads.dto';
 import {
   allowedDuplicateCheck,
   mergeDuplicates,
   type LeadCheckPart,
 } from './lead-duplicates';
 import { readIntakeAnswers } from './lead-intake';
-import { resolveStatus } from './lead-status';
+import { resolveStatus, statusAfterOutcome } from './lead-status';
 import type {
   LeadDetail,
   LeadDuplicateMatch,
   LeadDuplicateReason,
   LeadDuplicates,
   LeadListItem,
+  LeadStatus,
 } from './leads.types';
 
 type ConversionState = Prisma.LeadGetPayload<{
@@ -141,6 +152,9 @@ const SORT_MAP: Record<LeadSort, Prisma.LeadOrderByWithRelationInput> = {
   '-createdAt': { createdAt: 'desc' },
   updatedAt: { updatedAt: 'asc' },
   '-updatedAt': { updatedAt: 'desc' },
+  // Leads with no follow-up come last whichever way it sorts.
+  nextFollowUpAt: { nextFollowUpAt: { sort: 'asc', nulls: 'last' } },
+  '-nextFollowUpAt': { nextFollowUpAt: { sort: 'desc', nulls: 'last' } },
 };
 
 type EmailParts = {
@@ -163,6 +177,7 @@ export class LeadsService implements OwnedRecords, RecordAccess {
     private readonly users: UsersService,
     private readonly audit: AuditService,
     private readonly deals: DealsService,
+    private readonly plan: FollowUpPlanService,
   ) {}
 
   // --- RecordAccess (activities and files hang on leads through this) --------
@@ -175,18 +190,20 @@ export class LeadsService implements OwnedRecords, RecordAccess {
   async assertCanView(
     user: AuthUser,
     id: string,
-  ): Promise<{ readOnly: boolean }> {
+  ): Promise<{ readOnly: boolean; ownerId: string; status: LeadStatus }> {
     if (!hasPermission(user, MODULE, 'view')) {
       throw new ForbiddenException(FORBIDDEN_MESSAGE);
     }
     try {
       const row = await this.prisma.lead.findFirst({
         where: { id, ...this.scopeWhere(user) },
-        select: { archivedAt: true, status: true },
+        select: { archivedAt: true, status: true, ownerId: true },
       });
       if (!row) throw new NotFoundException(MSG_LEAD_NOT_FOUND);
       return {
         readOnly: row.archivedAt !== null || row.status === 'CONVERTED',
+        ownerId: row.ownerId,
+        status: row.status,
       };
     } catch (error) {
       throw this.fail('assertCanView', error, MSG_LOAD_FAILED);
@@ -208,6 +225,146 @@ export class LeadsService implements OwnedRecords, RecordAccess {
     if (row.status === 'CONVERTED') {
       throw new ConflictException(MSG_LEAD_CONVERTED);
     }
+  }
+
+  /** See `RecordAccess.lockForFollowUp`: no permission check. */
+  async lockForFollowUp(
+    tx: Prisma.TransactionClient,
+    companyId: string,
+    id: string,
+  ): Promise<{ ownerId: string; readOnly: boolean } | null> {
+    const [row] = await tx.$queryRaw<
+      { ownerId: string; archivedAt: Date | null; status: string }[]
+    >`
+      SELECT "ownerId"::text AS "ownerId", "archivedAt", "status"::text AS "status"
+      FROM "Lead"
+      WHERE "id" = ${id}::uuid AND "companyId" = ${companyId}::uuid
+      FOR NO KEY UPDATE`;
+    return row
+      ? {
+          ownerId: row.ownerId,
+          readOnly: row.archivedAt !== null || row.status === 'CONVERTED',
+        }
+      : null;
+  }
+
+  // --- follow-ups (plan 15) --------------------------------------------------
+
+  /**
+   * Saves the copy of the lead's earliest open follow-up. Raw SQL on purpose:
+   * `updatedAt` stays as it is, so the `If-Match` check behind the status Undo
+   * keeps working after a plan starts. Written only here.
+   */
+  async setNextFollowUp(
+    tx: Pick<Prisma.TransactionClient, '$executeRaw'>,
+    companyId: string,
+    leadId: string,
+    at: Date | null,
+  ): Promise<void> {
+    await tx.$executeRaw`
+      UPDATE "Lead" SET "nextFollowUpAt" = ${at}::timestamptz
+      WHERE "id" = ${leadId}::uuid AND "companyId" = ${companyId}::uuid`;
+  }
+
+  /**
+   * Edit on the lead, row locked FOR UPDATE, for starting or stopping its plan
+   * by hand. 404 out of scope, 409 archived or converted.
+   */
+  async lockForFollowUpPlan(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    id: string,
+  ): Promise<{ id: string; ownerId: string; status: LeadStatus }> {
+    if (!hasPermission(user, MODULE, 'edit')) {
+      throw new ForbiddenException(FORBIDDEN_MESSAGE);
+    }
+    const locked = await this.lockRow(tx, user, id, 'update');
+    if (locked.archivedAt !== null) {
+      throw new ConflictException(MSG_LEAD_ARCHIVED_CHANGES);
+    }
+    if (locked.status === 'CONVERTED') {
+      throw new ConflictException(MSG_LEAD_CONVERTED);
+    }
+    const state = await this.conversionState(tx, user, id);
+    return { id, ownerId: state.ownerId, status: state.status };
+  }
+
+  /** Saves the plan's effect on the lead's next date. */
+  async saveFollowUpEffect(
+    tx: Prisma.TransactionClient,
+    companyId: string,
+    leadId: string,
+    effect: { touched: boolean; next: Date | null },
+  ): Promise<void> {
+    if (effect.touched) {
+      await this.setNextFollowUp(tx, companyId, leadId, effect.next);
+    }
+  }
+
+  /**
+   * The status a finished follow-up's outcome sets (5.6). Needs edit on the
+   * lead and the lead in scope. A status change is audited as any other and
+   * runs the plan rules, so finishing a follow-up on a New lead can start the
+   * plan. Other statuses stay as they are.
+   */
+  async applyOutcome(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    id: string,
+    outcome: FollowUpOutcome,
+    /** False when the finished follow-up was itself a step of a plan. */
+    mayStartPlan: boolean,
+  ): Promise<void> {
+    if (!hasPermission(user, MODULE, 'edit')) {
+      throw new ForbiddenException(FORBIDDEN_MESSAGE);
+    }
+    const locked = await this.lockRow(tx, user, id, 'update');
+    if (locked.archivedAt !== null) {
+      throw new ConflictException(MSG_ARCHIVED_READONLY);
+    }
+    if (locked.status === 'CONVERTED') {
+      throw new ConflictException(MSG_LEAD_CONVERTED);
+    }
+    const before = await tx.lead.findFirst({
+      where: { id, ...this.scopeWhere(user) },
+      select: { status: true, ownerId: true, updatedAt: true },
+    });
+    if (!before) throw new NotFoundException(MSG_LEAD_NOT_FOUND);
+    const target = statusAfterOutcome(before.status, outcome);
+    if (target === null) return;
+    const written = await tx.lead.updateMany({
+      where: {
+        id,
+        ...this.scopeWhere(user),
+        archivedAt: null,
+        status: before.status,
+      },
+      data: {
+        status: target,
+        updatedAt: new Date(
+          Math.max(Date.now(), before.updatedAt.getTime() + 1),
+        ),
+      },
+    });
+    if (written.count === 0) throw new ConflictException(MSG_CHANGED);
+    const auditChange = diffFields(
+      UPDATE_FIELDS,
+      { status: before.status },
+      { status: target },
+    );
+    if (auditChange) {
+      await this.audit.record(tx, user, [
+        { action: 'lead.updated', entityId: id, ...auditChange },
+      ]);
+    }
+    const effect = await this.plan.onStatusChange(tx, user, {
+      leadId: id,
+      ownerId: before.ownerId,
+      from: before.status,
+      to: target,
+      mayStart: mayStartPlan,
+    });
+    await this.saveFollowUpEffect(tx, user.companyId, id, effect);
   }
 
   // --- OwnedRecords (reassign and handover) ----------------------------------
@@ -309,6 +466,15 @@ export class LeadsService implements OwnedRecords, RecordAccess {
     if (query.statuses?.length) and.push({ status: { in: query.statuses } });
     if (query.tagIds?.length) {
       and.push({ tags: { some: { tagId: { in: query.tagIds } } } });
+    }
+    if (query.followUps?.length) {
+      const now = new Date();
+      const tomorrow = startOfNextDay(now, user.company.timezone);
+      and.push({
+        OR: query.followUps.map((kind) =>
+          this.followUpFilter(kind, now, tomorrow),
+        ),
+      });
     }
     if (query.search) and.push(...this.searchClauses(query.search));
 
@@ -602,6 +768,18 @@ export class LeadsService implements OwnedRecords, RecordAccess {
             now.status === 'CONVERTED' ? MSG_LEAD_CONVERTED : MSG_CHANGED,
           );
         }
+        // Same transaction, under the lead's row lock: the plan starts or
+        // stops with the status. `before` was read after the lock, so a
+        // second request for the same change finds it already made.
+        if (statusChange.status !== undefined) {
+          const effect = await this.plan.onStatusChange(tx, user, {
+            leadId: id,
+            ownerId: before.ownerId,
+            from: before.status,
+            to: statusChange.status,
+          });
+          await this.saveFollowUpEffect(tx, user.companyId, id, effect);
+        }
         if (tagsSent) {
           await this.tags.replaceLinks(
             tx,
@@ -678,6 +856,11 @@ export class LeadsService implements OwnedRecords, RecordAccess {
             entityId: id,
           },
         ]);
+        if (archive) {
+          // Its automatic steps stop; unarchiving does not restart them.
+          const effect = await this.plan.stop(tx, user, id, 'ARCHIVED');
+          await this.saveFollowUpEffect(tx, user.companyId, id, effect);
+        }
         return this.loadDetail(tx, user, id);
       });
       this.logger.log(
@@ -735,6 +918,27 @@ export class LeadsService implements OwnedRecords, RecordAccess {
       companyId: user.companyId,
       ...ownerScope(user, MODULE, 'ownerId'),
     };
+  }
+
+  private followUpFilter(
+    kind: LeadFollowUpFilter,
+    now: Date,
+    tomorrow: Date,
+  ): Prisma.LeadWhereInput {
+    switch (kind) {
+      case 'OVERDUE':
+        return { nextFollowUpAt: { lt: now } };
+      case 'TODAY':
+        return { nextFollowUpAt: { gte: now, lt: tomorrow } };
+      case 'UPCOMING':
+        return { nextFollowUpAt: { gte: tomorrow } };
+      case 'NONE':
+        return { nextFollowUpAt: null };
+      default: {
+        const unreachable: never = kind;
+        return unreachable;
+      }
+    }
   }
 
   /** Every word must match the name, company name or email; phone-like text matches the number. */
@@ -935,6 +1139,8 @@ export class LeadsService implements OwnedRecords, RecordAccess {
         convertedContactId: contactId,
         conversionCreatedAccount: result.accountCreated,
         conversionCreatedContact: result.contactCreated,
+        // Its open follow-ups moved to the deal.
+        nextFollowUpAt: null,
         ...(dealId === undefined ? {} : { convertedDealId: dealId }),
       },
     });
@@ -1158,6 +1364,7 @@ export class LeadsService implements OwnedRecords, RecordAccess {
       archivedAt: record.archivedAt?.toISOString() ?? null,
       createdAt: record.createdAt.toISOString(),
       updatedAt: record.updatedAt.toISOString(),
+      nextFollowUpAt: record.nextFollowUpAt?.toISOString() ?? null,
       actions: {
         edit:
           hasPermission(user, MODULE, 'edit') &&

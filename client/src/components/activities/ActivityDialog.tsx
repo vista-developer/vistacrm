@@ -62,6 +62,7 @@ type FieldErrors = Partial<Record<FieldKey, string>>;
 const BODY_LABEL: Record<ActivityType, string> = {
   NOTE: "Note",
   CALL: "What was discussed?",
+  WHATSAPP: "What was discussed?",
   MEETING: "What was discussed?",
   EMAIL: "What was it about?",
 };
@@ -69,6 +70,7 @@ const BODY_LABEL: Record<ActivityType, string> = {
 const ARTICLE: Record<ActivityType, string> = {
   NOTE: "a note",
   CALL: "a call",
+  WHATSAPP: "a WhatsApp message",
   MEETING: "a meeting",
   EMAIL: "an email",
 };

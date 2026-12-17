@@ -111,6 +111,7 @@ export const accountsApi = baseApi.injectEndpoints({
         CONTACT_LIST,
         CONTACT_RELATIONS,
         DEALS,
+        "FollowUp",
       ],
     }),
     unarchiveAccount: builder.mutation<AccountDetail, string>({
@@ -129,6 +130,7 @@ export const accountsApi = baseApi.injectEndpoints({
         CONTACT_LIST,
         CONTACT_RELATIONS,
         DEALS,
+        "FollowUp",
       ],
     }),
   }),

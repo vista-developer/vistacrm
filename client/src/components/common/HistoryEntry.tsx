@@ -136,6 +136,7 @@ function display(field: string, value: HistoryValue, hidden?: true) {
 const ACTIVITY_NOUN = {
   NOTE: "a note",
   CALL: "a call",
+  WHATSAPP: "a WhatsApp message",
   MEETING: "a meeting",
   EMAIL: "an email",
 } as const;

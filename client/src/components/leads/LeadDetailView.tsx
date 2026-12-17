@@ -9,6 +9,7 @@ import { ConvertLeadDialog } from "@/components/leads/ConvertLeadDialog";
 import { ArchiveLeadDialog } from "@/components/leads/ArchiveLeadDialog";
 import { RecordActivity } from "@/components/activities/RecordActivity";
 import { RecordNotes } from "@/components/activities/RecordNotes";
+import { RecordFollowUps } from "@/components/follow-ups/RecordFollowUps";
 import { LeadMobileActions } from "@/components/leads/LeadContactActions";
 import { LeadFiles } from "@/components/leads/LeadFiles";
 import {
@@ -25,12 +26,17 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useChangeLeadStatus } from "@/hooks/useChangeLeadStatus";
+import { useCompanyTimeZone } from "@/hooks/useCompanyTimeZone";
+import { useCompanyToday } from "@/hooks/useCompanyToday";
 import { useExitableDialog } from "@/hooks/useExitableDialog";
 import { useLeadFiles } from "@/hooks/useLeadFiles";
 import { usePermission } from "@/hooks/usePermission";
+import { useRecordFollowUps } from "@/hooks/useRecordFollowUps";
+import { useStartFollowUpPlan } from "@/hooks/useStartFollowUpPlan";
 import { useUnarchiveLead } from "@/hooks/useUnarchiveLead";
 import { isApiError } from "@/lib/api-error";
 import { ACCEPT_ATTRIBUTE } from "@/lib/attachments";
+import { firstOpen, followUpHint } from "@/lib/follow-ups";
 import {
   leadNextStep,
   type LeadClosedStatus,
@@ -40,7 +46,7 @@ import { useListReturnUrl } from "@/lib/list-return";
 import { ownerSnapshot, type ReassignSnapshot } from "@/lib/ownership";
 import { useGetTimelineInfiniteQuery } from "@/store/api/activitiesApi";
 import { useGetLeadQuery } from "@/store/api/leadsApi";
-import type { LeadDetail } from "@/types";
+import type { LeadDetail, LeadUnqualifiedReason } from "@/types";
 
 export function LeadDetailView({ id }: { id: string }) {
   const back = useListReturnUrl("/leads");
@@ -174,12 +180,25 @@ function LeadWorkspace({
   const last = timeline?.pages[0]?.items.find(
     (item) => item.kind === "ACTIVITY",
   );
+  const canViewFollowUps = usePermission("TASKS", "view");
+  const timeZone = useCompanyTimeZone();
+  const today = useCompanyToday();
+  // The same request as the follow-ups card, so the hint and the card never disagree.
+  const { data: followUps } = useRecordFollowUps("LEADS", lead.id, {
+    skip: !canViewFollowUps,
+  });
+  const nextFollowUp = firstOpen([
+    ...(followUps?.plan?.steps ?? []),
+    ...(followUps?.items ?? []),
+  ]);
   const hint = leadNextStep(
     lead.status,
     last
       ? { type: last.type, authorName: last.author.name, at: last.at }
       : null,
+    nextFollowUp ? followUpHint(nextFollowUp, timeZone, today) : null,
   );
+  const { start: startPlan, isStarting } = useStartFollowUpPlan(lead.id);
   const fileInput = useRef<HTMLInputElement>(null);
   const noteRef = useRef<HTMLTextAreaElement>(null);
   const dragLevel = useRef(0);
@@ -195,6 +214,7 @@ function LeadWorkspace({
   const unqualify = useExitableDialog<{
     lead: LeadDetail;
     to: LeadClosedStatus;
+    reason?: LeadUnqualifiedReason;
   }>();
   const reassign = useExitableDialog<ReassignSnapshot>();
   const { hide: hideEdit } = edit;
@@ -305,6 +325,11 @@ function LeadWorkspace({
         hint={hint}
         statusBusy={statusBusy}
         unarchiving={unarchiving}
+        onStartPlan={
+          followUps?.plan?.actions.start && !isStarting
+            ? () => void startPlan()
+            : undefined
+        }
         onEdit={(focusField) => edit.show({ focusField })}
         onConvert={canConvert ? () => setConverting(true) : undefined}
         onReassign={() => reassign.show(ownerSnapshot("LEADS", [lead]))}
@@ -321,6 +346,22 @@ function LeadWorkspace({
           onEdit={() => edit.show({ focusField: "requirement" })}
         />
         <div className="grid min-w-0 gap-4">
+          {canViewFollowUps && (
+            <RecordFollowUps
+              entity="LEADS"
+              recordId={lead.id}
+              recordName={lead.name}
+              ownerId={lead.owner.id}
+              canEdit={lead.actions.edit}
+              onUnreachable={() =>
+                unqualify.show({
+                  lead,
+                  to: "UNQUALIFIED",
+                  reason: "UNREACHABLE",
+                })
+              }
+            />
+          )}
           {canReadNotes && (
             <RecordNotes
               entity="LEADS"
@@ -397,6 +438,7 @@ function LeadWorkspace({
         session={unqualify.session}
         lead={unqualify.value?.lead ?? null}
         to={unqualify.value?.to ?? "UNQUALIFIED"}
+        initialReason={unqualify.value?.reason}
         onClose={unqualify.hide}
         onExited={unqualify.clear}
       />

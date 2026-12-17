@@ -305,17 +305,17 @@ export class DealsService implements OwnedRecords, RecordAccess {
   async assertCanView(
     user: AuthUser,
     id: string,
-  ): Promise<{ readOnly: boolean }> {
+  ): Promise<{ readOnly: boolean; ownerId: string }> {
     if (!hasPermission(user, MODULE, 'view')) {
       throw new ForbiddenException(FORBIDDEN_MESSAGE);
     }
     try {
       const row = await this.prisma.deal.findFirst({
         where: { id, ...this.scopeWhere(user) },
-        select: { archivedAt: true },
+        select: { archivedAt: true, ownerId: true },
       });
       if (!row) throw new NotFoundException(MSG_NOT_FOUND);
-      return { readOnly: row.archivedAt !== null };
+      return { readOnly: row.archivedAt !== null, ownerId: row.ownerId };
     } catch (error) {
       throw this.fail('assertCanView', error, MSG_LOAD_FAILED);
     }
@@ -334,6 +334,23 @@ export class DealsService implements OwnedRecords, RecordAccess {
     if (row.archivedAt !== null) {
       throw new ConflictException(MSG_ARCHIVED_CHANGES);
     }
+  }
+
+  /** See `RecordAccess.lockForFollowUp`: no permission check. */
+  async lockForFollowUp(
+    tx: Prisma.TransactionClient,
+    companyId: string,
+    id: string,
+  ): Promise<{ ownerId: string; readOnly: boolean } | null> {
+    const [row] = await tx.$queryRaw<
+      { ownerId: string; archivedAt: Date | null }[]
+    >`
+      SELECT "ownerId"::text AS "ownerId", "archivedAt" FROM "Deal"
+      WHERE "id" = ${id}::uuid AND "companyId" = ${companyId}::uuid
+      FOR NO KEY UPDATE`;
+    return row
+      ? { ownerId: row.ownerId, readOnly: row.archivedAt !== null }
+      : null;
   }
 
   // --- undo of a lead conversion (plan 11a) ----------------------------------
@@ -375,8 +392,19 @@ export class DealsService implements OwnedRecords, RecordAccess {
         },
         // Activities logged on the deal. Lead activities never link to a deal
         // (one home), so the filter is the same as for companies and contacts.
+        // Follow-ups the conversion moved here from this lead do not count.
         _count: {
-          select: { activities: { where: notFromLead(ctx.leadId) } },
+          select: {
+            activities: { where: notFromLead(ctx.leadId) },
+            followUps: {
+              where: {
+                OR: [
+                  { convertedFromLeadId: null },
+                  { convertedFromLeadId: { not: ctx.leadId } },
+                ],
+              },
+            },
+          },
         },
       },
     });
@@ -394,8 +422,8 @@ export class DealsService implements OwnedRecords, RecordAccess {
       contactId: row.primaryContactId,
       stage: row.stage.type,
       otherLeads: row.sourceLead !== null && row.sourceLead.id !== ctx.leadId,
-      // Later modules (tasks, quotations, payments) add their relation here.
-      otherRecords: row._count.activities > 0,
+      // Later modules (quotations, payments) add their relation here.
+      otherRecords: row._count.activities > 0 || row._count.followUps > 0,
     };
   }
 

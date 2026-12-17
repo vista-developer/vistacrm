@@ -12,6 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { LeadStatusMenu } from "@/components/leads/LeadStatusMenu";
+import { usePermission } from "@/hooks/usePermission";
 import type { SettableLeadStatus } from "@/hooks/useChangeLeadStatus";
 import type { LeadClosedStatus } from "@/lib/leads";
 import type { LeadListItem } from "@/types";
@@ -24,6 +25,8 @@ export function leadActionsId(leadId: string): string {
 /** What a lead's row menu can ask for. Shared by the table row and the board card. */
 export type LeadRowHandlers = {
   onEdit: (lead: LeadListItem) => void;
+  /** `trigger` is the menu button, so focus can go back to it when the dialog closes. */
+  onAddFollowUp: (lead: LeadListItem, trigger: HTMLElement | null) => void;
   onReassign: (lead: LeadListItem) => void;
   onArchive: (lead: LeadListItem) => void;
   onUnarchive: (lead: LeadListItem) => void;
@@ -44,6 +47,7 @@ export function hasLeadAction(lead: LeadListItem): boolean {
 export function LeadActionsMenu({
   lead,
   onEdit,
+  onAddFollowUp,
   onReassign,
   onArchive,
   onUnarchive,
@@ -51,6 +55,7 @@ export function LeadActionsMenu({
   onUnqualify,
 }: { lead: LeadListItem } & LeadRowHandlers) {
   const { actions } = lead;
+  const canAddFollowUp = usePermission("TASKS", "create") && actions.edit;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -65,11 +70,20 @@ export function LeadActionsMenu({
       >
         <HugeiconsIcon icon={MoreHorizontalIcon} strokeWidth={2} />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-48">
+      <DropdownMenuContent align="end" className="w-52">
         <DropdownMenuGroup>
           {actions.edit ? (
             <DropdownMenuItem onClick={() => onEdit(lead)}>
               Edit
+            </DropdownMenuItem>
+          ) : null}
+          {canAddFollowUp ? (
+            <DropdownMenuItem
+              onClick={() =>
+                onAddFollowUp(lead, document.getElementById(leadActionsId(lead.id)))
+              }
+            >
+              Add follow-up
             </DropdownMenuItem>
           ) : null}
           {actions.edit ? (

@@ -20,6 +20,7 @@ import {
   TABLE_HEAD as HEAD,
 } from "@/components/common/SortHead";
 import { TagBadge } from "@/components/common/TagBadge";
+import { FollowUpDateBadge } from "@/components/follow-ups/FollowUpDateBadge";
 import { LeadStatusBadge } from "@/components/leads/LeadStatusBadge";
 import {
   LeadActionsMenu,
@@ -35,6 +36,7 @@ export const LEAD_COLUMNS = [
   { key: "phone", label: "Phone" },
   { key: "email", label: "Email" },
   { key: "status", label: "Status" },
+  { key: "nextFollowUp", label: "Next follow-up" },
   { key: "source", label: "Source" },
   { key: "owner", label: "Assigned to" },
   { key: "tags", label: "Tags" },
@@ -105,6 +107,14 @@ export function LeadTable({
             ) : null}
             {isVisible("status") ? (
               <TableHead className={HEAD}>Status</TableHead>
+            ) : null}
+            {isVisible("nextFollowUp") ? (
+              <SortHead
+                label="Next follow-up"
+                sortKey="nextFollowUpAt"
+                sort={sort}
+                onSort={onSort}
+              />
             ) : null}
             {isVisible("source") ? (
               <TableHead className={HEAD}>Source</TableHead>
@@ -219,6 +229,15 @@ export function LeadTable({
                 {isVisible("status") ? (
                   <TableCell className="py-0">
                     <LeadStatusBadge status={lead.status} className="flex" />
+                  </TableCell>
+                ) : null}
+                {isVisible("nextFollowUp") ? (
+                  <TableCell className="py-0 whitespace-nowrap">
+                    {lead.nextFollowUpAt ? (
+                      <FollowUpDateBadge dueAt={lead.nextFollowUpAt} />
+                    ) : (
+                      <NotSet />
+                    )}
                   </TableCell>
                 ) : null}
                 {isVisible("source") ? (

@@ -11,15 +11,15 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
-import { REASSIGN_ENTITIES, type ReassignEntity } from '../../common/constants';
+import { HANDOVER_ENTITIES, type HandoverEntity } from '../../common/constants';
 import { toList, trimString } from '../../common/transforms';
 
 export class AssigneeOptionsDto {
   @Transform(toList)
   @IsArray()
   @ArrayMinSize(1)
-  @IsIn(REASSIGN_ENTITIES, { each: true })
-  modules!: ReassignEntity[];
+  @IsIn(HANDOVER_ENTITIES, { each: true })
+  modules!: HandoverEntity[];
 
   @IsOptional()
   @Transform(trimString)

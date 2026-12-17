@@ -80,7 +80,9 @@ describe('audit values', () => {
           ? 'LEAD_SOURCE'
           : prefix === 'PIPELINESTAGE'
             ? 'PIPELINE_STAGE'
-            : prefix;
+            : prefix === 'FOLLOWUP'
+              ? 'FOLLOW_UP'
+              : prefix;
       expect(ACTION_ENTITY[action]).toBe(entity);
     }
     expect(
@@ -494,5 +496,124 @@ describe('undone conversion in audit', () => {
       before: { name: 'Asha Shah', ownerId: 'o', leadId: 'l' },
     });
     expect(JSON.stringify(row)).not.toMatch(/email|phone/i);
+  });
+});
+
+describe('follow-up actions in audit (plan 15, 5.8)', () => {
+  const actor = { id: 'actor', companyId: 'tenant' };
+
+  it('maps the follow-up actions to FOLLOW_UP and the plan actions to LEAD', () => {
+    for (const action of [
+      'followup.updated',
+      'followup.reassigned',
+      'followup.completed',
+      'followup.cancelled',
+      'followup.reopened',
+      'followup.deleted',
+    ] as const) {
+      expect(ACTION_ENTITY[action]).toBe('FOLLOW_UP');
+    }
+    expect(ACTION_ENTITY['lead.follow_ups_started']).toBe('LEAD');
+    expect(ACTION_ENTITY['lead.follow_ups_stopped']).toBe('LEAD');
+  });
+
+  it('keeps the plan actions out of the Activity tab', () => {
+    const shown = RECORD_HISTORY_ACTIONS.LEAD;
+    expect(shown).not.toContain('lead.follow_ups_started');
+    expect(shown).not.toContain('lead.follow_ups_stopped');
+  });
+
+  it('records only type, dueAt and allDay of an edit, never a title', () => {
+    const [row] = buildAuditRows(actor, [
+      {
+        action: 'followup.updated',
+        entityId: 'f',
+        before: { type: 'CALL', dueAt: 'a', title: 'Secret' },
+        after: { type: 'EMAIL', dueAt: 'b', title: 'Also secret' },
+      },
+    ]);
+    expect(row?.before).toEqual({ type: 'CALL', dueAt: 'a' });
+    expect(row?.after).toEqual({ type: 'EMAIL', dueAt: 'b' });
+  });
+
+  it('writes no row when only the title changed', () => {
+    expect(
+      buildAuditRows(actor, [
+        {
+          action: 'followup.updated',
+          entityId: 'f',
+          before: { title: 'a' },
+          after: { title: 'b' },
+        },
+      ]),
+    ).toEqual([]);
+  });
+
+  it('writes ids and codes for the other actions', () => {
+    const rows = buildAuditRows(actor, [
+      {
+        action: 'followup.reassigned',
+        entityId: 'f',
+        before: { assigneeId: 'a' },
+        after: { assigneeId: 'b', via: 'RECORD' },
+      },
+      { action: 'followup.completed', entityId: 'f', after: { outcome: null } },
+      { action: 'followup.cancelled', entityId: 'f' },
+      {
+        action: 'followup.deleted',
+        entityId: 'f',
+        before: {
+          type: 'CALL',
+          assigneeId: 'a',
+          createdById: null,
+          status: 'OPEN',
+        },
+      },
+      {
+        action: 'lead.follow_ups_started',
+        entityId: 'l',
+        after: { planId: 'p', steps: 5, reason: 'STATUS' },
+      },
+      {
+        action: 'lead.follow_ups_stopped',
+        entityId: 'l',
+        before: { planId: 'p', left: 3 },
+        after: { reason: 'BACK_TO_NEW' },
+      },
+    ]);
+    expect(rows.map((row) => row.action)).toEqual([
+      'followup.reassigned',
+      'followup.completed',
+      'followup.cancelled',
+      'followup.deleted',
+      'lead.follow_ups_started',
+      'lead.follow_ups_stopped',
+    ]);
+    expect(rows[2]?.before).toBeUndefined();
+    expect(rows[4]?.after).toEqual({ planId: 'p', steps: 5, reason: 'STATUS' });
+    expect(JSON.stringify(rows)).not.toMatch(/title/i);
+  });
+
+  it('keeps the four new setting fields and drops others', () => {
+    const [row] = buildAuditRows(actor, [
+      {
+        action: 'setting.updated',
+        entityId: 's',
+        before: { followUpPlanEnabled: true, followUpDaysOff: ['6', '7'] },
+        after: {
+          followUpPlanEnabled: false,
+          followUpStartStatuses: ['ATC'],
+          followUpDaysOff: ['7'],
+          followUpSteps: ['1:CALL', '2:CALL'],
+          followUpTitles: ['dropped'],
+        },
+      },
+    ]);
+    expect(row?.after).toEqual({
+      followUpPlanEnabled: false,
+      followUpStartStatuses: ['ATC'],
+      followUpDaysOff: ['7'],
+      followUpSteps: ['1:CALL', '2:CALL'],
+    });
   });
 });

@@ -21,6 +21,7 @@ type LoggedType = Exclude<ActivityType, "NOTE">;
 
 const LOG_BUTTONS: { type: LoggedType; label: string }[] = [
   { type: "CALL", label: "Call" },
+  { type: "WHATSAPP", label: "WhatsApp" },
   { type: "MEETING", label: "Meeting" },
   { type: "EMAIL", label: "Email" },
 ];
@@ -111,7 +112,7 @@ export function ActivityComposer({
         <div
           role="group"
           aria-label="Log an activity"
-          className="order-last flex basis-full items-center gap-1.5 @lg:order-none @lg:basis-auto"
+          className="order-last flex basis-full flex-wrap items-center gap-1.5 @lg:order-none @lg:basis-auto"
         >
           <span className="text-xs text-muted-foreground">Log</span>
           {LOG_BUTTONS.map(({ type, label }) => (

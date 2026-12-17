@@ -6,6 +6,7 @@ import { formatDistanceToNowStrict } from "date-fns";
 import { useDraggable } from "@dnd-kit/core";
 import { Badge } from "@/components/ui/badge";
 import { TagBadge } from "@/components/common/TagBadge";
+import { FollowUpDateBadge } from "@/components/follow-ups/FollowUpDateBadge";
 import {
   LeadActionsMenu,
   hasLeadAction,
@@ -66,6 +67,12 @@ function CardBody({
               <span className="sr-only"> more tags</span>
             </Badge>
           ) : null}
+        </div>
+      ) : null}
+      {lead.nextFollowUpAt ? (
+        <div className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
+          <span>Follow-up</span>
+          <FollowUpDateBadge dueAt={lead.nextFollowUpAt} />
         </div>
       ) : null}
       <div className="mt-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">

@@ -58,7 +58,11 @@ export const PERMISSION_MODULE_META: Record<PermissionModule, ModuleMeta> = {
     group: "Delivery",
   },
   ACTIVITIES: { label: "Activities", description: "Calls, meetings and notes", group: "Work" },
-  TASKS: { label: "Tasks", description: "To-dos and follow-ups", group: "Work" },
+  TASKS: {
+    label: "Follow-ups",
+    description: "Planned calls and other actions; Own means assigned to you",
+    group: "Work",
+  },
   REPORTS: { label: "Reports", description: "Reports and dashboards", group: "Administration" },
   USERS: { label: "Users", description: "Team members and teams", group: "Administration" },
   ROLES: {

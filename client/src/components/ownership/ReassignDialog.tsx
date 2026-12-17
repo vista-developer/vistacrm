@@ -149,6 +149,9 @@ function ReassignForm({
               </p>
             ) : null}
           </div>
+          <p className="text-muted-foreground">
+            Open follow-ups of the current person move too.
+          </p>
           {offerContacts ? (
             <div className="flex items-start gap-3">
               <Checkbox

@@ -1,4 +1,9 @@
-import type { ReassignEntity, ReassignResult, SkipReason } from "@/types";
+import type {
+  HandOverEntity,
+  ReassignEntity,
+  ReassignResult,
+  SkipReason,
+} from "@/types";
 
 /** What `ReassignDialog` confirms: taken when it opens, so a refetch cannot change it. */
 export type ReassignSnapshot = {
@@ -21,19 +26,20 @@ export function ownerSnapshot(
   };
 }
 
-const NOUNS: Record<ReassignEntity, { one: string; many: string }> = {
+const NOUNS: Record<HandOverEntity, { one: string; many: string }> = {
   ACCOUNTS: { one: "company", many: "companies" },
   CONTACTS: { one: "contact", many: "contacts" },
   LEADS: { one: "lead", many: "leads" },
   DEALS: { one: "deal", many: "deals" },
+  TASKS: { one: "open follow-up", many: "open follow-ups" },
 };
 
-export function entityNoun(entity: ReassignEntity, count: number): string {
+export function entityNoun(entity: HandOverEntity, count: number): string {
   return count === 1 ? NOUNS[entity].one : NOUNS[entity].many;
 }
 
 /** "12 companies", "1 contact". */
-export function countOf(entity: ReassignEntity, count: number): string {
+export function countOf(entity: HandOverEntity, count: number): string {
   return `${count.toLocaleString("en")} ${entityNoun(entity, count)}`;
 }
 

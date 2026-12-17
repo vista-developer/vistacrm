@@ -183,6 +183,8 @@ export function useChangeLeadStatus() {
                 if (row) {
                   row.status = saved.status;
                   row.updatedAt = saved.updatedAt;
+                  // A status change can start or stop the follow-up plan.
+                  row.nextFollowUpAt = saved.nextFollowUpAt;
                 }
               }),
             );

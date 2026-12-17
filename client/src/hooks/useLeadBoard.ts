@@ -54,6 +54,13 @@ export type BoardColumnState = {
 function compareFor(sort: LeadSort, a: LeadListItem, b: LeadListItem): number {
   const key = sort.replace(/^-/, "");
   const sign = sort.startsWith("-") ? -1 : 1;
+  if (key === "nextFollowUpAt") {
+    // Leads with nothing planned come last, in both directions.
+    const x = a.nextFollowUpAt;
+    const y = b.nextFollowUpAt;
+    if (!x || !y) return x ? -1 : y ? 1 : 0;
+    return sign * x.localeCompare(y);
+  }
   const result =
     key === "name"
       ? a.name.localeCompare(b.name)

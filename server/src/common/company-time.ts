@@ -96,3 +96,54 @@ export function zonedToInstant(
   // so the offset from before the change moves it forward.
   return new Date(candidates[0] ?? local - before);
 }
+
+function pad(value: number, width: number): string {
+  return String(value).padStart(width, '0');
+}
+
+function formatDay(ms: number): string {
+  const date = new Date(ms);
+  return `${pad(date.getUTCFullYear(), 4)}-${pad(date.getUTCMonth() + 1, 2)}-${pad(date.getUTCDate(), 2)}`;
+}
+
+/** `YYYY-MM-DD` of the company's calendar day that contains `instant`. */
+export function companyDay(instant: Date | number, timeZone: string): string {
+  const ms = typeof instant === 'number' ? instant : instant.getTime();
+  return formatDay(wallClockMs(ms, timeZone));
+}
+
+/** `HH:mm` on the company's wall clock at `instant`. */
+export function companyClock(instant: Date | number, timeZone: string): string {
+  const ms = typeof instant === 'number' ? instant : instant.getTime();
+  const wall = new Date(wallClockMs(ms, timeZone));
+  return `${pad(wall.getUTCHours(), 2)}:${pad(wall.getUTCMinutes(), 2)}`;
+}
+
+/** A calendar date moved by whole days. The date must be valid. */
+export function addLocalDays(date: string, days: number): string {
+  const day = parseLocalDate(date);
+  if (day === null) throw new RangeError('Invalid calendar date');
+  return formatDay(Date.UTC(day.year, day.month - 1, day.day) + days * DAY_MS);
+}
+
+/** ISO weekday of a calendar date: 1 Monday to 7 Sunday. */
+export function isoWeekday(date: string): number {
+  const day = parseLocalDate(date);
+  if (day === null) throw new RangeError('Invalid calendar date');
+  const weekday = new Date(
+    Date.UTC(day.year, day.month - 1, day.day),
+  ).getUTCDay();
+  return weekday === 0 ? 7 : weekday;
+}
+
+/** The first instant of a company calendar day. */
+export function startOfDay(date: string, timeZone: string): Date {
+  const start = zonedToInstant(date, '00:00', timeZone);
+  if (start === null) throw new RangeError('Invalid calendar date');
+  return start;
+}
+
+/** The first instant of the company day after the one that contains `now`. */
+export function startOfNextDay(now: Date, timeZone: string): Date {
+  return startOfDay(addLocalDays(companyDay(now, timeZone), 1), timeZone);
+}

@@ -187,3 +187,18 @@ export const DEAL_TITLE_MAX_LENGTH = 160;
 export const DEAL_LOST_NOTE_MAX_LENGTH = 500;
 export const DEAL_TAGS_MAX = 10;
 export const DEAL_BOARD_LIMITS = [25, 50, 100] as const;
+
+/** Follow-ups (plan 15). */
+export const HANDOVER_ENTITIES = [...REASSIGN_ENTITIES, 'TASKS'] as const;
+export type HandoverEntity = (typeof HANDOVER_ENTITIES)[number];
+export const FOLLOW_UP_TITLE_MAX_LENGTH = 200;
+export const FOLLOW_UP_STEPS_MAX = 15;
+export const FOLLOW_UP_STEP_DAY_MAX = 90;
+/** ISO weekdays that can be switched off today (6 Saturday, 7 Sunday). */
+export const ALLOWED_DAYS_OFF = [6, 7] as const;
+export const FOLLOW_UP_MAX_YEARS_AHEAD = 5;
+/** A timed follow-up may be saved this long after its time. */
+export const FOLLOW_UP_PAST_TOLERANCE_MS = 60_000;
+/** An all-day follow-up is due at the end of its day, company time. */
+export const FOLLOW_UP_ALL_DAY_TIME = '23:59';
+export const FOLLOW_UP_CARD_DEFAULT_LIMIT = 10;

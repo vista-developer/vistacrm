@@ -31,6 +31,8 @@ export type LeadListItem = {
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  /** Earliest due date of its open follow-ups (a copy kept by the leads module). */
+  nextFollowUpAt: string | null;
   actions: {
     edit: boolean;
     reassign: boolean;

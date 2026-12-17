@@ -128,6 +128,8 @@ export const usersApi = baseApi.injectEndpoints({
         USER_LIST,
         USER_OPTIONS,
         OWNER_OPTIONS,
+        // Follow-ups show "(inactive)" next to a person.
+        "FollowUp",
         TEAM_LIST,
       ],
     }),
@@ -142,6 +144,8 @@ export const usersApi = baseApi.injectEndpoints({
         USER_LIST,
         USER_OPTIONS,
         OWNER_OPTIONS,
+        // Follow-ups show "(inactive)" next to a person.
+        "FollowUp",
         TEAM_LIST,
       ],
     }),

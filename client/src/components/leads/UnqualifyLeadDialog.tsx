@@ -36,12 +36,14 @@ import type { LeadDetail, LeadUnqualifiedReason } from "@/types";
 function UnqualifyForm({
   lead,
   to,
+  initialReason,
   onClose,
   onSaved,
   onBusyChange,
 }: {
   lead: StatusSubject;
   to: LeadClosedStatus;
+  initialReason?: LeadUnqualifiedReason;
   onClose: () => void;
   onSaved?: (lead: LeadDetail, savedAt: number) => void;
   onBusyChange: (busy: boolean) => void;
@@ -51,7 +53,9 @@ function UnqualifyForm({
   // Already there: start from what is stored. Coming from the other status: start empty.
   const editing = lead.status === to;
   const stored = editing ? (lead.unqualifiedReason ?? null) : null;
-  const [reason, setReason] = useState<LeadUnqualifiedReason | null>(stored);
+  const [reason, setReason] = useState<LeadUnqualifiedReason | null>(
+    stored ?? initialReason ?? null,
+  );
   const [note, setNote] = useState(
     editing ? (lead.unqualifiedNote ?? "") : "",
   );
@@ -224,6 +228,7 @@ export function UnqualifyLeadDialog({
   session,
   lead,
   to,
+  initialReason,
   onClose,
   onSaved,
   onExited,
@@ -232,6 +237,8 @@ export function UnqualifyLeadDialog({
   session: number;
   lead: StatusSubject | null;
   to: LeadClosedStatus;
+  /** Chosen when the dialog opens on a lead that has no reason yet. */
+  initialReason?: LeadUnqualifiedReason;
   onClose: () => void;
   /** Called once the change is saved, just before `onClose`. */
   onSaved?: (lead: LeadDetail, savedAt: number) => void;
@@ -267,6 +274,7 @@ export function UnqualifyLeadDialog({
             key={session}
             lead={lead}
             to={to}
+            initialReason={initialReason}
             onClose={onClose}
             onSaved={onSaved}
             onBusyChange={setBusy}

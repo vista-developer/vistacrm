@@ -1,5 +1,5 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
-import type { ReassignEntity } from '../common/constants';
+import type { HandoverEntity, ReassignEntity } from '../common/constants';
 import type { AuthUser } from '../common/types/auth-user';
 import type { Prisma } from '../generated/prisma/client';
 import type { Via } from '../audit/audit.types';
@@ -19,7 +19,7 @@ export type ReassignResult = {
 };
 export type HandOverResult = { moved: number; remaining: number };
 export type OwnedSummary = {
-  items: { entity: ReassignEntity; count: number; canMove: boolean }[];
+  items: { entity: HandoverEntity; count: number; canMove: boolean }[];
   complete: boolean;
 };
 

@@ -68,6 +68,7 @@ model Company {
   pipelines           Pipeline[]
   pipelineStages      PipelineStage[]
   deals               Deal[]
+  followUps           FollowUp[]
   dealStageHistory    DealStageHistory[]
   settings            Setting[]
 }
@@ -156,6 +157,9 @@ model User {
   ownedDeals          Deal[]               @relation("DealOwner")
   createdDeals        Deal[]               @relation("DealCreator")
   dealStageChanges    DealStageHistory[]   @relation("DealStageChanger")
+  assignedFollowUps   FollowUp[]           @relation("FollowUpAssignee")
+  createdFollowUps    FollowUp[]           @relation("FollowUpCreator")
+  closedFollowUps     FollowUp[]           @relation("FollowUpCloser")
 
   @@index([companyId, isActive])
   @@index([companyRoleId])
@@ -268,6 +272,7 @@ model Account {
   tags           EntityTag[]
   convertedLeads Lead[]       @relation("ConvertedAccount")
   activities     Activity[]
+  followUps      FollowUp[]
   attachments    Attachment[]
   deals          Deal[]
 
@@ -359,6 +364,7 @@ model Contact {
   tags           EntityTag[]
   convertedLeads Lead[]       @relation("ConvertedContact")
   activities     Activity[]
+  followUps      FollowUp[]
   attachments    Attachment[]
   deals          Deal[]
 
@@ -383,6 +389,7 @@ enum AuditEntity {
   PIPELINE_STAGE
   DEAL
   SETTING
+  FOLLOW_UP
 }
 
 // Sources that code must be able to find whatever they are renamed to.
@@ -473,6 +480,8 @@ model Lead {
   convertedAccountId       String?                @db.Uuid
   convertedContactId       String?                @db.Uuid
   convertedDealId          String?                @unique @db.Uuid
+  // A copy of the earliest open follow-up; written only by LeadsService.
+  nextFollowUpAt           DateTime?              @db.Timestamptz(3)
   // True only when the current conversion created the record; undo may delete only those.
   conversionCreatedAccount Boolean                @default(false)
   conversionCreatedContact Boolean                @default(false)
@@ -490,6 +499,8 @@ model Lead {
   convertedAccount Account?     @relation("ConvertedAccount", fields: [convertedAccountId], references: [id], onDelete: Restrict)
   convertedContact Contact?     @relation("ConvertedContact", fields: [convertedContactId], references: [id], onDelete: Restrict)
   convertedDeal    Deal?        @relation("ConvertedDeal", fields: [convertedDealId], references: [id], onDelete: Restrict)
+  followUps        FollowUp[]   @relation("FollowUpLead")
+  movedFollowUps   FollowUp[]   @relation("FollowUpConvertedFrom")
 
   // Postgres treats NULLs as distinct, so no partial index is needed.
   @@unique([companyId, intakeKey])
@@ -499,6 +510,7 @@ model Lead {
   @@index([companyId, archivedAt])
   @@index([companyId, createdAt])
   @@index([companyId, status])
+  @@index([companyId, nextFollowUpAt])
   @@index([companyId, normalizedEmail])
   @@index([companyId, normalizedPhone])
   @@index([companyId, normalizedDomain])
@@ -508,6 +520,7 @@ model Lead {
 
 enum ActivityType {
   CALL
+  WHATSAPP
   MEETING
   EMAIL
   NOTE
@@ -708,6 +721,7 @@ model Deal {
   tags           EntityTag[]
   sourceLead     Lead?              @relation("ConvertedDeal")
   activities     Activity[]
+  followUps      FollowUp[]
 
   @@index([companyId, ownerId])
   @@index([companyId, archivedAt])
@@ -754,4 +768,78 @@ model Setting {
   company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
   @@unique([companyId, key])
+}
+
+enum FollowUpType {
+  CALL
+  WHATSAPP
+  EMAIL
+  MEETING
+  OTHER
+}
+
+enum FollowUpStatus {
+  WAITING // a later step of a running plan; never in lists, can't be changed by hand
+  OPEN
+  DONE
+  CANCELLED
+}
+
+enum FollowUpOutcome {
+  NO_ANSWER
+  REACHED
+}
+
+// Exactly one of leadId, accountId, contactId, dealId is set (CHECK in the migration).
+model FollowUp {
+  id                  String           @id @default(uuid()) @db.Uuid
+  companyId           String           @db.Uuid
+  type                FollowUpType
+  // Null: shown as the type ("Call").
+  title               String?
+  assigneeId          String           @db.Uuid
+  // Null: added by the plan.
+  createdById         String?          @db.Uuid
+  // All day is stored as 23:59 in the company's time zone, so overdue is always dueAt < now.
+  dueAt               DateTime         @db.Timestamptz(3)
+  allDay              Boolean          @default(true)
+  status              FollowUpStatus   @default(OPEN)
+  outcome             FollowUpOutcome?
+  closedAt            DateTime?        @db.Timestamptz(3)
+  closedById          String?          @db.Uuid
+  leadId              String?          @db.Uuid
+  accountId           String?          @db.Uuid
+  contactId           String?          @db.Uuid
+  dealId              String?          @db.Uuid
+  // Set when a conversion moved it from this lead to its deal. An undo moves it back.
+  convertedFromLeadId String?          @db.Uuid
+  // Automatic steps only: one id per run, and the order within it.
+  planId              String?          @db.Uuid
+  planStep            Int?
+  // Days off when this plan started, as ISO weekdays (6 Saturday, 7 Sunday). Empty for manual ones.
+  daysOff             Int[]            @default([])
+  createdAt           DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime         @updatedAt @db.Timestamptz(3)
+
+  company           Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  assignee          User     @relation("FollowUpAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+  createdBy         User?    @relation("FollowUpCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  closedBy          User?    @relation("FollowUpCloser", fields: [closedById], references: [id], onDelete: Restrict)
+  lead              Lead?    @relation("FollowUpLead", fields: [leadId], references: [id], onDelete: Restrict)
+  account           Account? @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  contact           Contact? @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  deal              Deal?    @relation(fields: [dealId], references: [id], onDelete: Restrict)
+  convertedFromLead Lead?    @relation("FollowUpConvertedFrom", fields: [convertedFromLeadId], references: [id], onDelete: Restrict)
+
+  // Postgres treats NULLs as distinct, so manual follow-ups never clash.
+  @@unique([planId, planStep])
+  @@index([assigneeId, status, dueAt])
+  @@index([companyId, status, dueAt])
+  @@index([leadId, status, dueAt])
+  @@index([accountId, status, dueAt])
+  @@index([contactId, status, dueAt])
+  @@index([dealId, status, dueAt])
+  @@index([convertedFromLeadId])
+  @@index([createdById])
+  @@index([closedById])
 }

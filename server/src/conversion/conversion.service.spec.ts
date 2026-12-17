@@ -45,6 +45,7 @@ function fixture() {
     undoPreviewState: jest.fn(),
     lockForUndo: jest.fn(),
     completeUndo: jest.fn(),
+    setNextFollowUp: jest.fn(),
     recordUndone: jest.fn(),
     get: jest.fn().mockResolvedValue({ status: 'CONVERTED' }),
   };
@@ -77,6 +78,10 @@ function fixture() {
     undoFacts: jest.fn(),
     deleteForUndo: jest.fn(),
   };
+  const followUps = {
+    moveToDeal: jest.fn(),
+    returnToLead: jest.fn().mockResolvedValue(null),
+  };
   const dependencies = [
     prisma,
     leads,
@@ -86,6 +91,7 @@ function fixture() {
     files,
     users,
     deals,
+    followUps,
   ] as unknown as ConstructorParameters<typeof ConversionService>;
   return {
     tx,
@@ -97,6 +103,7 @@ function fixture() {
     files,
     users,
     deals,
+    followUps,
     service: new ConversionService(...dependencies),
   };
 }

@@ -1,4 +1,5 @@
 import type {
+  FollowUpOutcome,
   LeadStatus,
   LeadUnqualifiedReason,
 } from '../generated/prisma/client';
@@ -35,6 +36,20 @@ const REASONS: Record<ClosedStatus, readonly LeadUnqualifiedReason[]> = {
 
 function isClosed(status: LeadStatus): status is ClosedStatus {
   return status === 'UNQUALIFIED' || status === 'JUNK';
+}
+
+/**
+ * The status a finished follow-up's outcome sets (plan 15, 5.6): on a New or
+ * Attempted to contact lead, No answer gives Attempted to contact and Reached
+ * them gives Contacted. Any other status stays. Null when nothing changes.
+ */
+export function statusAfterOutcome(
+  status: LeadStatus,
+  outcome: FollowUpOutcome,
+): LeadStatus | null {
+  if (status !== 'NEW' && status !== 'ATC') return null;
+  const target: LeadStatus = outcome === 'NO_ANSWER' ? 'ATC' : 'CONTACTED';
+  return target === status ? null : target;
 }
 
 export type StoredStatus = {

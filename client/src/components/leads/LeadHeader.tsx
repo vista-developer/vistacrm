@@ -41,6 +41,7 @@ export function LeadHeader({
   hint,
   statusBusy,
   unarchiving,
+  onStartPlan,
   onEdit,
   onConvert,
   onReassign,
@@ -55,6 +56,8 @@ export function LeadHeader({
   hint: string;
   statusBusy: boolean;
   unarchiving: boolean;
+  /** Set when the plan can be started on this lead. */
+  onStartPlan?: () => void;
   onEdit: (field?: LeadFormField) => void;
   onConvert?: () => void;
   onReassign: () => void;
@@ -132,7 +135,8 @@ export function LeadHeader({
               Edit
             </Button>
           )}
-          {(actions.reassign ||
+          {(onStartPlan ||
+            actions.reassign ||
             actions.undoConversion ||
             actions.archive ||
             actions.unarchive) && (
@@ -150,6 +154,11 @@ export function LeadHeader({
                 <HugeiconsIcon icon={MoreHorizontalIcon} />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
+                {onStartPlan && (
+                  <DropdownMenuItem onClick={onStartPlan}>
+                    Start follow-up plan
+                  </DropdownMenuItem>
+                )}
                 {actions.reassign && (
                   <DropdownMenuItem onClick={onReassign}>
                     Reassign

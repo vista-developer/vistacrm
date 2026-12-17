@@ -25,7 +25,7 @@ import {
 } from "@/lib/list-params";
 import { LEAD_STATUS_LABEL } from "@/lib/leads";
 import { useListLeadSourceOptionsQuery } from "@/store/api/leadSourcesApi";
-import type { LeadStatus } from "@/types";
+import type { LeadFollowUpFilter, LeadStatus } from "@/types";
 
 const NOUN = { singular: "lead", plural: "leads" };
 
@@ -33,6 +33,7 @@ export type FilterNames = ReturnType<typeof useSelectedFilterNames>;
 
 export type LeadFilterValues = {
   statuses: LeadStatus[];
+  followUps: LeadFollowUpFilter[];
   sources: string[];
   owners: string[];
   tags: string[];
@@ -54,6 +55,22 @@ const STATUS_OPTIONS: SelectOption[] = STATUS_ORDER.map((s) => ({
   value: toParam(s),
   label: LEAD_STATUS_LABEL[s],
 }));
+const FOLLOW_UP_ORDER: LeadFollowUpFilter[] = [
+  "OVERDUE",
+  "TODAY",
+  "UPCOMING",
+  "NONE",
+];
+const FOLLOW_UP_LABEL: Record<LeadFollowUpFilter, string> = {
+  OVERDUE: "Overdue",
+  TODAY: "Today",
+  UPCOMING: "Upcoming",
+  NONE: "None planned",
+};
+const FOLLOW_UP_OPTIONS: SelectOption[] = FOLLOW_UP_ORDER.map((f) => ({
+  value: f.toLowerCase(),
+  label: FOLLOW_UP_LABEL[f],
+}));
 const RECORD_OPTIONS: SelectOption[] = [
   { value: "active", label: "Active" },
   { value: "archived", label: "Archived" },
@@ -61,6 +78,12 @@ const RECORD_OPTIONS: SelectOption[] = [
 
 function isStatusParam(value: string): boolean {
   return STATUS_OPTIONS.some((o) => o.value === value);
+}
+function isFollowUpParam(value: string): boolean {
+  return FOLLOW_UP_OPTIONS.some((o) => o.value === value);
+}
+function followUpLabel(param: string): string {
+  return FOLLOW_UP_OPTIONS.find((o) => o.value === param)?.label ?? param;
 }
 function statusLabel(param: string): string {
   return STATUS_OPTIONS.find((o) => o.value === param)?.label ?? param;
@@ -72,6 +95,9 @@ export function readLeadFilters(params: URLSearchParams): LeadFilterValues {
     statuses: parseListParam(params.get("status"), isStatusParam).flatMap(
       (p) => STATUS_ORDER.find((s) => toParam(s) === p) ?? [],
     ),
+    followUps: parseListParam(params.get("followup"), isFollowUpParam).flatMap(
+      (p) => FOLLOW_UP_ORDER.find((f) => f.toLowerCase() === p) ?? [],
+    ),
     sources: parseListParam(params.get("source"), isUuid),
     owners: parseListParam(params.get("owner"), isUuid),
     tags: parseListParam(params.get("tag"), isUuid),
@@ -82,9 +108,13 @@ export function readLeadFilters(params: URLSearchParams): LeadFilterValues {
 /** Number of fields in use (not values). */
 export function countActiveFilters(values: LeadFilterValues): number {
   return (
-    [values.statuses, values.sources, values.owners, values.tags].filter(
-      (v) => v.length > 0,
-    ).length + (values.archived ? 1 : 0)
+    [
+      values.statuses,
+      values.followUps,
+      values.sources,
+      values.owners,
+      values.tags,
+    ].filter((v) => v.length > 0).length + (values.archived ? 1 : 0)
   );
 }
 
@@ -92,6 +122,7 @@ export function countActiveFilters(values: LeadFilterValues): number {
 export function leadFilterApiParams(values: LeadFilterValues) {
   return {
     statuses: joinListParam(values.statuses),
+    followUps: joinListParam(values.followUps),
     sourceIds: joinListParam(values.sources),
     ownerIds: joinListParam(values.owners),
     tagIds: joinListParam(values.tags),
@@ -117,6 +148,9 @@ function useSourceNames() {
 function useFieldHandlers(setParams: SetParams, names: FilterNames) {
   return {
     status: listFieldHandlers(setParams, "status", { accept: isStatusParam }),
+    followup: listFieldHandlers(setParams, "followup", {
+      accept: isFollowUpParam,
+    }),
     source: listFieldHandlers(setParams, "source", { accept: isUuid }),
     owner: listFieldHandlers(setParams, "owner", {
       accept: isUuid,
@@ -151,6 +185,13 @@ export function LeadFilterChips({
       values: values.statuses.map(toParam),
       nameOf: statusLabel,
       ...fields.status,
+    }),
+    ...listFilterChips({
+      key: "followup",
+      label: "Follow-up",
+      values: values.followUps.map((f) => f.toLowerCase()),
+      nameOf: followUpLabel,
+      ...fields.followup,
     }),
     ...listFilterChips({
       key: "source",
@@ -259,6 +300,15 @@ export function LeadFilterPanel({
         nameOf={statusLabel}
         onToggle={fields.status.onToggle}
         onClear={fields.status.onClear}
+      />
+      <MultiFilterSelect
+        label="Follow-up"
+        allLabel="Any follow-up"
+        options={FOLLOW_UP_OPTIONS}
+        selected={values.followUps.map((f) => f.toLowerCase())}
+        nameOf={followUpLabel}
+        onToggle={fields.followup.onToggle}
+        onClear={fields.followup.onClear}
       />
       <SourceSection
         options={sources.options}

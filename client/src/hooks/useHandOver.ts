@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useHandOverRecordsMutation } from "@/store/api/ownershipApi";
 import { isApiError } from "@/lib/api-error";
-import type { ReassignEntity } from "@/types";
+import type { HandOverEntity } from "@/types";
 
-export type HandOverStep = { entity: ReassignEntity; count: number };
+export type HandOverStep = { entity: HandOverEntity; count: number };
 
 export type HandOverPlan = {
   fromUserId: string;

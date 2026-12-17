@@ -15,7 +15,14 @@ const OWNED = { type: "User", id: "OWNED" } as const;
  * Whole `Account` and `Contact` types are invalidated, not only the lists: owner pickers,
  * duplicate matches, relations and History all depend on who owns a record.
  */
-const AFTER_MOVE = ["Account", "Contact", "Lead", "Deal", OWNED] as const;
+const AFTER_MOVE = [
+  "Account",
+  "Contact",
+  "Lead",
+  "Deal",
+  "FollowUp",
+  OWNED,
+] as const;
 
 export const ownershipApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({

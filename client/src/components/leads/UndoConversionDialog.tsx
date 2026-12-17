@@ -51,7 +51,8 @@ const REASON_TEXT: Record<Exclude<UndoReason, "HIDDEN">, string> = {
   OTHER_DEALS: "Other deals use it.",
   OTHER_LEADS: "Another lead was converted into it.",
   OTHER_COMPANIES: "Other companies belong to it.",
-  OTHER_RECORDS: "It has its own notes, calls, files or other records.",
+  OTHER_RECORDS:
+    "It has its own notes, calls, follow-ups, files or other records.",
 };
 
 function reasonText(kind: UndoKind, reason: UndoReason) {

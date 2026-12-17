@@ -54,3 +54,48 @@ export function companyParts(
     time: `${part("hour")}:${part("minute")}`,
   };
 }
+
+/** A 12-hour clock time such as "2:30 PM", in the company's time zone. */
+export function formatClock(at: string | Date, timeZone: string): string {
+  return withZone(timeZone, (zone) =>
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: zone,
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+    }).format(typeof at === "string" ? new Date(at) : at),
+  );
+}
+
+/** A calendar day moved by `days`. Works on "YYYY-MM-DD" strings, so no zone is involved. */
+export function addDays(day: string, days: number): string {
+  const [year, month, date] = day.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, date + days))
+    .toISOString()
+    .slice(0, 10);
+}
+
+/** "18 Dec" (or "18 Dec 2027" in another year than `today`), from a "YYYY-MM-DD" day. */
+export function shortDay(day: string, today: string): string {
+  const [year, month, date] = day.split("-").map(Number);
+  const sameYear = day.slice(0, 4) === today.slice(0, 4);
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "UTC",
+    day: "numeric",
+    month: "short",
+    ...(sameYear ? {} : { year: "numeric" }),
+  }).format(new Date(Date.UTC(year, month - 1, date)));
+}
+
+/** "Fri 18 Dec", from a "YYYY-MM-DD" day. */
+export function weekdayDay(day: string, today: string): string {
+  const [year, month, date] = day.split("-").map(Number);
+  const sameYear = day.slice(0, 4) === today.slice(0, 4);
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "UTC",
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    ...(sameYear ? {} : { year: "numeric" }),
+  }).format(new Date(Date.UTC(year, month - 1, date)));
+}

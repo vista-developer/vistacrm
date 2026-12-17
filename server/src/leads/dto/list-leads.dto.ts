@@ -27,8 +27,18 @@ export const LEAD_SORTS = [
   '-createdAt',
   'updatedAt',
   '-updatedAt',
+  'nextFollowUpAt',
+  '-nextFollowUpAt',
 ] as const;
 export type LeadSort = (typeof LEAD_SORTS)[number];
+
+export const LEAD_FOLLOW_UP_FILTERS = [
+  'OVERDUE',
+  'TODAY',
+  'UPCOMING',
+  'NONE',
+] as const;
+export type LeadFollowUpFilter = (typeof LEAD_FOLLOW_UP_FILTERS)[number];
 
 const LEAD_STATUS_VALUES: readonly LeadStatus[] = Object.values(LeadStatus);
 
@@ -79,6 +89,13 @@ export class ListLeadsDto {
   @ArrayMaxSize(MAX_LIST_FILTER_ITEMS)
   @IsIn(LEAD_STATUS_VALUES, { each: true })
   statuses?: LeadStatus[];
+
+  @IsOptional()
+  @Transform(toList)
+  @IsArray()
+  @ArrayMaxSize(MAX_LIST_FILTER_ITEMS)
+  @IsIn(LEAD_FOLLOW_UP_FILTERS, { each: true })
+  followUps?: LeadFollowUpFilter[];
 
   @IsOptional()
   @Transform(toBool)

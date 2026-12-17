@@ -6,6 +6,7 @@ import { seedDevAccounts } from './seed/seed-dev-accounts';
 import { seedDevActivities } from './seed/seed-dev-activities';
 import { seedDevContacts } from './seed/seed-dev-contacts';
 import { seedDevDeals } from './seed/seed-dev-deals';
+import { seedDevFollowUps } from './seed/seed-dev-follow-ups';
 import { seedDevLeads } from './seed/seed-dev-leads';
 
 async function main(): Promise<void> {
@@ -69,6 +70,12 @@ async function main(): Promise<void> {
       a.skipped
         ? '  dev activities: skipped (production, no sample deal, or activities exist)'
         : `  dev activities: ${a.activitiesCreated} created`,
+    );
+    const f = await seedDevFollowUps(prisma, s.adminEmail);
+    console.log(
+      f.skipped
+        ? '  dev follow-ups: skipped (production, no open lead, or follow-ups exist)'
+        : `  dev follow-ups: ${f.followUpsCreated} created`,
     );
   } finally {
     await prisma.$disconnect();

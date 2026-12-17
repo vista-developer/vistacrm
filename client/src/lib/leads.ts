@@ -89,11 +89,13 @@ function firstName(name: string): string {
 
 /**
  * The muted line under the status path: what happened last, then what to do next.
- * "Last call by Sara, yesterday. Try to reach them again."
+ * "Last call by Sara, yesterday. Try to reach them again." With an open follow-up, its
+ * sentence ("Next: call tomorrow.") takes the place of the general hint.
  */
 export function leadNextStep(
   status: LeadStatus,
   last: { type: ActivityType; authorName: string; at: string } | null,
+  followUpHint: string | null = null,
   now = Date.now(),
 ): string {
   const parts: string[] = [];
@@ -102,7 +104,7 @@ export function leadNextStep(
       `Last ${ACTIVITY_NOUN[last.type]} by ${firstName(last.authorName)}, ${relativeTime(last.at, now)}.`,
     );
   }
-  const hint = HINT[status];
+  const hint = followUpHint ?? HINT[status];
   if (hint) parts.push(hint);
   return parts.join(" ");
 }

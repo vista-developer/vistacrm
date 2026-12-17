@@ -12,6 +12,7 @@ import { ActivitiesService } from '../activities/activities.service';
 import { AttachmentsService } from '../attachments/attachments.service';
 import { ContactsService } from '../contacts/contacts.service';
 import { DealsService } from '../deals/deals.service';
+import { FollowUpsService } from '../follow-ups/follow-ups.service';
 import { hasPermission } from '../common/authorization/has-permission';
 import { BULK_TX_OPTIONS } from '../common/constants';
 import {
@@ -72,6 +73,7 @@ export class ConversionService {
     private readonly attachments: AttachmentsService,
     private readonly users: UsersService,
     private readonly deals: DealsService,
+    private readonly followUps: FollowUpsService,
   ) {}
 
   async list(
@@ -298,6 +300,8 @@ export class ConversionService {
       locked.ownerId,
     );
 
+    // Open follow-ups people added move to the deal; automatic steps are cancelled.
+    await this.followUps.moveToDeal(tx, user, id, dealId);
     await this.activities.linkLeadConversion(
       tx,
       user,
@@ -410,6 +414,9 @@ export class ConversionService {
       throw new ConflictException(this.blockedMessage(plan.blocked));
 
     await this.leads.completeUndo(tx, user, id, state.convertedAt);
+    // What came from the lead goes back to it, also if finished since.
+    const nextFollowUp = await this.followUps.returnToLead(tx, user, id);
+    await this.leads.setNextFollowUp(tx, user.companyId, id, nextFollowUp);
     await this.activities.unlinkLeadConversion(
       tx,
       user,

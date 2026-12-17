@@ -51,6 +51,11 @@
   --color-stage-won: var(--stage-won);
   --color-stage-lost: var(--stage-lost);
   --color-stage-foreground: var(--stage-foreground);
+  --color-due-overdue: var(--due-overdue);
+  --color-due-today: var(--due-today);
+  --color-due-done: var(--due-done);
+  --color-due-cancelled: var(--due-cancelled);
+  --color-due-foreground: var(--due-foreground);
   --color-nav-blue: var(--nav-blue);
   --color-nav-violet: var(--nav-violet);
   --color-nav-teal: var(--nav-teal);
@@ -117,6 +122,12 @@
   --stage-won: oklch(0.53 0.145 150);
   --stage-lost: oklch(0.55 0.2 22);
   --stage-foreground: oklch(1 0 0);
+  /* Follow-up date badges: same values as lead-unqualified, lead-atc, lead-converted and lead-junk; light and dark match. */
+  --due-overdue: oklch(0.55 0.2 22);
+  --due-today: oklch(0.55 0.135 55);
+  --due-done: oklch(0.53 0.145 150);
+  --due-cancelled: oklch(0.48 0.02 260);
+  --due-foreground: oklch(1 0 0);
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: oklch(0.546 0.245 262.881);

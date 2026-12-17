@@ -41,6 +41,14 @@ export type ActivityAuditPayload = {
   type: ActivityType;
 };
 
+/** Who caused a follow-up to change person: the route, a record move or a handover. */
+export type FollowUpVia = 'DIRECT' | 'HANDOVER' | 'RECORD';
+
+/** Why a lead's follow-up plan started or stopped. */
+export type PlanStartReason = 'STATUS' | 'MANUAL';
+export type PlanStopReason =
+  'STATUS' | 'BACK_TO_NEW' | 'ARCHIVED' | 'CONVERTED' | 'MANUAL';
+
 /** Every action the log accepts, with the payload each one may carry. */
 export type AuditPayloads = {
   'account.created': { after: { ownerId: string } };
@@ -99,6 +107,30 @@ export type AuditPayloads = {
     after: { deleted: UndoKind[] };
   };
   'setting.updated': { before: FieldMap; after: FieldMap };
+  /** Follow-ups (plan 15, 5.8): ids and codes only, never a title. */
+  'followup.updated': { before: FieldMap; after: FieldMap };
+  'followup.reassigned': {
+    before: { assigneeId: string };
+    after: { assigneeId: string; via: FollowUpVia };
+  };
+  'followup.completed': { after: { outcome: string | null } };
+  'followup.cancelled': Record<never, never>;
+  'followup.reopened': Record<never, never>;
+  'followup.deleted': {
+    before: {
+      type: string;
+      assigneeId: string;
+      createdById: string | null;
+      status: string;
+    };
+  };
+  'lead.follow_ups_started': {
+    after: { planId: string; steps: number; reason: PlanStartReason };
+  };
+  'lead.follow_ups_stopped': {
+    before: { planId: string; left: number };
+    after: { reason: PlanStopReason };
+  };
   /** No longer written (plan 14); stored rows still show, as a note. */
   'lead.note_edited': { after: { noteId: string; authorId: string } };
   'lead.note_deleted': { before: { noteId: string; authorId: string } };
@@ -211,6 +243,14 @@ export const ACTION_ENTITY: Record<AuditAction, AuditEntity> = {
   'deal.deleted': AuditEntity.DEAL,
   'lead.conversion_undone': AuditEntity.LEAD,
   'setting.updated': AuditEntity.SETTING,
+  'followup.updated': AuditEntity.FOLLOW_UP,
+  'followup.reassigned': AuditEntity.FOLLOW_UP,
+  'followup.completed': AuditEntity.FOLLOW_UP,
+  'followup.cancelled': AuditEntity.FOLLOW_UP,
+  'followup.reopened': AuditEntity.FOLLOW_UP,
+  'followup.deleted': AuditEntity.FOLLOW_UP,
+  'lead.follow_ups_started': AuditEntity.LEAD,
+  'lead.follow_ups_stopped': AuditEntity.LEAD,
   'lead.note_edited': AuditEntity.LEAD,
   'lead.note_deleted': AuditEntity.LEAD,
   'lead.activity_edited': AuditEntity.LEAD,
@@ -311,7 +351,15 @@ export const AUDIT_FIELD_ALLOW_LIST: Partial<
     'lostNote',
     'tags',
   ],
-  'setting.updated': ['defaultCurrency', 'activeCurrencies'],
+  'setting.updated': [
+    'defaultCurrency',
+    'activeCurrencies',
+    'followUpPlanEnabled',
+    'followUpStartStatuses',
+    'followUpDaysOff',
+    'followUpSteps',
+  ],
+  'followup.updated': ['type', 'dueAt', 'allDay'],
   'contact.archived': ['isPrimary', 'isBillingContact'],
   'contact.unarchived': ['isPrimary', 'isBillingContact'],
   'account.archived': [],

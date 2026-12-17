@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   HttpException,
   Injectable,
@@ -24,9 +25,22 @@ import {
   type CurrencyChange,
   type CurrencyOptions,
 } from './currencies';
-import type { CurrencySettings } from './settings.types';
+import {
+  DEFAULT_FOLLOW_UP_PLAN,
+  copyOfPlanSetting,
+  parseFollowUpPlanSetting,
+  type FollowUpPlanSetting,
+} from './follow-up-plan';
+import type { FollowUpPlanDto } from './dto/follow-up-plan.dto';
+import type { CurrencySettings, FollowUpPlanSettings } from './settings.types';
 
 const KEY = 'CURRENCY';
+const PLAN_KEY = 'FOLLOW_UP_PLAN';
+const MSG_PLAN_LOAD_FAILED = 'Failed to load the follow-up settings';
+const MSG_PLAN_SAVE_FAILED = 'Failed to save the follow-up settings';
+const MSG_PLAN_CHANGED =
+  'These settings were just changed. Reload and try again';
+const MSG_PLAN_INVALID = 'Check the follow-up plan and try again';
 const MSG_LOAD_FAILED = 'Failed to load currencies';
 const MSG_SAVE_FAILED = 'Failed to save currencies';
 const MSG_ADD_FIRST = 'Add this currency first';
@@ -100,6 +114,120 @@ export class SettingsService {
 
   remove(user: AuthUser, code: string): Promise<CurrencySettings> {
     return this.change(user, 'remove', (setting) => turnOff(setting, code));
+  }
+
+  // --- follow-up plan (plan 15, 5.4) -----------------------------------------
+
+  /**
+   * The FOLLOW_UP_PLAN setting. A missing row gives the default; a value that
+   * does not parse is a 500 that names the key and company in the log. The plan
+   * service catches that and starts no plan.
+   */
+  async followUpPlan(
+    companyId: string,
+    db: SettingsDb = this.prisma,
+  ): Promise<FollowUpPlanSetting> {
+    const row = await db.setting.findUnique({
+      where: { companyId_key: { companyId, key: PLAN_KEY } },
+      select: { value: true },
+    });
+    if (row === null) return copyOfPlanSetting(DEFAULT_FOLLOW_UP_PLAN);
+    const parsed = parseFollowUpPlanSetting(row.value);
+    if (parsed === null) {
+      this.logger.error(
+        `[settings:followUpPlan] invalid value key=${PLAN_KEY} company=${companyId}`,
+      );
+      throw new InternalServerErrorException(MSG_PLAN_LOAD_FAILED);
+    }
+    return parsed;
+  }
+
+  async getFollowUpPlan(user: AuthUser): Promise<FollowUpPlanSettings> {
+    try {
+      const row = await this.prisma.setting.findUnique({
+        where: { companyId_key: { companyId: user.companyId, key: PLAN_KEY } },
+        select: { updatedAt: true },
+      });
+      const setting = await this.followUpPlan(user.companyId);
+      return { ...setting, updatedAt: row?.updatedAt.toISOString() ?? null };
+    } catch (error) {
+      throw this.fail('getFollowUpPlan', error, MSG_PLAN_LOAD_FAILED);
+    }
+  }
+
+  async saveFollowUpPlan(
+    user: AuthUser,
+    dto: FollowUpPlanDto,
+  ): Promise<FollowUpPlanSettings> {
+    const run = (tx: Prisma.TransactionClient): Promise<FollowUpPlanSettings> =>
+      this.saveFollowUpPlanWithin(tx, user, dto);
+    try {
+      try {
+        return await this.prisma.$transaction(run, DEFAULT_TX_OPTIONS);
+      } catch (error) {
+        if (!isDeadlock(error)) throw error;
+        return await this.prisma.$transaction(run, DEFAULT_TX_OPTIONS);
+      }
+    } catch (error) {
+      throw this.fail('saveFollowUpPlan', error, MSG_PLAN_SAVE_FAILED);
+    }
+  }
+
+  private async saveFollowUpPlanWithin(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    dto: FollowUpPlanDto,
+  ): Promise<FollowUpPlanSettings> {
+    await lockCompany(tx, `${user.companyId}:settings`);
+    const row = await tx.setting.findUnique({
+      where: { companyId_key: { companyId: user.companyId, key: PLAN_KEY } },
+      select: { id: true, value: true, updatedAt: true },
+    });
+    const stamp = row?.updatedAt.toISOString() ?? null;
+    if ((dto.updatedAt ?? null) !== stamp) {
+      throw new ConflictException(MSG_PLAN_CHANGED);
+    }
+    // A stored value that does not parse can still be replaced from the page.
+    const current =
+      row === null
+        ? copyOfPlanSetting(DEFAULT_FOLLOW_UP_PLAN)
+        : (parseFollowUpPlanSetting(row.value) ??
+          copyOfPlanSetting(DEFAULT_FOLLOW_UP_PLAN));
+    const next = parseFollowUpPlanSetting({
+      enabled: dto.enabled,
+      startStatuses: dto.startStatuses,
+      daysOff: dto.daysOff,
+      steps: dto.steps.map(({ day, type, title }) => ({ day, type, title })),
+    });
+    if (next === null) throw new BadRequestException(MSG_PLAN_INVALID);
+    if (JSON.stringify(next) === JSON.stringify(current) && row !== null) {
+      return { ...next, updatedAt: stamp };
+    }
+    const saved = await tx.setting.upsert({
+      where: { companyId_key: { companyId: user.companyId, key: PLAN_KEY } },
+      create: { companyId: user.companyId, key: PLAN_KEY, value: next },
+      update: { value: next },
+      select: { id: true, updatedAt: true },
+    });
+    // Titles are the admin's own words and stay out of the log.
+    const summary = (
+      setting: FollowUpPlanSetting,
+    ): Record<string, unknown> => ({
+      followUpPlanEnabled: setting.enabled,
+      followUpStartStatuses: setting.startStatuses,
+      followUpDaysOff: setting.daysOff.map(String),
+      followUpSteps: setting.steps.map(({ day, type }) => `${day}:${type}`),
+    });
+    const diff = diffFields(UPDATE_FIELDS, summary(current), summary(next));
+    if (diff) {
+      await this.audit.record(tx, user, [
+        { action: 'setting.updated', entityId: saved.id, ...diff },
+      ]);
+    }
+    this.logger.log(
+      `[settings:followUpPlan] actor=${user.id} setting=${saved.id} changes=${Object.keys(diff?.after ?? {}).join(',')}`,
+    );
+    return { ...next, updatedAt: saved.updatedAt.toISOString() };
   }
 
   // --- helpers ---------------------------------------------------------------

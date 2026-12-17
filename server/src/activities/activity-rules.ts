@@ -16,6 +16,7 @@ export const MSG_NEEDS_DATE = 'Enter the date';
 export const MSG_NEEDS_TIME = 'Enter the time';
 export const MSG_NOTE_NO_SUBJECT = 'A note has no subject';
 export const MSG_CALL_NO_SUBJECT = 'A call has no subject';
+export const MSG_WHATSAPP_NO_SUBJECT = 'A WhatsApp message has no subject';
 export const MSG_NOTE_NO_DATE = 'A note has no date';
 export const MSG_NOTE_NO_TIME = 'A note has no time';
 
@@ -30,6 +31,7 @@ export function hasSubject(type: ActivityType): boolean {
       return true;
     case 'NOTE':
     case 'CALL':
+    case 'WHATSAPP':
       return false;
     default: {
       const unreachable: never = type;
@@ -43,6 +45,23 @@ export function hasOwnTime(type: ActivityType): boolean {
   return type !== 'NOTE';
 }
 
+function noSubjectMessage(type: ActivityType): string {
+  switch (type) {
+    case 'NOTE':
+      return MSG_NOTE_NO_SUBJECT;
+    case 'WHATSAPP':
+      return MSG_WHATSAPP_NO_SUBJECT;
+    case 'CALL':
+    case 'MEETING':
+    case 'EMAIL':
+      return MSG_CALL_NO_SUBJECT;
+    default: {
+      const unreachable: never = type;
+      return unreachable;
+    }
+  }
+}
+
 /** A subject on a type without one; null (no subject) is always fine. */
 function subjectFailure(
   type: ActivityType,
@@ -51,10 +70,7 @@ function subjectFailure(
   if (subject === undefined || subject === null || hasSubject(type)) {
     return null;
   }
-  return {
-    field: 'subject',
-    message: type === 'NOTE' ? MSG_NOTE_NO_SUBJECT : MSG_CALL_NO_SUBJECT,
-  };
+  return { field: 'subject', message: noSubjectMessage(type) };
 }
 
 /**

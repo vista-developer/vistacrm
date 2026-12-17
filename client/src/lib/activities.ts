@@ -3,6 +3,7 @@ import {
   Mail01Icon,
   Note01Icon,
   UserGroupIcon,
+  WhatsappIcon,
 } from "@hugeicons/core-free-icons";
 import type {
   ActivityType,
@@ -14,6 +15,7 @@ import type {
 export const ACTIVITY_ICON = {
   NOTE: Note01Icon,
   CALL: Call02Icon,
+  WHATSAPP: WhatsappIcon,
   MEETING: UserGroupIcon,
   EMAIL: Mail01Icon,
 } satisfies Record<ActivityType, typeof Note01Icon>;
@@ -22,6 +24,7 @@ export const ACTIVITY_ICON = {
 export const ACTIVITY_NOUN: Record<ActivityType, string> = {
   NOTE: "note",
   CALL: "call",
+  WHATSAPP: "WhatsApp message",
   MEETING: "meeting",
   EMAIL: "email",
 };
@@ -30,6 +33,7 @@ export const ACTIVITY_NOUN: Record<ActivityType, string> = {
 export const ACTIVITY_VERB: Record<ActivityType, string> = {
   NOTE: "added a note",
   CALL: "logged a call",
+  WHATSAPP: "logged a WhatsApp message",
   MEETING: "logged a meeting",
   EMAIL: "logged an email",
 };

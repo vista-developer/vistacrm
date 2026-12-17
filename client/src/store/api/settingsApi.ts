@@ -1,7 +1,12 @@
 import { baseApi } from "@/store/api/baseApi";
-import type { CurrencyOptions, CurrencySettings } from "@/types";
+import type {
+  CurrencyOptions,
+  CurrencySettings,
+  FollowUpPlanSettings,
+} from "@/types";
 
 const CURRENCY = { type: "Setting", id: "CURRENCY" } as const;
+const FOLLOW_UP_PLAN = { type: "Setting", id: "FOLLOW_UP_PLAN" } as const;
 
 export const settingsApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
@@ -38,6 +43,21 @@ export const settingsApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: [CURRENCY],
     }),
+    /** Needs SETTINGS configure. */
+    getFollowUpPlan: builder.query<FollowUpPlanSettings, void>({
+      query: () => "/settings/follow-ups",
+      providesTags: [FOLLOW_UP_PLAN],
+    }),
+    saveFollowUpPlan: builder.mutation<
+      FollowUpPlanSettings,
+      FollowUpPlanSettings
+    >({
+      query: (body) => ({ url: "/settings/follow-ups", method: "PUT", body }),
+      // Only on success: after a 409 the admin's edits stay on screen until they press Reload.
+      // A lead's "Start follow-up plan" depends on the plan being on, so the cards refresh too.
+      invalidatesTags: (_result, error) =>
+        error ? [] : [FOLLOW_UP_PLAN, "FollowUp"],
+    }),
   }),
 });
 
@@ -47,4 +67,6 @@ export const {
   useAddCurrencyMutation,
   useMakeDefaultCurrencyMutation,
   useTurnOffCurrencyMutation,
+  useGetFollowUpPlanQuery,
+  useSaveFollowUpPlanMutation,
 } = settingsApi;

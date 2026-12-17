@@ -31,7 +31,11 @@ import type { AuthUser } from '../common/types/auth-user';
 import type { RecordAccess } from '../common/types/record-access';
 import { ContactsService } from '../contacts/contacts.service';
 import { DealsService } from '../deals/deals.service';
-import { PermissionModule, Prisma } from '../generated/prisma/client';
+import {
+  PermissionModule,
+  Prisma,
+  type ActivityType,
+} from '../generated/prisma/client';
 import { LeadSourcesService } from '../lead-sources/lead-sources.service';
 import { LeadsService } from '../leads/leads.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -120,6 +124,15 @@ const OWN_SELECT = {
   occurredAt: true,
   authorId: true,
 } satisfies Prisma.ActivitySelect;
+
+/** What a new entry carries; `date` and `time` are company time and absent for a note. */
+export type NewActivityEntry = {
+  type: ActivityType;
+  subject?: string | null;
+  body: string;
+  date?: string;
+  time?: string;
+};
 
 type Raw =
   | (TimelineKey & { source: 'A'; row: ActivityRow })
@@ -359,33 +372,9 @@ export class ActivitiesService {
   async add(user: AuthUser, dto: CreateActivityDto): Promise<{ id: string }> {
     try {
       const home: ActivityHome = { entity: dto.entity, id: dto.recordId };
-      const created = await this.write(async (tx) => {
-        await this.access(home.entity).lockForChange(tx, user, home.id);
-        const checked = checkNewActivity(
-          {
-            type: dto.type,
-            subject: dto.subject,
-            date: dto.date,
-            time: dto.time,
-          },
-          user.company.timezone,
-          new Date(),
-        );
-        if ('failure' in checked) throw ruleError(checked.failure);
-        const row = await tx.activity.create({
-          data: {
-            companyId: user.companyId,
-            type: dto.type,
-            subject: hasSubject(dto.type) ? (dto.subject ?? null) : null,
-            body: dto.body,
-            occurredAt: checked.at,
-            authorId: user.id,
-            ...linkData(home),
-          },
-          select: { id: true },
-        });
-        return row.id;
-      });
+      const created = await this.write((tx) =>
+        this.addWithin(tx, user, home, dto),
+      );
       this.logger.log(
         `[activities:add] actor=${user.id} entity=${home.entity} record=${home.id} activity=${created} type=${dto.type}`,
       );
@@ -393,6 +382,47 @@ export class ActivitiesService {
     } catch (error) {
       throw this.fail('add', error, MSG_SAVE_FAILED);
     }
+  }
+
+  /**
+   * One entry inside the caller's transaction (a finished follow-up logs
+   * through this). Needs ACTIVITIES.create and edit on the home record, which
+   * is locked here. Returns the new id.
+   */
+  async addWithin(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    home: ActivityHome,
+    entry: NewActivityEntry,
+  ): Promise<string> {
+    if (!hasPermission(user, ACTIVITIES_MODULE, 'create')) {
+      throw new ForbiddenException(FORBIDDEN_MESSAGE);
+    }
+    await this.access(home.entity).lockForChange(tx, user, home.id);
+    const checked = checkNewActivity(
+      {
+        type: entry.type,
+        subject: entry.subject,
+        date: entry.date,
+        time: entry.time,
+      },
+      user.company.timezone,
+      new Date(),
+    );
+    if ('failure' in checked) throw ruleError(checked.failure);
+    const row = await tx.activity.create({
+      data: {
+        companyId: user.companyId,
+        type: entry.type,
+        subject: hasSubject(entry.type) ? (entry.subject ?? null) : null,
+        body: entry.body,
+        occurredAt: checked.at,
+        authorId: user.id,
+        ...linkData(home),
+      },
+      select: { id: true },
+    });
+    return row.id;
   }
 
   async edit(

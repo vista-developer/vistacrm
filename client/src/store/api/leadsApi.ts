@@ -59,6 +59,8 @@ export const leadsApi = baseApi.injectEndpoints({
         LEAD_LIST,
         LEAD_DUPLICATES,
         TAG_OPTIONS,
+        // A status change starts or stops the follow-up plan.
+        "FollowUp",
       ],
     }),
     archiveLead: builder.mutation<LeadDetail, string>({
@@ -75,6 +77,7 @@ export const leadsApi = baseApi.injectEndpoints({
         LEAD_LIST,
         LEAD_DUPLICATES,
         OWNED,
+        "FollowUp",
       ],
     }),
     unarchiveLead: builder.mutation<LeadDetail, string>({
@@ -91,6 +94,7 @@ export const leadsApi = baseApi.injectEndpoints({
         LEAD_LIST,
         LEAD_DUPLICATES,
         OWNED,
+        "FollowUp",
       ],
     }),
   }),

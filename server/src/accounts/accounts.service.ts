@@ -298,17 +298,17 @@ export class AccountsService implements OwnedRecords, RecordAccess {
   async assertCanView(
     user: AuthUser,
     id: string,
-  ): Promise<{ readOnly: boolean }> {
+  ): Promise<{ readOnly: boolean; ownerId: string }> {
     if (!hasPermission(user, MODULE, 'view')) {
       throw new ForbiddenException(FORBIDDEN_MESSAGE);
     }
     try {
       const row = await this.prisma.account.findFirst({
         where: { id, ...this.scopeWhere(user) },
-        select: { archivedAt: true },
+        select: { archivedAt: true, ownerId: true },
       });
       if (!row) throw new NotFoundException(MSG_NOT_FOUND);
-      return { readOnly: row.archivedAt !== null };
+      return { readOnly: row.archivedAt !== null, ownerId: row.ownerId };
     } catch (error) {
       throw this.fail('assertCanView', error, MSG_LOAD_FAILED);
     }
@@ -326,6 +326,23 @@ export class AccountsService implements OwnedRecords, RecordAccess {
     if (row.archivedAt !== null) {
       throw new ConflictException(MSG_ARCHIVED_READONLY);
     }
+  }
+
+  /** See `RecordAccess.lockForFollowUp`: no permission check. */
+  async lockForFollowUp(
+    tx: Prisma.TransactionClient,
+    companyId: string,
+    id: string,
+  ): Promise<{ ownerId: string; readOnly: boolean } | null> {
+    const [row] = await tx.$queryRaw<
+      { ownerId: string; archivedAt: Date | null }[]
+    >`
+      SELECT "ownerId"::text AS "ownerId", "archivedAt" FROM "Account"
+      WHERE "id" = ${id}::uuid AND "companyId" = ${companyId}::uuid
+      FOR NO KEY UPDATE`;
+    return row
+      ? { ownerId: row.ownerId, readOnly: row.archivedAt !== null }
+      : null;
   }
 
   async resolveHistoryNames(
@@ -818,6 +835,7 @@ export class AccountsService implements OwnedRecords, RecordAccess {
             convertedLeads: { where: { id: { not: ctx.leadId } } },
             activities: { where: notFromLead(ctx.leadId) },
             attachments: { where: notFromLead(ctx.leadId) },
+            followUps: true,
           },
         },
       },
@@ -838,7 +856,8 @@ export class AccountsService implements OwnedRecords, RecordAccess {
       otherDeals: counts.deals > 0,
       otherLeads: counts.convertedLeads > 0,
       childCompanies: counts.children > 0,
-      otherRecords: counts.activities > 0 || counts.attachments > 0,
+      otherRecords:
+        counts.activities > 0 || counts.attachments > 0 || counts.followUps > 0,
     };
   }
 

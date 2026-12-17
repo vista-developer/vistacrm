@@ -13,8 +13,8 @@ import { isInScope } from '../common/authorization/owner-scope';
 import {
   BULK_TX_OPTIONS,
   HANDOVER_BATCH_SIZE,
-  REASSIGN_ENTITIES,
-  type ReassignEntity,
+  HANDOVER_ENTITIES,
+  type HandoverEntity,
 } from '../common/constants';
 import { isDeadlock } from '../common/db-helpers';
 import { describeError } from '../common/errors/describe-error';
@@ -22,6 +22,7 @@ import { fieldError } from '../common/errors/field-error';
 import { FORBIDDEN_MESSAGE } from '../common/guards/permission.guard';
 import type { AuthUser } from '../common/types/auth-user';
 import { ContactsService } from '../contacts/contacts.service';
+import { FollowUpsService } from '../follow-ups/follow-ups.service';
 import { DealsService } from '../deals/deals.service';
 import { LeadsService } from '../leads/leads.service';
 import type { Prisma } from '../generated/prisma/client';
@@ -36,7 +37,7 @@ import {
   type ReassignResult,
 } from './ownership.types';
 
-function canAssign(user: AuthUser, module: ReassignEntity): boolean {
+function canAssign(user: AuthUser, module: HandoverEntity): boolean {
   return (
     hasPermission(user, module, 'view') && hasPermission(user, module, 'assign')
   );
@@ -45,7 +46,7 @@ function canAssign(user: AuthUser, module: ReassignEntity): boolean {
 @Injectable()
 export class OwnershipService {
   private readonly logger = new Logger(OwnershipService.name);
-  private readonly domains: Record<ReassignEntity, OwnedRecords>;
+  private readonly domains: Record<HandoverEntity, OwnedRecords>;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -54,12 +55,14 @@ export class OwnershipService {
     private readonly contacts: ContactsService,
     leads: LeadsService,
     deals: DealsService,
+    private readonly followUps: FollowUpsService,
   ) {
     this.domains = {
       ACCOUNTS: accounts,
       CONTACTS: contacts,
       LEADS: leads,
       DEALS: deals,
+      TASKS: followUps,
     };
   }
 
@@ -97,8 +100,23 @@ export class OwnershipService {
       if (moved.length === 0) throw noRecordsMoved(entity, skipped);
       const contactsMoved = withContacts
         ? await this.contacts.reassignWithAccounts(tx, user, moved, newOwnerId)
-        : 0;
-      return { moved: moved.length, contactsMoved, skipped };
+        : [];
+      // The previous owner's open follow-ups follow the records (plan 15, 5.7).
+      await this.followUps.followRecords(tx, user, entity, moved, newOwnerId);
+      if (contactsMoved.length > 0) {
+        await this.followUps.followRecords(
+          tx,
+          user,
+          'CONTACTS',
+          contactsMoved,
+          newOwnerId,
+        );
+      }
+      return {
+        moved: moved.length,
+        contactsMoved: contactsMoved.length,
+        skipped,
+      };
     });
     this.logger.log(
       `[ownership:reassign] actor=${user.id} entity=${entity} to=${newOwnerId} moved=${result.moved} contacts=${result.contactsMoved} skipped=${result.skipped.length}`,
@@ -134,6 +152,9 @@ export class OwnershipService {
         newOwnerId,
         'HANDOVER',
       );
+      if (entity !== 'TASKS') {
+        await this.followUps.followRecords(tx, user, entity, moved, newOwnerId);
+      }
       const remaining = await domain.countOwned(tx, user, fromUserId);
       return { moved: moved.length, remaining };
     });
@@ -144,7 +165,7 @@ export class OwnershipService {
   }
 
   async ownedSummary(user: AuthUser, ownerId: string): Promise<OwnedSummary> {
-    const visible = REASSIGN_ENTITIES.filter(
+    const visible = HANDOVER_ENTITIES.filter(
       (entity) =>
         hasPermission(user, entity, 'view') && isInScope(user, entity, ownerId),
     );
@@ -159,7 +180,7 @@ export class OwnershipService {
         canMove: canAssign(user, entity),
       })),
     );
-    return { items, complete: visible.length === REASSIGN_ENTITIES.length };
+    return { items, complete: visible.length === HANDOVER_ENTITIES.length };
   }
 
   private async write<T>(

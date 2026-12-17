@@ -1,11 +1,13 @@
 import {
   Agreement01Icon,
   Building03Icon,
+  CheckListIcon,
   Coins01Icon,
   ContactBookIcon,
   DashboardSquare01Icon,
   KanbanIcon,
   Megaphone01Icon,
+  RepeatIcon,
   Settings01Icon,
   Target02Icon,
   Tag01Icon,
@@ -118,6 +120,12 @@ export const SETTINGS_ITEMS: NavItem[] = [
     requires: { module: "SETTINGS", action: "configure" },
   },
   {
+    label: "Follow-ups",
+    href: "/settings/follow-ups",
+    icon: RepeatIcon,
+    requires: { module: "SETTINGS", action: "configure" },
+  },
+  {
     label: "Roles",
     href: "/settings/roles",
     icon: UserShield01Icon,
@@ -175,6 +183,14 @@ export const NAV_ITEMS: NavItem[] = [
     requires: { module: "DEALS", action: "view" },
     mobilePrimary: true,
   },
+  {
+    label: "Follow-ups",
+    href: "/follow-ups",
+    icon: CheckListIcon,
+    tone: "violet",
+    requires: { module: "TASKS", action: "view" },
+    mobilePrimary: true,
+  },
   // Visible when any settings sub-page is visible; see visibleNavItems.
   {
     label: "Settings",
@@ -202,6 +218,7 @@ const PAGE_META: { href: string; meta: PageMeta }[] = [
   { href: "/companies", meta: { title: "Companies" } },
   { href: "/contacts", meta: { title: "Contacts" } },
   { href: "/deals", meta: { title: "Deals" } },
+  { href: "/follow-ups", meta: { title: "Follow-ups" } },
   { href: "/profile", meta: { title: "Profile" } },
   { href: "/settings", meta: { title: "Settings" } },
 ];

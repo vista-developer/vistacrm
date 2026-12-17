@@ -3,6 +3,7 @@ import { AccountsModule } from '../accounts/accounts.module';
 import { AuditModule } from '../audit/audit.module';
 import { ContactsModule } from '../contacts/contacts.module';
 import { DealsModule } from '../deals/deals.module';
+import { FollowUpPlanModule } from '../follow-up-plan/follow-up-plan.module';
 import { LeadSourcesModule } from '../lead-sources/lead-sources.module';
 import { TagsModule } from '../tags/tags.module';
 import { UsersModule } from '../users/users.module';
@@ -18,6 +19,7 @@ import { LeadsService } from './leads.service';
     LeadSourcesModule,
     UsersModule,
     AuditModule,
+    FollowUpPlanModule,
   ],
   controllers: [LeadsController],
   providers: [LeadsService],
