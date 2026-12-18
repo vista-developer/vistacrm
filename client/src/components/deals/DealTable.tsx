@@ -15,6 +15,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { NotSet } from "@/components/common/DetailFields";
+import { DealCatalogName } from "@/components/deals/DealCatalogName";
 import { MoneyValue } from "@/components/common/MoneyValue";
 import {
   SortHead,
@@ -194,6 +195,7 @@ export function DealTable({
                       <Badge variant="outline">Archived</Badge>
                     ) : null}
                   </div>
+                  <DealCatalogName item={deal.catalogItem} className="max-w-72" />
                 </TableCell>
                 {isVisible("company") ? (
                   <TableCell className="py-0">
@@ -256,6 +258,7 @@ export function DealTable({
                       amount={deal.amount}
                       currency={deal.currency}
                       interval={deal.billingInterval}
+                      vatMode={deal.amount === null ? undefined : deal.vatMode}
                       empty="No value yet"
                     />
                   </TableCell>

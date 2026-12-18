@@ -31,11 +31,14 @@ import {
   parseFollowUpPlanSetting,
   type FollowUpPlanSetting,
 } from './follow-up-plan';
+import { DEFAULT_VAT_RATE, parseVatSetting } from './vat';
 import type { FollowUpPlanDto } from './dto/follow-up-plan.dto';
 import type { CurrencySettings, FollowUpPlanSettings } from './settings.types';
 
 const KEY = 'CURRENCY';
 const PLAN_KEY = 'FOLLOW_UP_PLAN';
+const VAT_KEY = 'VAT';
+const MSG_VAT_LOAD_FAILED = 'Failed to load the VAT rate';
 const MSG_PLAN_LOAD_FAILED = 'Failed to load the follow-up settings';
 const MSG_PLAN_SAVE_FAILED = 'Failed to save the follow-up settings';
 const MSG_PLAN_CHANGED =
@@ -114,6 +117,30 @@ export class SettingsService {
 
   remove(user: AuthUser, code: string): Promise<CurrencySettings> {
     return this.change(user, 'remove', (setting) => turnOff(setting, code));
+  }
+
+  /**
+   * The VAT rate of a company as a percent string (`"5.00"`). A missing row
+   * gives the default; a value that does not parse is a 500 that names the
+   * key and company in the log.
+   */
+  async vatRate(
+    companyId: string,
+    db: SettingsDb = this.prisma,
+  ): Promise<string> {
+    const row = await db.setting.findUnique({
+      where: { companyId_key: { companyId, key: VAT_KEY } },
+      select: { value: true },
+    });
+    if (row === null) return DEFAULT_VAT_RATE;
+    const parsed = parseVatSetting(row.value);
+    if (parsed === null) {
+      this.logger.error(
+        `[settings:vatRate] invalid value key=${VAT_KEY} company=${companyId}`,
+      );
+      throw new InternalServerErrorException(MSG_VAT_LOAD_FAILED);
+    }
+    return parsed.rate;
   }
 
   // --- follow-up plan (plan 15, 5.4) -----------------------------------------

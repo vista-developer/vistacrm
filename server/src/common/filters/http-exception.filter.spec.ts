@@ -1,6 +1,7 @@
 import {
   ArgumentsHost,
   BadRequestException,
+  ConflictException,
   Logger,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -60,6 +61,21 @@ describe('HttpExceptionFilter', () => {
       success: false,
       error: 'bad',
       fieldErrors: { email: ['email must be an email'] },
+    });
+  });
+
+  it('keeps fieldErrors on a 409 such as a name already taken', () => {
+    const { status, body } = run(
+      new ConflictException({
+        message: 'A service with this name already exists',
+        fieldErrors: { name: ['A service with this name already exists'] },
+      }),
+    );
+    expect(status).toBe(409);
+    expect(body).toEqual({
+      success: false,
+      error: 'A service with this name already exists',
+      fieldErrors: { name: ['A service with this name already exists'] },
     });
   });
 

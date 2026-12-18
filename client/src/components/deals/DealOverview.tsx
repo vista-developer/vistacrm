@@ -11,6 +11,7 @@ import { TagBadge } from "@/components/common/TagBadge";
 import { DealLead } from "@/components/deals/DealLead";
 import { DealStageHistory } from "@/components/deals/DealStageHistory";
 import { MoneyValue } from "@/components/common/MoneyValue";
+import { VatSplitLine } from "@/components/catalog/VatSplitLine";
 import { usePermission } from "@/hooks/usePermission";
 import type { RecordFiles as RecordFilesState } from "@/hooks/useRecordFiles";
 import { BILLING_INTERVAL_LABEL, formatDay } from "@/lib/deals";
@@ -45,8 +46,36 @@ export function DealOverview({
                 amount={deal.amount}
                 currency={deal.currency}
                 interval={deal.billingInterval}
+                vatMode={deal.amount === null ? undefined : deal.vatMode}
                 empty="No value yet"
               />
+              {deal.netAmount !== null &&
+              deal.vatAmount !== null &&
+              deal.totalAmount !== null ? (
+                <VatSplitLine
+                  live={false}
+                  split={{
+                    net: deal.netAmount,
+                    vat: deal.vatAmount,
+                    total: deal.totalAmount,
+                  }}
+                  rate={deal.vatRate}
+                  currency={deal.currency}
+                  className="mt-0.5"
+                />
+              ) : null}
+            </Detail>
+            <Detail label="Service or package">
+              {deal.catalogItem ? (
+                <span className="wrap-anywhere">
+                  {deal.catalogItem.name}
+                  {deal.catalogItem.archived ? (
+                    <span className="text-muted-foreground"> (archived)</span>
+                  ) : null}
+                </span>
+              ) : (
+                <span className="text-muted-foreground">None</span>
+              )}
             </Detail>
             <Detail label="Currency">
               {deal.currency}

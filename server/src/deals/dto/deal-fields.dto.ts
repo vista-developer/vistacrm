@@ -24,19 +24,20 @@ import {
   collapseEach,
   collapseSpaces,
   emptyToNull,
+  lowerCaseId,
   tagIdentity,
 } from '../../common/transforms';
-import { BillingInterval, DealLostReason } from '../../generated/prisma/client';
+import {
+  BillingInterval,
+  DealLostReason,
+  VatMode,
+} from '../../generated/prisma/client';
+import { AMOUNT_PATTERN } from '../../common/money';
 import { SUPPORTED_CURRENCIES } from '../../settings/currencies';
 
-export const AMOUNT_PATTERN = /^\d{1,12}(\.\d{1,2})?$/;
 const AMOUNT_MESSAGE = 'Enter an amount like 12500 or 12500.50';
 const CURRENCY_MESSAGE = 'Choose one of the active currencies';
 const SUPPORTED_CODES: readonly string[] = Object.keys(SUPPORTED_CURRENCIES);
-
-function lowerCaseId({ value }: { value: unknown }): unknown {
-  return typeof value === 'string' ? value.toLowerCase() : value;
-}
 
 /**
  * Fields shared by a new deal and the deal of a lead conversion. A new deal
@@ -71,6 +72,22 @@ export class DealFieldsDto {
   @ValidateIf((_o, value) => value !== undefined)
   @IsEnum(BillingInterval)
   billingInterval?: BillingInterval;
+
+  /** Left out on create: ADDED. Null is rejected. */
+  @ValidateIf((_o, value) => value !== undefined)
+  @IsEnum(VatMode)
+  vatMode?: VatMode;
+
+  /** At most one of serviceId and packageId. Null: no link. */
+  @IsOptional()
+  @Transform(lowerCaseId)
+  @IsUUID('4')
+  serviceId?: string | null;
+
+  @IsOptional()
+  @Transform(lowerCaseId)
+  @IsUUID('4')
+  packageId?: string | null;
 }
 
 export class CreateDealDto extends DealFieldsDto {
@@ -140,6 +157,22 @@ export class UpdateDealDto {
   @IsEnum(BillingInterval)
   billingInterval?: BillingInterval;
 
+  /** Left out on create: ADDED. Null is rejected. */
+  @ValidateIf((_o, value) => value !== undefined)
+  @IsEnum(VatMode)
+  vatMode?: VatMode;
+
+  /** At most one of serviceId and packageId. Null: no link. */
+  @IsOptional()
+  @Transform(lowerCaseId)
+  @IsUUID('4')
+  serviceId?: string | null;
+
+  @IsOptional()
+  @Transform(lowerCaseId)
+  @IsUUID('4')
+  packageId?: string | null;
+
   @ValidateIf((_o, value) => value !== undefined)
   @Transform(lowerCaseId)
   @IsUUID('4')
@@ -182,4 +215,17 @@ export class MoveDealStageDto {
   @IsString()
   @MaxLength(DEAL_LOST_NOTE_MAX_LENGTH)
   lostNote?: string | null;
+}
+
+/** One line of the deal value preview: the same rules as a deal's value. */
+export class DealVatSplitDto {
+  @IsIn(SUPPORTED_CODES, { message: CURRENCY_MESSAGE })
+  currency!: string;
+
+  @IsString()
+  @Matches(AMOUNT_PATTERN, { message: AMOUNT_MESSAGE })
+  amount!: string;
+
+  @IsEnum(VatMode)
+  vatMode!: VatMode;
 }

@@ -2,7 +2,10 @@ import {
   PrismaClient,
   type BillingInterval,
   type DealLostReason,
+  type VatMode,
 } from '../../src/generated/prisma/client';
+import { splitVat } from '../../src/common/vat';
+import { DEFAULT_VAT_RATE, parseVatSetting } from '../../src/settings/vat';
 
 export type DevDealsSummary = {
   skipped: boolean;
@@ -22,6 +25,11 @@ type DevDeal = {
   amount?: string;
   currency: 'AED' | 'USD';
   billingInterval: BillingInterval;
+  // Default ADDED.
+  vatMode?: VatMode;
+  // Catalog link by normalized name (the starter services and dev packages). Left null when it is missing.
+  service?: string;
+  package?: string;
   // Days from now; negative is in the past.
   closeInDays?: number;
   lostReason?: DealLostReason;
@@ -41,6 +49,7 @@ const DEV_DEALS: DevDeal[] = [
     amount: '1000.00',
     currency: 'AED',
     billingInterval: 'MONTHLY',
+    service: 'accounting and bookkeeping',
     closeInDays: 21,
     owner: 0,
     daysAgo: 6,
@@ -87,6 +96,7 @@ const DEV_DEALS: DevDeal[] = [
     amount: '1800.00',
     currency: 'AED',
     billingInterval: 'MONTHLY',
+    vatMode: 'INCLUDED',
     closeInDays: 5,
     owner: 0,
     daysAgo: 30,
@@ -111,6 +121,7 @@ const DEV_DEALS: DevDeal[] = [
     amount: '950.00',
     currency: 'AED',
     billingInterval: 'MONTHLY',
+    package: 'starter',
     lostReason: 'PRICE_TOO_HIGH',
     owner: 0,
     daysAgo: 55,
@@ -158,6 +169,11 @@ export async function seedDevDeals(
         throw new Error('Seed admin user not found; run the core seed first');
       }
       const { id: adminId, companyId } = admin;
+      const vatSetting = await tx.setting.findUnique({
+        where: { companyId_key: { companyId, key: 'VAT' } },
+      });
+      const vatRate =
+        parseVatSetting(vatSetting?.value)?.rate ?? DEFAULT_VAT_RATE;
 
       const pipeline = await tx.pipeline.findFirst({
         where: { companyId, isDefault: true },
@@ -228,6 +244,34 @@ export async function seedDevDeals(
             ? null
             : new Date(Date.now() + def.closeInDays * DAY_MS);
 
+        // The Deal_vat_split CHECK refuses an amount without its split.
+        const vatMode = def.vatMode ?? 'ADDED';
+        const split = def.amount
+          ? splitVat(def.amount, vatMode, vatRate, def.currency)
+          : null;
+        const service = def.service
+          ? await tx.service.findUnique({
+              where: {
+                companyId_normalizedName: {
+                  companyId,
+                  normalizedName: def.service,
+                },
+              },
+              select: { id: true },
+            })
+          : null;
+        const pack = def.package
+          ? await tx.servicePackage.findUnique({
+              where: {
+                companyId_normalizedName: {
+                  companyId,
+                  normalizedName: def.package,
+                },
+              },
+              select: { id: true },
+            })
+          : null;
+
         await tx.deal.create({
           data: {
             id: def.id,
@@ -240,6 +284,12 @@ export async function seedDevDeals(
             pipelineId: pipeline.id,
             stageId: targetStageId,
             amount: def.amount ?? null,
+            vatMode,
+            vatRate: split ? vatRate : null,
+            netAmount: split?.net ?? null,
+            vatAmount: split?.vat ?? null,
+            serviceId: service?.id ?? null,
+            packageId: pack?.id ?? null,
             currency: def.currency,
             billingInterval: def.billingInterval,
             expectedCloseDate: closeDate

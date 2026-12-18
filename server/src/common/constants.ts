@@ -233,3 +233,16 @@ export const NOTIFICATION_TITLE_MAX_LENGTH = 200;
 export const NOTIFICATION_BODY_MAX_LENGTH = 1000;
 export const NOTIFICATION_LIST_DEFAULT_LIMIT = 20;
 export const NOTIFICATION_LIST_MAX_LIMIT = 50;
+
+/** Service catalog (plan 18, 5.8). */
+export const SERVICE_NAME_MAX_LENGTH = 120;
+export const SERVICE_CODE_MAX_LENGTH = 20;
+export const SERVICE_DESCRIPTION_MAX_LENGTH = 1000;
+export const PACKAGE_NAME_MAX_LENGTH = 60;
+export const PACKAGE_TAGLINE_MAX_LENGTH = 120;
+export const PACKAGE_LINE_NOTE_MAX_LENGTH = 120;
+export const CATALOG_SERVICES_MAX = 200;
+export const CATALOG_PACKAGES_MAX = 30;
+export const PACKAGE_SERVICES_MAX = 40;
+/** One price per billing period. */
+export const CATALOG_PRICES_MAX = 4;

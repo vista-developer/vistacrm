@@ -21,6 +21,7 @@ import {
 import { skipToken } from "@reduxjs/toolkit/query";
 import { toast } from "sonner";
 import { AccountSelect } from "@/components/accounts/AccountSelect";
+import { CatalogItemPicker } from "@/components/catalog/CatalogItemPicker";
 import { ScrollDialogContent } from "@/components/common/ScrollDialogContent";
 import { DatePicker } from "@/components/common/DatePicker";
 import { PhoneInput } from "@/components/common/PhoneInput";
@@ -46,6 +47,7 @@ import {
   currencyNotReady,
   type DealValueState,
 } from "@/components/deals/DealValueFields";
+import { useDealCatalogLink } from "@/hooks/useDealCatalogLink";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { usePermission } from "@/hooks/usePermission";
 import { isApiError } from "@/lib/api-error";
@@ -213,6 +215,7 @@ export function ConvertLeadDialog({
     amount: "",
     currency: "",
     billingInterval: "ONE_TIME",
+    vatMode: "ADDED",
   });
   const [dealDate, setDealDate] = useState("");
   const [search, setSearch] = useState(
@@ -220,6 +223,7 @@ export function ConvertLeadDialog({
   );
   const term = useDebouncedValue(search.trim().slice(0, MAX.search), 300);
   const [error, setError] = useState<string | null>(null);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
   const [errors, setErrors] = useState<FieldErrors>({});
   const pendingFocus = useRef<FieldKey | null>(null);
   const id = (key: string) => `${uid}-${key}`;
@@ -337,8 +341,7 @@ export function ConvertLeadDialog({
   const contactMode =
     contactPick ??
     (!canCreateContact || Boolean(contacts?.items.length) ? "existing" : "new");
-  const dealReady =
-    dealTitle.trim() !== "" && !currencyNotReady(dealValue);
+  const dealReady = dealTitle.trim() !== "" && !currencyNotReady(dealValue);
   const canSubmit =
     canCreateDeal &&
     destinationsReady &&
@@ -396,6 +399,13 @@ export function ConvertLeadDialog({
     });
   }, []);
 
+  // The deal's service or package and its fill rules (form state only).
+  const catalogLink = useDealCatalogLink({
+    initial: null,
+    value: dealValue,
+    patchValue: patchDealValue,
+  });
+
   function chooseAccount(mode: Mode, option: AccountOption | null = null) {
     setAccountPick(mode);
     setAccount(option);
@@ -439,6 +449,7 @@ export function ConvertLeadDialog({
     if (contactMode === "existing" && !contact) return;
     setError(null);
     setErrors({});
+    setCatalogError(null);
     const amount = dealValue.amount.trim();
     if (amount !== "" && !AMOUNT_PATTERN.test(amount)) {
       pendingFocus.current = "amount";
@@ -487,6 +498,8 @@ export function ConvertLeadDialog({
           amount: amount || undefined,
           currency: dealValue.currency,
           billingInterval: dealValue.billingInterval,
+          vatMode: dealValue.vatMode,
+          ...catalogLink.request,
           expectedCloseDate: dealDate || undefined,
         },
       }).unwrap();
@@ -507,7 +520,21 @@ export function ConvertLeadDialog({
               : DEAL_KEYS.includes(key) || contactMode === "new";
       const placed: FieldErrors = {};
       const rest: string[] = [];
-      const entries = Object.entries(failure.fieldErrors ?? {});
+      // Catalog errors go under the picker, as in the deal sheet.
+      const catalogMessages = [
+        ...(failure.fieldErrors?.["newDeal.serviceId"] ??
+          failure.fieldErrors?.serviceId ??
+          []),
+        ...(failure.fieldErrors?.["newDeal.packageId"] ??
+          failure.fieldErrors?.packageId ??
+          []),
+      ];
+      setCatalogError(
+        catalogMessages.length > 0 ? catalogMessages.join(". ") : null,
+      );
+      const entries = Object.entries(failure.fieldErrors ?? {}).filter(
+        ([path]) => !/(^|\.)(serviceId|packageId)$/.test(path),
+      );
       for (const [path, messages] of entries) {
         const key = toFieldKey(path);
         if (key && shown(key) && !placed[key]) placed[key] = messages.join(" ");
@@ -571,9 +598,8 @@ export function ConvertLeadDialog({
             className="text-ellipsis"
             aria-invalid={failed.length > 0 ? true : undefined}
             aria-describedby={
-              failed
-                .map((errorKey) => id(`${errorKey}-error`))
-                .join(" ") || undefined
+              failed.map((errorKey) => id(`${errorKey}-error`)).join(" ") ||
+              undefined
             }
           />
           <InputGroupAddon align="inline-end">
@@ -595,10 +621,7 @@ export function ConvertLeadDialog({
   const showLeadNote =
     (accountMode === "new" && readOnly.company) ||
     (contactMode === "new" &&
-      (readOnly.name ||
-        readOnly.jobTitle ||
-        readOnly.email ||
-        readOnly.phone));
+      (readOnly.name || readOnly.jobTitle || readOnly.email || readOnly.phone));
   const canSwitchAccount = canCreateAccount;
   const canSwitchContact = canCreateContact;
 
@@ -703,7 +726,9 @@ export function ConvertLeadDialog({
                   disabled={saving}
                   onClick={() => {
                     switched.current = "account";
-                    chooseAccount(accountMode === "existing" ? "new" : "existing");
+                    chooseAccount(
+                      accountMode === "existing" ? "new" : "existing",
+                    );
                   }}
                 >
                   {accountMode === "existing" ? "Create new" : "Use existing"}
@@ -1007,12 +1032,19 @@ export function ConvertLeadDialog({
                 {errorText("expectedCloseDate")}
               </div>
             </div>
+            <CatalogItemPicker
+              id={id("catalog-item")}
+              link={catalogLink}
+              billingInterval={dealValue.billingInterval}
+              error={catalogError ?? undefined}
+              disabled={saving}
+            />
             <DealValueFields
               idPrefix={uid}
               value={dealValue}
               errors={errors}
               disabled={saving}
-              onChange={patchDealValue}
+              onChange={catalogLink.onValueChange}
               gridClassName="grid-cols-2 sm:grid-cols-3"
             />
           </fieldset>

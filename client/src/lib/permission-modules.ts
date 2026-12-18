@@ -49,7 +49,8 @@ export const PERMISSION_MODULE_META: Record<PermissionModule, ModuleMeta> = {
   },
   CATALOG: {
     label: "Catalog",
-    description: "Services and packages. Scope does not apply",
+    description:
+      "Services, packages and default prices. Edit changes default prices. View lets staff pick them on deals. Scope does not apply",
     group: "Delivery",
   },
   REMINDERS: {

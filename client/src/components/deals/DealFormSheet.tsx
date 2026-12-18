@@ -40,6 +40,7 @@ import {
   toTagRequest,
   type TagPickerValue,
 } from "@/components/common/TagPicker";
+import { CatalogItemPicker } from "@/components/catalog/CatalogItemPicker";
 import {
   DealContactSelect,
   type DealContactOption,
@@ -49,6 +50,7 @@ import {
   currencyNotReady,
   type DealValueState,
 } from "@/components/deals/DealValueFields";
+import { useDealCatalogLink } from "@/hooks/useDealCatalogLink";
 import { usePermission } from "@/hooks/usePermission";
 import { DEAL_TAGS_MAX, DEAL_TITLE_MAX_LENGTH } from "@/lib/constants";
 import {
@@ -56,6 +58,7 @@ import {
   NO_COMPANY_ACCESS,
   NO_CONTACT_ACCESS,
 } from "@/lib/deals";
+import { isApiError } from "@/lib/api-error";
 import { applyApiError } from "@/lib/form-errors";
 import { can } from "@/lib/permissions";
 import { useGetMeQuery } from "@/store/api/authApi";
@@ -70,8 +73,10 @@ import type {
   AssigneeOption,
   BillingInterval,
   CreateDealRequest,
+  DealCatalogLink,
   DealDetail,
   UpdateDealRequest,
+  VatMode,
 } from "@/types";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -96,6 +101,7 @@ const dealSchema = z.object({
     ),
   currency: z.string(),
   billingInterval: z.custom<BillingInterval>(),
+  vatMode: z.custom<VatMode>(),
   expectedCloseDate: z
     .string()
     .refine((v) => v === "" || DATE_RE.test(v), "Enter a valid date"),
@@ -116,6 +122,7 @@ const EMPTY: DealFormValues = {
   amount: "",
   currency: "",
   billingInterval: "ONE_TIME",
+  vatMode: "ADDED",
   expectedCloseDate: "",
   tags: [],
   owner: null,
@@ -126,6 +133,7 @@ const API_FIELDS = [
   "amount",
   "currency",
   "billingInterval",
+  "vatMode",
   "expectedCloseDate",
   "accountId",
   "primaryContactId",
@@ -146,6 +154,7 @@ function toFormValues(deal: DealDetail): DealFormValues {
     amount: deal.amount ?? "",
     currency: deal.currency,
     billingInterval: deal.billingInterval,
+    vatMode: deal.vatMode,
     expectedCloseDate: deal.expectedCloseDate ?? "",
     tags: deal.tags.map((t) => ({ id: t.id, name: t.name, color: t.color })),
     owner: null,
@@ -158,12 +167,15 @@ const textOrNull = (value: string): string | null =>
 function toCreateRequest(
   v: DealFormValues,
   myId: string | undefined,
+  link: DealCatalogLink,
 ): CreateDealRequest {
   const request: CreateDealRequest = {
     title: v.title.trim(),
     accountId: v.account?.id ?? "",
     currency: v.currency,
     billingInterval: v.billingInterval,
+    vatMode: v.vatMode,
+    ...link,
   };
   const amount = textOrNull(v.amount);
   if (amount !== null) request.amount = amount;
@@ -179,14 +191,16 @@ function toUpdateRequest(
   v: DealFormValues,
   base: DealFormValues,
   lockedLinks: boolean,
+  link: DealCatalogLink,
 ): UpdateDealRequest {
-  const request: UpdateDealRequest = {};
+  const request: UpdateDealRequest = { ...link };
   if (v.title.trim() !== base.title.trim()) request.title = v.title.trim();
   if (v.amount.trim() !== base.amount.trim())
     request.amount = textOrNull(v.amount);
   if (v.currency !== base.currency) request.currency = v.currency;
   if (v.billingInterval !== base.billingInterval)
     request.billingInterval = v.billingInterval;
+  if (v.vatMode !== base.vatMode) request.vatMode = v.vatMode;
   if (v.expectedCloseDate !== base.expectedCloseDate)
     request.expectedCloseDate = v.expectedCloseDate || null;
   if (!lockedLinks) {
@@ -225,6 +239,7 @@ function DealForm({
   const requesting = creating || updating;
   const submitting = useRef(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
 
   const canChooseOwner =
     !editing &&
@@ -293,6 +308,7 @@ function DealForm({
   const amount = useWatch({ control, name: "amount" });
   const currency = useWatch({ control, name: "currency" });
   const billingInterval = useWatch({ control, name: "billingInterval" });
+  const vatMode = useWatch({ control, name: "vatMode" });
   const tags = useWatch({ control, name: "tags" });
   const owner = useWatch({ control, name: "owner" });
 
@@ -301,7 +317,7 @@ function DealForm({
     if (!editing && myself && owner === null) setValue("owner", myself);
   }, [editing, myself, owner, setValue]);
 
-  const value: DealValueState = { amount, currency, billingInterval };
+  const value: DealValueState = { amount, currency, billingInterval, vatMode };
   const patchValue = useCallback(
     (patch: Partial<DealValueState>) => {
       for (const [key, next] of Object.entries(patch)) {
@@ -313,6 +329,13 @@ function DealForm({
     },
     [setValue, clearErrors],
   );
+
+  // The catalog link and its fill rules. Picking fills the value fields through `patchValue`.
+  const catalogLink = useDealCatalogLink({
+    initial: deal?.catalogItem ?? null,
+    value,
+    patchValue,
+  });
 
   const [moreOpen, setMoreOpen] = useState(base.tags.length > 0);
   const moreHasError = Boolean(errors.tags || errors.owner);
@@ -326,9 +349,15 @@ function DealForm({
     if (submitting.current) return;
     submitting.current = true;
     setFormError(null);
+    setCatalogError(null);
     try {
       if (deal) {
-        const request = toUpdateRequest(values, base, linksLocked);
+        const request = toUpdateRequest(
+          values,
+          base,
+          linksLocked,
+          catalogLink.request,
+        );
         if (Object.keys(request).length === 0) {
           onClose();
           return;
@@ -338,13 +367,20 @@ function DealForm({
         onClose();
       } else {
         const created = await createDeal(
-          toCreateRequest(values, me?.user.id),
+          toCreateRequest(values, me?.user.id, catalogLink.request),
         ).unwrap();
         toast.success(`${created.title} added`);
         onClose();
         onCreated?.(created);
       }
     } catch (err) {
+      const catalogMessage = isApiError(err)
+        ? (err.fieldErrors?.serviceId ?? err.fieldErrors?.packageId)
+        : undefined;
+      if (catalogMessage) {
+        setCatalogError(catalogMessage.join(". "));
+        return;
+      }
       applyApiError<DealFormValues>(err, {
         setError,
         setFormError,
@@ -485,6 +521,14 @@ function DealForm({
             ) : null}
           </div>
 
+          <CatalogItemPicker
+            id="deal-catalog-item"
+            link={catalogLink}
+            billingInterval={billingInterval}
+            error={catalogError ?? undefined}
+            disabled={isLoading}
+          />
+
           <DealValueFields
             idPrefix="deal"
             value={value}
@@ -495,7 +539,7 @@ function DealForm({
             }}
             disabled={isLoading}
             keepCurrency={deal?.currency}
-            onChange={patchValue}
+            onChange={catalogLink.onValueChange}
           />
 
           <Field data-invalid={errors.expectedCloseDate ? true : undefined}>

@@ -6,6 +6,7 @@ import {
   Injectable,
   InternalServerErrorException,
   Logger,
+  OnModuleInit,
   NotFoundException,
   PreconditionFailedException,
 } from '@nestjs/common';
@@ -14,6 +15,13 @@ import { diffFields, diffTagsById } from '../audit/audit-diff';
 import { AuditService } from '../audit/audit.service';
 import { AUDIT_FIELD_ALLOW_LIST, type Via } from '../audit/audit.types';
 import type { HistoryQueryDto } from '../audit/dto/history-query.dto';
+import {
+  CatalogUsageRegistry,
+  type CatalogUsageCounts,
+  type CatalogUsageIds,
+} from '../catalog/catalog-usage.registry';
+import { CatalogService } from '../catalog/catalog.service';
+import type { CatalogRefs } from '../catalog/catalog.types';
 import { hasPermission } from '../common/authorization/has-permission';
 import {
   MSG_UNDO_GONE,
@@ -32,6 +40,8 @@ import {
 } from '../common/constants';
 import { hasCode, isDeadlock, p2002Targets } from '../common/db-helpers';
 import { describeError } from '../common/errors/describe-error';
+import { assertAmountFits, normalizeAmount } from '../common/money';
+import { splitVat } from '../common/vat';
 import { FORBIDDEN_MESSAGE } from '../common/guards/permission.guard';
 import type { AuthUser } from '../common/types/auth-user';
 import type { RecordAccess } from '../common/types/record-access';
@@ -52,14 +62,28 @@ import {
 } from '../pipelines/pipelines.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
+import { currencyDecimals } from '../settings/currencies';
+import { DEFAULT_VAT_RATE } from '../settings/vat';
 import { toTagRef } from '../tags/tag-color';
 import { TagsService } from '../tags/tags.service';
 import { UsersService } from '../users/users.service';
 import { resolveStageMove } from './deal-stage';
-import { resolveCreateMoney, resolveUpdateMoney } from './deal-money';
+import {
+  assertCanChangeLink,
+  linkValue,
+  resolveLink,
+} from './deal-catalog-link';
+import {
+  resolveCreateMoney,
+  resolveCreateVat,
+  resolveUpdateMoney,
+  resolveUpdateVat,
+  type DealMoneyUpdate,
+} from './deal-money';
 import type {
   CreateDealDto,
   DealFieldsDto,
+  DealVatSplitDto,
   MoveDealStageDto,
   UpdateDealDto,
 } from './dto/deal-fields.dto';
@@ -71,14 +95,17 @@ import type {
 } from './dto/list-deals.dto';
 import type {
   DealBoard,
+  DealCatalogItem,
   DealDetail,
   DealListItem,
   DealStageMove,
 } from './deals.types';
+import type { VatSplitResult } from '../catalog/catalog.types';
 
 const MODULE = PermissionModule.DEALS;
 const CONTACTS_MODULE = PermissionModule.CONTACTS;
 const ACCOUNTS_MODULE = PermissionModule.ACCOUNTS;
+const CATALOG_MODULE = PermissionModule.CATALOG;
 
 const MSG_NOT_FOUND = 'Deal not found';
 const MSG_ARCHIVED_CHANGES = 'Unarchive this deal before changing it';
@@ -135,7 +162,10 @@ const DETAIL_INCLUDE = {
 
 type ListRecord = Prisma.DealGetPayload<{ include: typeof LIST_INCLUDE }>;
 type DetailRecord = Prisma.DealGetPayload<{ include: typeof DETAIL_INCLUDE }>;
-type DealDb = Pick<Prisma.TransactionClient, 'deal'>;
+type DealDb = Pick<
+  Prisma.TransactionClient,
+  'deal' | 'service' | 'servicePackage'
+>;
 type LockedDeal = {
   archivedAt: Date | null;
   accountId: string;
@@ -182,7 +212,7 @@ function bump(previous: Date): Date {
 }
 
 @Injectable()
-export class DealsService implements OwnedRecords, RecordAccess {
+export class DealsService implements OwnedRecords, RecordAccess, OnModuleInit {
   private readonly logger = new Logger(DealsService.name);
 
   constructor(
@@ -194,7 +224,66 @@ export class DealsService implements OwnedRecords, RecordAccess {
     private readonly pipelines: PipelinesService,
     private readonly settings: SettingsService,
     private readonly audit: AuditService,
+    private readonly catalog: CatalogService,
+    private readonly catalogUsage: CatalogUsageRegistry,
   ) {}
+
+  /** Deals count as "in use" for the catalog's delete check (plan 18, 5.4). */
+  onModuleInit(): void {
+    this.catalogUsage.register({
+      key: 'deals',
+      count: (db, companyId, ids) => this.countCatalogLinks(db, companyId, ids),
+    });
+  }
+
+  /** Grouped count of deals of the company by catalog link, archived deals included. */
+  async countCatalogLinks(
+    db: Pick<Prisma.TransactionClient, 'deal'>,
+    companyId: string,
+    ids: CatalogUsageIds,
+  ): Promise<CatalogUsageCounts> {
+    const count = async (
+      by: 'serviceId' | 'packageId',
+      list: readonly string[],
+    ): Promise<Map<string, number>> => {
+      if (list.length === 0) return new Map();
+      const rows = await db.deal.groupBy({
+        by: [by],
+        where: { companyId, [by]: { in: [...list] } },
+        _count: { _all: true },
+      });
+      return new Map(
+        rows.flatMap((row) => {
+          const id = row[by];
+          const n = typeof row._count === 'object' ? (row._count._all ?? 0) : 0;
+          return id === null ? [] : [[id, n] as const];
+        }),
+      );
+    };
+    const [services, packages] = await Promise.all([
+      count('serviceId', ids.serviceIds),
+      count('packageId', ids.packageIds),
+    ]);
+    return { services, packages };
+  }
+
+  /** Pure preview for the deal value fields: reads no deal, writes nothing. */
+  async previewVat(
+    user: AuthUser,
+    dto: DealVatSplitDto,
+  ): Promise<VatSplitResult> {
+    try {
+      const rate = await this.settings.vatRate(user.companyId);
+      const amount = normalizeAmount(dto.amount);
+      assertAmountFits(amount, dto.currency);
+      return {
+        vatRate: rate,
+        lines: [splitVat(amount, dto.vatMode, rate, dto.currency)],
+      };
+    } catch (error) {
+      throw this.fail('previewVat', error, MSG_LOAD_FAILED);
+    }
+  }
 
   // --- OwnedRecords (reassign and handover) ----------------------------------
 
@@ -283,7 +372,7 @@ export class DealsService implements OwnedRecords, RecordAccess {
 
   /** The deal as a lead conversion shows it; null without DEALS view or scope. */
   async conversionRef(
-    db: DealDb,
+    db: Pick<Prisma.TransactionClient, 'deal'>,
     user: AuthUser,
     id: string,
   ): Promise<ConversionRef | null> {
@@ -506,8 +595,9 @@ export class DealsService implements OwnedRecords, RecordAccess {
           include: LIST_INCLUDE,
         }),
       ]);
+      const refs = await this.catalogRefs(this.prisma, user, rows);
       return {
-        items: rows.map((row) => this.toListItem(user, row)),
+        items: rows.map((row) => this.toListItem(user, row, refs)),
         total,
         page: query.page,
         limit: query.limit,
@@ -555,6 +645,7 @@ export class DealsService implements OwnedRecords, RecordAccess {
               where: { ...this.scopeWhere(user), id: { in: ids } },
               include: LIST_INCLUDE,
             });
+      const refs = await this.catalogRefs(this.prisma, user, cards);
       const byId = new Map(cards.map((row) => [row.id, row]));
       const totalOf = new Map(
         totals.map((row) => [
@@ -567,7 +658,7 @@ export class DealsService implements OwnedRecords, RecordAccess {
           stage,
           items: (columnIds[index] ?? []).flatMap((row) => {
             const card = byId.get(row.id);
-            return card ? [this.toListItem(user, card)] : [];
+            return card ? [this.toListItem(user, card, refs)] : [];
           }),
           total: totalOf.get(stage.id) ?? 0,
         })),
@@ -675,7 +766,24 @@ export class DealsService implements OwnedRecords, RecordAccess {
   ): Promise<{ id: string }> {
     const options = await this.settings.currencies(user.companyId, tx);
     const money = resolveCreateMoney(input, options);
+    const link = resolveLink(
+      { serviceId: null, packageId: null },
+      { serviceId: input.serviceId, packageId: input.packageId },
+    );
+    assertCanChangeLink(
+      link.changed,
+      hasPermission(user, CATALOG_MODULE, 'view'),
+    );
+    const rate =
+      money.amount === null
+        ? DEFAULT_VAT_RATE
+        : await this.settings.vatRate(user.companyId, tx);
+    const vat = resolveCreateVat(money, input.vatMode, rate);
     const stage = await this.pipelines.lockFirstStage(tx, user.companyId);
+    // The new deal has no lock of its own yet; the catalog row is locked FOR SHARE.
+    if (link.target !== null) {
+      await this.catalog.lockPickable(tx, user.companyId, link.target, null);
+    }
     const created = await tx.deal.create({
       data: {
         companyId: user.companyId,
@@ -688,6 +796,12 @@ export class DealsService implements OwnedRecords, RecordAccess {
         stageId: stage.id,
         amount: money.amount,
         currency: money.currency,
+        vatMode: vat.vatMode,
+        vatRate: vat.vatRate,
+        netAmount: vat.netAmount,
+        vatAmount: vat.vatAmount,
+        serviceId: link.next.serviceId,
+        packageId: link.next.packageId,
         billingInterval: input.billingInterval ?? 'ONE_TIME',
         expectedCloseDate: toDate(input.expectedCloseDate),
       },
@@ -797,9 +911,15 @@ export class DealsService implements OwnedRecords, RecordAccess {
           next.title = dto.title;
           changes.push('title');
         }
+        let money: DealMoneyUpdate = {
+          currency: before.currency,
+          amount: before.amount?.toFixed(2) ?? null,
+          currencyChanged: false,
+          amountChanged: false,
+        };
         if (dto.currency !== undefined || dto.amount !== undefined) {
           const options = await this.settings.currencies(user.companyId, tx);
-          const money = resolveUpdateMoney(
+          money = resolveUpdateMoney(
             {
               currency: before.currency,
               amount: before.amount?.toFixed(2) ?? null,
@@ -817,6 +937,67 @@ export class DealsService implements OwnedRecords, RecordAccess {
             next.currency = money.currency;
             changes.push('currency');
           }
+        }
+        // The split is worked out again only when the amount, the currency or
+        // the VAT option changes; otherwise the stored one stays (plan 18, 5.3).
+        if (
+          dto.vatMode !== undefined ||
+          money.amountChanged ||
+          money.currencyChanged
+        ) {
+          const rate = await this.settings.vatRate(user.companyId, tx);
+          const vat = resolveUpdateVat(
+            {
+              vatMode: before.vatMode,
+              vatRate: before.vatRate?.toFixed(2) ?? null,
+              netAmount: before.netAmount?.toFixed(2) ?? null,
+              vatAmount: before.vatAmount?.toFixed(2) ?? null,
+            },
+            money,
+            dto.vatMode,
+            rate,
+          );
+          if (vat.vatModeChanged) {
+            data.vatMode = vat.vatMode;
+            next.vatMode = vat.vatMode;
+            changes.push('vatMode');
+          }
+          if (vat.splitChanged) {
+            data.vatRate = vat.vatRate;
+            data.netAmount = vat.netAmount;
+            data.vatAmount = vat.vatAmount;
+          }
+        }
+        const currentLink = {
+          serviceId: before.serviceId,
+          packageId: before.packageId,
+        };
+        const link = resolveLink(currentLink, {
+          serviceId: dto.serviceId,
+          packageId: dto.packageId,
+        });
+        if (link.changed) {
+          assertCanChangeLink(
+            true,
+            hasPermission(user, CATALOG_MODULE, 'view'),
+          );
+          // After the deal's own lock: the catalog row is locked FOR SHARE.
+          if (link.target !== null) {
+            await this.catalog.lockPickable(
+              tx,
+              user.companyId,
+              link.target,
+              before.serviceId !== null
+                ? { kind: 'SERVICE', id: before.serviceId }
+                : before.packageId !== null
+                  ? { kind: 'PACKAGE', id: before.packageId }
+                  : null,
+            );
+          }
+          data.serviceId = link.next.serviceId;
+          data.packageId = link.next.packageId;
+          next.catalogItem = linkValue(link.next);
+          changes.push('catalogItem');
         }
         if (dto.billingInterval !== undefined) {
           data.billingInterval = dto.billingInterval;
@@ -883,6 +1064,8 @@ export class DealsService implements OwnedRecords, RecordAccess {
             amount: before.amount?.toFixed(2) ?? null,
             currency: before.currency,
             billingInterval: before.billingInterval,
+            vatMode: before.vatMode,
+            catalogItem: linkValue(currentLink),
             expectedCloseDate: dateOnly(before.expectedCloseDate),
             accountId: before.accountId,
             primaryContactId: before.primaryContactId,
@@ -1223,10 +1406,52 @@ export class DealsService implements OwnedRecords, RecordAccess {
       include: DETAIL_INCLUDE,
     });
     if (!record) throw new NotFoundException(MSG_NOT_FOUND);
-    return this.toDetail(user, record);
+    const refs = await this.catalogRefs(db, user, [record]);
+    return this.toDetail(user, record, refs);
   }
 
-  private toListItem(user: AuthUser, record: ListRecord): DealListItem {
+  /** Current names of the linked items of a page: one query per kind, not per deal. */
+  private catalogRefs(
+    db: DealDb,
+    user: AuthUser,
+    rows: readonly { serviceId: string | null; packageId: string | null }[],
+  ): Promise<CatalogRefs> {
+    const serviceIds = new Set<string>();
+    const packageIds = new Set<string>();
+    for (const row of rows) {
+      if (row.serviceId !== null) serviceIds.add(row.serviceId);
+      if (row.packageId !== null) packageIds.add(row.packageId);
+    }
+    return this.catalog.refs(
+      user.companyId,
+      { serviceIds: [...serviceIds], packageIds: [...packageIds] },
+      db,
+    );
+  }
+
+  private catalogItemOf(
+    record: { serviceId: string | null; packageId: string | null },
+    refs: CatalogRefs,
+  ): DealCatalogItem | null {
+    const link =
+      record.serviceId !== null
+        ? ({ kind: 'SERVICE', id: record.serviceId } as const)
+        : record.packageId !== null
+          ? ({ kind: 'PACKAGE', id: record.packageId } as const)
+          : null;
+    if (link === null) return null;
+    const ref = (link.kind === 'SERVICE' ? refs.services : refs.packages).get(
+      link.id,
+    );
+    // The row is gone only if a delete raced this read; show nothing then.
+    return ref ? { ...link, name: ref.name, archived: ref.archived } : null;
+  }
+
+  private toListItem(
+    user: AuthUser,
+    record: ListRecord,
+    refs: CatalogRefs,
+  ): DealListItem {
     const archived = record.archivedAt !== null;
     const canEdit = hasPermission(user, MODULE, 'edit') && !archived;
     const canDelete = hasPermission(user, MODULE, 'delete');
@@ -1242,12 +1467,23 @@ export class DealsService implements OwnedRecords, RecordAccess {
       hasPermission(user, CONTACTS_MODULE, 'view') &&
       isInScope(user, CONTACTS_MODULE, person.ownerId);
 
+    const places = currencyDecimals(record.currency) ?? 2;
     return {
       id: record.id,
       title: record.title,
       amount: record.amount?.toFixed(2) ?? null,
       currency: record.currency,
       billingInterval: record.billingInterval,
+      vatMode: record.vatMode,
+      vatRate: record.vatRate?.toFixed(2) ?? null,
+      // The split in the currency's own decimals (JPY 952, not 952.00).
+      netAmount: record.netAmount?.toFixed(places) ?? null,
+      vatAmount: record.vatAmount?.toFixed(places) ?? null,
+      totalAmount:
+        record.netAmount !== null && record.vatAmount !== null
+          ? record.netAmount.plus(record.vatAmount).toFixed(places)
+          : null,
+      catalogItem: this.catalogItemOf(record, refs),
       expectedCloseDate: dateOnly(record.expectedCloseDate),
       stage: record.stage,
       account: accountVisible
@@ -1287,8 +1523,15 @@ export class DealsService implements OwnedRecords, RecordAccess {
     };
   }
 
-  private toDetail(user: AuthUser, record: DetailRecord): DealDetail {
-    return { ...this.toListItem(user, record), createdBy: record.createdBy };
+  private toDetail(
+    user: AuthUser,
+    record: DetailRecord,
+    refs: CatalogRefs,
+  ): DealDetail {
+    return {
+      ...this.toListItem(user, record, refs),
+      createdBy: record.createdBy,
+    };
   }
 
   private fail(

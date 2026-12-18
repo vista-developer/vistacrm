@@ -70,6 +70,8 @@ const LABELS: Record<ReassignEntity, Record<string, string>> = {
     amount: "Value",
     currency: "Currency",
     billingInterval: "Billing period",
+    vatMode: "VAT",
+    catalogItem: "Service or package",
     expectedCloseDate: "Expected close date",
     accountId: "Company",
     primaryContactId: "Contact",
@@ -115,6 +117,10 @@ function display(field: string, value: HistoryValue, hidden?: true) {
       BILLING_INTERVAL_LABEL[value as keyof typeof BILLING_INTERVAL_LABEL] ??
       value
     );
+  if (field === "vatMode") return value === "INCLUDED" ? "included" : "added";
+  // Stored as "SERVICE:<id>" or "PACKAGE:<id>", never the name.
+  if (field === "catalogItem")
+    return value.startsWith("PACKAGE:") ? "a package" : "a service";
   if (field === "lostReason")
     return (
       DEAL_LOST_REASON_LABEL[value as keyof typeof DEAL_LOST_REASON_LABEL] ??
@@ -189,25 +195,28 @@ export function HistoryEntry({
               ? ` and deleted ${deletedNames.format(
                   (["ACCOUNT", "CONTACT", "DEAL"] as const)
                     .filter((kind) => row.deletedKinds.includes(kind))
-                    .map((kind, i) => `${i === 0 ? "the " : ""}${DELETED_NOUN[kind]}`),
+                    .map(
+                      (kind, i) =>
+                        `${i === 0 ? "the " : ""}${DELETED_NOUN[kind]}`,
+                    ),
                 )}`
               : ""
           }`
         : row.action === "ACTIVITY_EDITED"
-        ? `edited ${activity}`
-        : row.action === "ACTIVITY_DELETED"
-          ? `deleted ${activity}`
-          : row.action === "FILE_ADDED"
-            ? `added ${file}`
-            : row.action === "FILE_RENAMED"
-              ? `renamed ${file}`
-              : row.action === "FILE_DELETED"
-                ? `deleted ${file}`
-              : row.action === "REASSIGNED"
-                ? `changed the assignment from ${from} to ${to}${suffix}`
-                : row.action === "UPDATED"
-                  ? `edited ${fieldNames.format(changes.map(({ field }) => labels[field]))}`
-                  : `${row.action.toLowerCase()} this ${ENTITY_NOUN[entity]}`;
+          ? `edited ${activity}`
+          : row.action === "ACTIVITY_DELETED"
+            ? `deleted ${activity}`
+            : row.action === "FILE_ADDED"
+              ? `added ${file}`
+              : row.action === "FILE_RENAMED"
+                ? `renamed ${file}`
+                : row.action === "FILE_DELETED"
+                  ? `deleted ${file}`
+                  : row.action === "REASSIGNED"
+                    ? `changed the assignment from ${from} to ${to}${suffix}`
+                    : row.action === "UPDATED"
+                      ? `edited ${fieldNames.format(changes.map(({ field }) => labels[field]))}`
+                      : `${row.action.toLowerCase()} this ${ENTITY_NOUN[entity]}`;
 
   return (
     <TimelineRow
@@ -234,7 +243,12 @@ export function HistoryEntry({
                 <span aria-hidden="true"> → </span>
                 <span className="sr-only"> to </span>
                 <span className="text-foreground">
-                  {display(change.field, change.to, change.toHidden)}
+                  {change.field === "catalogItem" &&
+                  typeof change.from === "string" &&
+                  typeof change.to === "string" &&
+                  change.from.split(":")[0] === change.to.split(":")[0]
+                    ? `another ${change.to.startsWith("PACKAGE:") ? "package" : "service"}`
+                    : display(change.field, change.to, change.toHidden)}
                 </span>
               </dd>
             </div>

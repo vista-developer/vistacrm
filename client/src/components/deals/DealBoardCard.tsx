@@ -7,6 +7,7 @@ import { Alert02Icon } from "@hugeicons/core-free-icons";
 import { useDraggable } from "@dnd-kit/core";
 import { Badge } from "@/components/ui/badge";
 import { MoneyValue } from "@/components/common/MoneyValue";
+import { DealCatalogName } from "@/components/deals/DealCatalogName";
 import { TagBadge } from "@/components/common/TagBadge";
 import {
   DealActionsMenu,
@@ -95,6 +96,7 @@ function CardBody({
             {deal.account?.name ?? NO_COMPANY_ACCESS}
             {deal.account?.archived ? " (archived)" : null}
           </div>
+          <DealCatalogName item={deal.catalogItem} />
         </div>
         {menu}
       </div>
@@ -103,6 +105,7 @@ function CardBody({
           amount={deal.amount}
           currency={deal.currency}
           interval={deal.billingInterval}
+          vatMode={deal.amount === null ? undefined : deal.vatMode}
           empty="No value yet"
           className={deal.amount === null ? "text-xs font-normal" : undefined}
         />

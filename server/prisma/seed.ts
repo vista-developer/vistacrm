@@ -5,6 +5,7 @@ import { readSeedEnv, runSeed, SeedEnvError } from './seed/run-seed';
 import { seedDevAccounts } from './seed/seed-dev-accounts';
 import { seedDevActivities } from './seed/seed-dev-activities';
 import { seedDevContacts } from './seed/seed-dev-contacts';
+import { seedDevCatalog } from './seed/seed-dev-catalog';
 import { seedDevDeals } from './seed/seed-dev-deals';
 import { seedDevFollowUps } from './seed/seed-dev-follow-ups';
 import { seedDevLeads } from './seed/seed-dev-leads';
@@ -37,6 +38,10 @@ async function main(): Promise<void> {
     console.log(
       `  currency setting: ${s.currencySettingCreated ? 'created' : 'skipped, exists'}`,
     );
+    console.log(
+      `  vat setting: ${s.vatSettingCreated ? 'created' : 'skipped, exists'}`,
+    );
+    console.log(`  services: ${s.servicesCreated} created`);
     console.log(`  reminder rules: ${s.reminderRulesCreated} created`);
     console.log(`  lead sources: ${s.leadSourcesCreated} created`);
     console.log(
@@ -59,6 +64,12 @@ async function main(): Promise<void> {
       l.skipped
         ? '  dev leads: skipped (production)'
         : `  dev leads: ${l.leadsCreated} created, ${l.leadsExisting} existing, ${l.leadsSkippedNoSource} skipped (no source); notes: ${l.notesCreated} created; tag links: ${l.tagLinksCreated} created`,
+    );
+    const dc = await seedDevCatalog(prisma, s.adminEmail);
+    console.log(
+      dc.skipped
+        ? '  dev catalog: skipped (production, or no services)'
+        : `  dev catalog: ${dc.serviceRowsPriced} services priced; packages: ${dc.packagesCreated} created, ${dc.packagesExisting} existing`,
     );
     const dl = await seedDevDeals(prisma, s.adminEmail);
     console.log(

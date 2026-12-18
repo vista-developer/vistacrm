@@ -11,6 +11,7 @@ import {
   DEFAULT_ROLE_CODE,
   PERMISSION_MODULES,
 } from './built-in-roles';
+import { seedServices } from './catalog';
 import { seedLeadSources } from './lead-sources';
 import { seedPipeline } from './pipeline';
 import { seedReminderRules } from './seed-reminder-rules';
@@ -37,6 +38,8 @@ export type SeedSummary = {
   leadSourcesCreated: number;
   pipelineCreated: boolean;
   currencySettingCreated: boolean;
+  vatSettingCreated: boolean;
+  servicesCreated: number;
   reminderRulesCreated: number;
 };
 
@@ -224,7 +227,12 @@ export async function runSeed(
       const leadSources = await seedLeadSources(tx, companyId);
       const pipeline = await seedPipeline(tx, companyId);
       const settings = await seedSettings(tx, companyId);
-      const reminderRules = await seedReminderRules(tx, companyId, companyCreated);
+      const services = await seedServices(tx, companyId);
+      const reminderRules = await seedReminderRules(
+        tx,
+        companyId,
+        companyCreated,
+      );
 
       return {
         companyId,
@@ -239,6 +247,8 @@ export async function runSeed(
         leadSourcesCreated: leadSources.created,
         pipelineCreated: pipeline.created,
         currencySettingCreated: settings.currencyCreated,
+        vatSettingCreated: settings.vatCreated,
+        servicesCreated: services.created,
         reminderRulesCreated: reminderRules.created,
       };
     },

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AccountsModule } from '../accounts/accounts.module';
 import { AuditModule } from '../audit/audit.module';
+import { CatalogModule } from '../catalog/catalog.module';
 import { ContactsModule } from '../contacts/contacts.module';
 import { PipelinesModule } from '../pipelines/pipelines.module';
 import { SettingsModule } from '../settings/settings.module';
@@ -19,6 +20,7 @@ import { DealsService } from './deals.service';
     PipelinesModule,
     SettingsModule,
     AuditModule,
+    CatalogModule,
   ],
   controllers: [DealsController],
   providers: [DealsService],

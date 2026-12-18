@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect } from "react";
+import { VatModeField } from "@/components/catalog/VatModeField";
+import { VatSplitLine } from "@/components/catalog/VatSplitLine";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -11,11 +13,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useVatPreview } from "@/hooks/useVatPreview";
 import { BILLING_INTERVALS, BILLING_INTERVAL_LABEL } from "@/lib/deals";
 import { currencyLabel } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { useListCurrencyOptionsQuery } from "@/store/api/settingsApi";
-import type { BillingInterval } from "@/types";
+import type { BillingInterval, VatMode } from "@/types";
 
 export type DealValueState = {
   /** Decimal text as typed. */
@@ -23,6 +26,8 @@ export type DealValueState = {
   /** Empty until the active currencies have loaded and the default was filled in. */
   currency: string;
   billingInterval: BillingInterval;
+  /** Whether the value has VAT added on top or already inside it. */
+  vatMode: VatMode;
 };
 
 export type DealValueErrors = Partial<
@@ -60,6 +65,13 @@ export function DealValueFields({
 }) {
   const options = useListCurrencyOptionsQuery();
   const { data } = options;
+  // The server works out net, VAT and total; nothing is calculated here.
+  const preview = useVatPreview({
+    mode: "deal",
+    currency: value.currency,
+    lines: [{ key: "value", amount: value.amount, vatMode: value.vatMode }],
+  });
+  const split = preview.get("value");
 
   // A new deal starts in the default currency.
   useEffect(() => {
@@ -213,6 +225,21 @@ export function DealValueFields({
             </FieldError>
           ) : null}
         </Field>
+      </div>
+      <div className="grid gap-1.5">
+        <VatModeField
+          label="the value"
+          value={value.vatMode}
+          disabled={disabled}
+          onChange={(vatMode) => onChange({ vatMode })}
+        />
+        <VatSplitLine
+          split={split.split}
+          rate={preview.rate}
+          currency={value.currency}
+          pending={split.pending}
+          failed={split.failed}
+        />
       </div>
       {showHint ? (
         <p id={`${amountId}-hint`} className="text-xs text-muted-foreground">

@@ -37,6 +37,7 @@ export const TAG_TYPES = [
   "ServiceCycle",
   "Service",
   "ServicePackage",
+  "CatalogOptions",
   "ReminderRule",
   "Client",
   "Lead",
@@ -74,6 +75,17 @@ export const DEAL_BOARD_LIMITS = [25, 50, 100] as const;
 // Mirrors server constants (feature 12).
 export const STAGE_NAME_MAX_LENGTH = 40;
 export const PIPELINE_STAGES_MAX = 20;
+
+// Mirrors server constants (feature 18).
+export const SERVICE_NAME_MAX_LENGTH = 120;
+export const SERVICE_CODE_MAX_LENGTH = 20;
+export const SERVICE_DESCRIPTION_MAX_LENGTH = 1000;
+export const PACKAGE_NAME_MAX_LENGTH = 60;
+export const PACKAGE_TAGLINE_MAX_LENGTH = 120;
+export const PACKAGE_LINE_NOTE_MAX_LENGTH = 120;
+export const CATALOG_SERVICES_MAX = 200;
+export const CATALOG_PACKAGES_MAX = 30;
+export const PACKAGE_SERVICES_MAX = 40;
 
 export const ACCOUNT_INDUSTRIES = [
   { value: "TRADING", label: "Trading" },

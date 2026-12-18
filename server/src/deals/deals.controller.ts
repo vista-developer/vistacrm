@@ -18,11 +18,13 @@ import type { AuthUser } from '../common/types/auth-user';
 import { PermissionModule } from '../generated/prisma/client';
 import {
   CreateDealDto,
+  DealVatSplitDto,
   MoveDealStageDto,
   UpdateDealDto,
 } from './dto/deal-fields.dto';
 import { DealBoardDto, ListDealsDto } from './dto/list-deals.dto';
 import { DealsService } from './deals.service';
+import type { VatSplitResult } from '../catalog/catalog.types';
 import type {
   DealBoard,
   DealDetail,
@@ -71,6 +73,17 @@ export class DealsController {
     @Query() query: HistoryQueryDto,
   ): Promise<Paginated<DealStageMove>> {
     return this.deals.stageHistory(user, id, query);
+  }
+
+  // Pure calculation for the value fields; declared before the ':id' routes.
+  @Post('vat-split')
+  @HttpCode(200)
+  @RequirePermission(PermissionModule.DEALS, 'view')
+  vatSplit(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: DealVatSplitDto,
+  ): Promise<VatSplitResult> {
+    return this.deals.previewVat(user, dto);
   }
 
   @Post()

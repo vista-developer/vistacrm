@@ -5,12 +5,14 @@ import type {
   DealBoardParams,
   DealDetail,
   DealListItem,
+  DealVatSplitRequest,
   DealStageMove,
   HistoryParams,
   ListDealsParams,
   MoveDealStageRequest,
   Paginated,
   UpdateDealRequest,
+  VatSplitResult,
 } from "@/types";
 
 const DEAL_LIST = { type: "Deal", id: "LIST" } as const;
@@ -19,6 +21,20 @@ const TAG_OPTIONS = { type: "Tag", id: "OPTIONS" } as const;
 const OWNED = { type: "User", id: "OWNED" } as const;
 
 const CURRENCY_SETTING = { type: "Setting", id: "CURRENCY" } as const;
+/** Every deal read shows the catalog item's current name, so a catalog change refreshes them all. */
+const DEAL_CATALOG = { type: "Deal", id: "CATALOG" } as const;
+/** The catalog lists count the deals that use an item. */
+const CATALOG_USAGE = [
+  { type: "Service", id: "LIST" } as const,
+  { type: "ServicePackage", id: "LIST" } as const,
+];
+
+/** The usage counts change only when the request touches the catalog link. */
+function usageTags(link: { serviceId?: unknown; packageId?: unknown } | undefined) {
+  return link && (link.serviceId !== undefined || link.packageId !== undefined)
+    ? CATALOG_USAGE
+    : [];
+}
 
 export const dealsApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
@@ -26,6 +42,7 @@ export const dealsApi = baseApi.injectEndpoints({
       query: (params) => ({ url: "/deals", params: params ?? undefined }),
       providesTags: (result) => [
         DEAL_LIST,
+        DEAL_CATALOG,
         ...(result?.items.map(({ id }) => ({ type: "Deal" as const, id })) ??
           []),
       ],
@@ -38,6 +55,7 @@ export const dealsApi = baseApi.injectEndpoints({
       }),
       providesTags: (result) => [
         DEAL_LIST,
+        DEAL_CATALOG,
         ...(result?.columns.flatMap((column) =>
           column.items.map(({ id }) => ({ type: "Deal" as const, id })),
         ) ?? []),
@@ -45,7 +63,10 @@ export const dealsApi = baseApi.injectEndpoints({
     }),
     getDeal: builder.query<DealDetail, string>({
       query: (id) => `/deals/${id}`,
-      providesTags: (_result, _error, id) => [{ type: "Deal", id }],
+      providesTags: (_result, _error, id) => [
+        { type: "Deal", id },
+        DEAL_CATALOG,
+      ],
     }),
     listDealStageHistory: builder.query<
       Paginated<DealStageMove>,
@@ -61,7 +82,13 @@ export const dealsApi = baseApi.injectEndpoints({
     }),
     createDeal: builder.mutation<DealDetail, CreateDealRequest>({
       query: (body) => ({ url: "/deals", method: "POST", body }),
-      invalidatesTags: [DEAL_LIST, OWNED, TAG_OPTIONS, CURRENCY_SETTING],
+      invalidatesTags: (_result, _error, body) => [
+        DEAL_LIST,
+        OWNED,
+        TAG_OPTIONS,
+        CURRENCY_SETTING,
+        ...usageTags(body),
+      ],
     }),
     updateDeal: builder.mutation<
       DealDetail,
@@ -72,11 +99,12 @@ export const dealsApi = baseApi.injectEndpoints({
         method: "PATCH",
         body,
       }),
-      invalidatesTags: (_result, _error, { id }) => [
+      invalidatesTags: (_result, _error, { id, body }) => [
         { type: "Deal", id },
         DEAL_LIST,
         TAG_OPTIONS,
         CURRENCY_SETTING,
+        ...usageTags(body),
       ],
     }),
     /** `expectedUpdatedAt` is the If-Match precondition (Undo sends it). */
@@ -99,6 +127,11 @@ export const dealsApi = baseApi.injectEndpoints({
         { type: "DealStageHistory", id },
         ...(error ? [{ type: "Pipeline", id: "OPTIONS" } as const] : []),
       ],
+    }),
+    /** A pure calculation by the server for the value fields. No tags; nothing is stored. */
+    previewDealVat: builder.query<VatSplitResult, DealVatSplitRequest>({
+      query: (body) => ({ url: "/deals/vat-split", method: "POST", body }),
+      keepUnusedDataFor: 30,
     }),
     archiveDeal: builder.mutation<DealDetail, string>({
       query: (id) => ({
@@ -138,6 +171,7 @@ export const {
   useListDealStageHistoryQuery,
   useCreateDealMutation,
   useUpdateDealMutation,
+  usePreviewDealVatQuery,
   useMoveDealStageMutation,
   useArchiveDealMutation,
   useUnarchiveDealMutation,

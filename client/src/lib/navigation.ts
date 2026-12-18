@@ -1,5 +1,6 @@
 import {
   Agreement01Icon,
+  Briefcase01Icon,
   Building03Icon,
   CheckListIcon,
   Coins01Icon,
@@ -8,6 +9,7 @@ import {
   KanbanIcon,
   Megaphone01Icon,
   Notification03Icon,
+  PackageIcon,
   RepeatIcon,
   Settings01Icon,
   Target02Icon,
@@ -113,6 +115,18 @@ export const SETTINGS_ITEMS: NavItem[] = [
     href: "/settings/pipelines",
     icon: KanbanIcon,
     requires: { module: "DEALS", action: "configure" },
+  },
+  {
+    label: "Services",
+    href: "/settings/services",
+    icon: Briefcase01Icon,
+    requires: { module: "CATALOG", action: "view" },
+  },
+  {
+    label: "Packages",
+    href: "/settings/packages",
+    icon: PackageIcon,
+    requires: { module: "CATALOG", action: "view" },
   },
   {
     label: "Currencies",

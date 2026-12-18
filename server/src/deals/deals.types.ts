@@ -2,6 +2,7 @@ import type { AccountRef } from '../accounts/accounts.types';
 import type {
   BillingInterval,
   DealLostReason,
+  VatMode,
 } from '../generated/prisma/client';
 import type { StageRef } from '../pipelines/pipelines.types';
 import type { TagRef } from '../tags/tags.types';
@@ -12,9 +13,18 @@ export type {
   AccountRef,
   BillingInterval,
   DealLostReason,
+  VatMode,
   StageRef,
   TagRef,
   UserRef,
+};
+
+/** The linked service or package, by its current name (a link, not a copy). */
+export type DealCatalogItem = {
+  kind: 'SERVICE' | 'PACKAGE';
+  id: string;
+  name: string;
+  archived: boolean;
 };
 
 /** Mirrored in client/src/types/index.ts. */
@@ -25,6 +35,16 @@ export type DealListItem = {
   amount: string | null;
   currency: string;
   billingInterval: BillingInterval;
+  /** Whether `amount` is the net (ADDED) or the total (INCLUDED). */
+  vatMode: VatMode;
+  /** Percent, two decimals; null exactly when amount is null. */
+  vatRate: string | null;
+  /** The revenue figure; forecasts sum this, never amount. */
+  netAmount: string | null;
+  vatAmount: string | null;
+  /** netAmount + vatAmount, computed on read. */
+  totalAmount: string | null;
+  catalogItem: DealCatalogItem | null;
   /** YYYY-MM-DD. */
   expectedCloseDate: string | null;
   stage: StageRef;

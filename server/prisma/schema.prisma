@@ -50,30 +50,35 @@ model Company {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
-  roles               CompanyRole[]
-  rolePermissions     RolePermission[]
-  users               User[]
-  teams               Team[]
-  refreshSessions     RefreshSession[]
-  passwordResetTokens PasswordResetToken[]
-  accounts            Account[]
-  contacts            Contact[]
-  tags                Tag[]
-  entityTags          EntityTag[]
-  auditLogs           AuditLog[]
-  leadSources         LeadSource[]
-  leads               Lead[]
-  activities          Activity[]
-  attachments         Attachment[]
-  pipelines           Pipeline[]
-  pipelineStages      PipelineStage[]
-  deals               Deal[]
-  followUps           FollowUp[]
-  dealStageHistory    DealStageHistory[]
-  settings            Setting[]
-  reminderRules       ReminderRule[]
-  reminderEvents      ReminderEvent[]
-  notifications       Notification[]
+  roles                CompanyRole[]
+  rolePermissions      RolePermission[]
+  users                User[]
+  teams                Team[]
+  refreshSessions      RefreshSession[]
+  passwordResetTokens  PasswordResetToken[]
+  accounts             Account[]
+  contacts             Contact[]
+  tags                 Tag[]
+  entityTags           EntityTag[]
+  auditLogs            AuditLog[]
+  leadSources          LeadSource[]
+  leads                Lead[]
+  activities           Activity[]
+  attachments          Attachment[]
+  pipelines            Pipeline[]
+  pipelineStages       PipelineStage[]
+  deals                Deal[]
+  followUps            FollowUp[]
+  dealStageHistory     DealStageHistory[]
+  settings             Setting[]
+  reminderRules        ReminderRule[]
+  reminderEvents       ReminderEvent[]
+  notifications        Notification[]
+  services             Service[]
+  servicePrices        ServicePrice[]
+  servicePackages      ServicePackage[]
+  servicePackagePrices ServicePackagePrice[]
+  packageServices      PackageService[]
 }
 
 model CompanyRole {
@@ -138,34 +143,36 @@ model User {
   createdAt          DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
 
-  company              Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  companyRole          CompanyRole          @relation(fields: [companyRoleId], references: [id], onDelete: Restrict)
-  team                 Team?                @relation("TeamMembers", fields: [teamId], references: [id], onDelete: SetNull)
-  reportingManager     User?                @relation("UserReportingManager", fields: [reportingManagerId], references: [id], onDelete: Restrict)
-  directReports        User[]               @relation("UserReportingManager")
-  managedTeams         Team[]               @relation("TeamManager")
-  refreshSessions      RefreshSession[]
-  passwordResetTokens  PasswordResetToken[]
-  ownedAccounts        Account[]            @relation("AccountOwner")
-  createdAccounts      Account[]            @relation("AccountCreator")
-  ownedContacts        Contact[]            @relation("ContactOwner")
-  createdContacts      Contact[]            @relation("ContactCreator")
-  createdTags          Tag[]                @relation("TagCreator")
-  auditActions         AuditLog[]           @relation("AuditActor")
-  createdLeadSources   LeadSource[]         @relation("LeadSourceCreator")
-  ownedLeads           Lead[]               @relation("LeadOwner")
-  createdLeads         Lead[]               @relation("LeadCreator")
-  activities           Activity[]           @relation("ActivityAuthor")
-  uploadedAttachments  Attachment[]         @relation("AttachmentUploader")
-  ownedDeals           Deal[]               @relation("DealOwner")
-  createdDeals         Deal[]               @relation("DealCreator")
-  dealStageChanges     DealStageHistory[]   @relation("DealStageChanger")
-  assignedFollowUps    FollowUp[]           @relation("FollowUpAssignee")
-  createdFollowUps     FollowUp[]           @relation("FollowUpCreator")
-  closedFollowUps      FollowUp[]           @relation("FollowUpCloser")
-  createdReminderRules ReminderRule[]       @relation("ReminderRuleCreator")
-  reminderEvents       ReminderEvent[]      @relation("ReminderRecipient")
-  notifications        Notification[]       @relation("NotificationUser")
+  company                Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  companyRole            CompanyRole          @relation(fields: [companyRoleId], references: [id], onDelete: Restrict)
+  team                   Team?                @relation("TeamMembers", fields: [teamId], references: [id], onDelete: SetNull)
+  reportingManager       User?                @relation("UserReportingManager", fields: [reportingManagerId], references: [id], onDelete: Restrict)
+  directReports          User[]               @relation("UserReportingManager")
+  managedTeams           Team[]               @relation("TeamManager")
+  refreshSessions        RefreshSession[]
+  passwordResetTokens    PasswordResetToken[]
+  ownedAccounts          Account[]            @relation("AccountOwner")
+  createdAccounts        Account[]            @relation("AccountCreator")
+  ownedContacts          Contact[]            @relation("ContactOwner")
+  createdContacts        Contact[]            @relation("ContactCreator")
+  createdTags            Tag[]                @relation("TagCreator")
+  auditActions           AuditLog[]           @relation("AuditActor")
+  createdLeadSources     LeadSource[]         @relation("LeadSourceCreator")
+  ownedLeads             Lead[]               @relation("LeadOwner")
+  createdLeads           Lead[]               @relation("LeadCreator")
+  activities             Activity[]           @relation("ActivityAuthor")
+  uploadedAttachments    Attachment[]         @relation("AttachmentUploader")
+  ownedDeals             Deal[]               @relation("DealOwner")
+  createdDeals           Deal[]               @relation("DealCreator")
+  dealStageChanges       DealStageHistory[]   @relation("DealStageChanger")
+  assignedFollowUps      FollowUp[]           @relation("FollowUpAssignee")
+  createdFollowUps       FollowUp[]           @relation("FollowUpCreator")
+  closedFollowUps        FollowUp[]           @relation("FollowUpCloser")
+  createdReminderRules   ReminderRule[]       @relation("ReminderRuleCreator")
+  reminderEvents         ReminderEvent[]      @relation("ReminderRecipient")
+  notifications          Notification[]       @relation("NotificationUser")
+  createdServices        Service[]            @relation("ServiceCreator")
+  createdServicePackages ServicePackage[]     @relation("ServicePackageCreator")
 
   @@index([companyId, isActive])
   @@index([companyRoleId])
@@ -397,6 +404,8 @@ enum AuditEntity {
   SETTING
   FOLLOW_UP
   REMINDER_RULE
+  SERVICE
+  SERVICE_PACKAGE
 }
 
 // Sources that code must be able to find whatever they are renamed to.
@@ -705,8 +714,19 @@ model Deal {
   primaryContactId  String?         @db.Uuid
   pipelineId        String          @db.Uuid
   stageId           String          @db.Uuid
-  // Price of ONE billing period. Null: not known yet.
+  // Price of ONE billing period, as typed: net when vatMode = ADDED, the total when INCLUDED.
+  // Null: not known yet.
   amount            Decimal?        @db.Decimal(14, 2)
+  vatMode           VatMode         @default(ADDED)
+  // Set by the server whenever amount is set; null exactly when amount is null (raw CHECK Deal_vat_split).
+  // The rate used (percent, "5.00"), kept so a later rate change never alters a stored split.
+  vatRate           Decimal?        @db.Decimal(5, 2)
+  // Revenue figure. Forecasts and reports sum this, never amount or the total.
+  netAmount         Decimal?        @db.Decimal(14, 2)
+  vatAmount         Decimal?        @db.Decimal(14, 2)
+  // At most one catalog item (raw CHECK Deal_one_catalog_item). Restrict: a linked item cannot be deleted.
+  serviceId         String?         @db.Uuid
+  packageId         String?         @db.Uuid
   // No default here: the service fills it from the CURRENCY setting.
   currency          String          @db.Char(3)
   billingInterval   BillingInterval @default(ONE_TIME)
@@ -727,6 +747,8 @@ model Deal {
   pipeline       Pipeline           @relation(fields: [pipelineId], references: [id], onDelete: Restrict)
   // Two columns, so a stage of another pipeline is impossible.
   stage          PipelineStage      @relation(fields: [stageId, pipelineId], references: [id, pipelineId], onDelete: Restrict)
+  service        Service?           @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  package        ServicePackage?    @relation(fields: [packageId], references: [id], onDelete: Restrict)
   stageHistory   DealStageHistory[]
   tags           EntityTag[]
   sourceLead     Lead?              @relation("ConvertedDeal")
@@ -741,6 +763,8 @@ model Deal {
   @@index([accountId])
   @@index([primaryContactId])
   @@index([stageId, pipelineId])
+  @@index([serviceId])
+  @@index([packageId])
 }
 
 // Append-only: a database trigger rejects UPDATE, DELETE and TRUNCATE.
@@ -1003,5 +1027,134 @@ model Notification {
 
   @@unique([userId, dedupeKey])
   @@index([userId, createdAt])
+  @@index([companyId])
+}
+
+// Whether a price's VAT is added on top of it or already inside it.
+enum VatMode {
+  ADDED // amount is net; VAT = amount x rate; total = amount + VAT
+  INCLUDED // amount is the total; net = amount / (1 + rate); VAT = amount - net
+}
+
+model Service {
+  id               String          @id @default(uuid()) @db.Uuid
+  companyId        String          @db.Uuid
+  // Display name, trimmed, spaces collapsed. Unique per company ignoring case, archived ones included.
+  name             String
+  // Lowercase of name.
+  normalizedName   String
+  // Optional short code, upper case (for example "VAT-Q"). Unique per company when set (raw partial index).
+  code             String?
+  // Plain text. Quotations copy it as the line's default description.
+  description      String?
+  // How often the work is done. Billing is separate.
+  defaultFrequency BillingInterval
+  // Order in lists and pickers. Ties sort by name, so no unique index.
+  position         Int
+  // Raised by every edit; a PATCH must send the version it read.
+  version          Int             @default(1)
+  archivedAt       DateTime?       @db.Timestamptz(3)
+  // Null: from the starter list.
+  createdById      String?         @db.Uuid
+  createdAt        DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime        @updatedAt @db.Timestamptz(3)
+
+  company   Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  createdBy User?            @relation("ServiceCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  prices    ServicePrice[]
+  packages  PackageService[]
+  deals     Deal[]
+
+  @@unique([companyId, normalizedName])
+  @@index([companyId, archivedAt, position])
+  @@index([createdById])
+}
+
+// The default price of a service bought on its own, for one billing period. No row: not offered that way.
+model ServicePrice {
+  id        String          @id @default(uuid()) @db.Uuid
+  companyId String          @db.Uuid
+  serviceId String          @db.Uuid
+  interval  BillingInterval
+  // Each price has its own currency so price lists in other currencies need no change later.
+  currency  String          @db.Char(3)
+  // The figure as typed: net when vatMode = ADDED, the total when INCLUDED.
+  amount    Decimal         @db.Decimal(14, 2)
+  vatMode   VatMode         @default(ADDED)
+  createdAt DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime        @updatedAt @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  service Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@unique([serviceId, interval, currency])
+  @@index([companyId])
+}
+
+model ServicePackage {
+  id             String    @id @default(uuid()) @db.Uuid
+  companyId      String    @db.Uuid
+  // "Starter"; unique per company ignoring case.
+  name           String
+  normalizedName String
+  // One line under the name: "For new companies".
+  tagline        String?
+  position       Int
+  version        Int       @default(1)
+  archivedAt     DateTime? @db.Timestamptz(3)
+  createdById    String?   @db.Uuid
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(3)
+
+  company   Company               @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  createdBy User?                 @relation("ServicePackageCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  prices    ServicePackagePrice[]
+  services  PackageService[]
+  deals     Deal[]
+
+  @@unique([companyId, normalizedName])
+  @@index([companyId, archivedAt, position])
+  @@index([createdById])
+}
+
+// The package's own default price per period. Same shape and rules as ServicePrice.
+model ServicePackagePrice {
+  id        String          @id @default(uuid()) @db.Uuid
+  companyId String          @db.Uuid
+  packageId String          @db.Uuid
+  interval  BillingInterval
+  currency  String          @db.Char(3)
+  amount    Decimal         @db.Decimal(14, 2)
+  vatMode   VatMode         @default(ADDED)
+  createdAt DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime        @updatedAt @db.Timestamptz(3)
+
+  company Company        @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  package ServicePackage @relation(fields: [packageId], references: [id], onDelete: Cascade)
+
+  @@unique([packageId, interval, currency])
+  @@index([companyId])
+}
+
+// One line of a package. included = false shows as "not included" when packages are compared.
+model PackageService {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @db.Uuid
+  packageId String   @db.Uuid
+  serviceId String   @db.Uuid
+  included  Boolean  @default(true)
+  // "Up to 50 invoices a month".
+  note      String?
+  // Order inside the package.
+  position  Int
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  company Company        @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  package ServicePackage @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  // Restrict: a service in a package cannot be deleted.
+  service Service        @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+
+  @@unique([packageId, serviceId])
+  @@index([serviceId])
   @@index([companyId])
 }

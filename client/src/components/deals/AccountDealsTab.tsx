@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/table";
 import { PermissionGate } from "@/components/auth/PermissionGate";
 import { NotSet } from "@/components/common/DetailFields";
+import { DealCatalogName } from "@/components/deals/DealCatalogName";
 import { ListPagination } from "@/components/common/ListPagination";
 import { MoneyValue } from "@/components/common/MoneyValue";
 import { ArchiveDealDialog } from "@/components/deals/ArchiveDealDialog";
@@ -170,7 +171,7 @@ export function AccountDealsTab({
               );
               return (
                 <TableRow key={deal.id} className="h-11">
-                  <TableCell className="py-0">
+                  <TableCell className="py-1">
                     <span className="flex items-center gap-1.5">
                       <Link
                         href={`/deals/${deal.id}`}
@@ -183,6 +184,7 @@ export function AccountDealsTab({
                         <Badge variant="outline">Archived</Badge>
                       ) : null}
                     </span>
+                    <DealCatalogName item={deal.catalogItem} className="max-w-56" />
                   </TableCell>
                   <TableCell className="py-0">
                     <StageBadge
@@ -196,6 +198,7 @@ export function AccountDealsTab({
                       amount={deal.amount}
                       currency={deal.currency}
                       interval={deal.billingInterval}
+                      vatMode={deal.amount === null ? undefined : deal.vatMode}
                       empty="No value yet"
                     />
                   </TableCell>

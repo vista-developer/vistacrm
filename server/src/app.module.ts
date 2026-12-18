@@ -11,6 +11,7 @@ import { createValidationPipe } from './common/validation.pipe';
 import { PermissionGuard } from './common/guards/permission.guard';
 import { ActivitiesModule } from './activities/activities.module';
 import { AttachmentsModule } from './attachments/attachments.module';
+import { CatalogModule } from './catalog/catalog.module';
 import { ConversionModule } from './conversion/conversion.module';
 import { DealsModule } from './deals/deals.module';
 import { FollowUpsModule } from './follow-ups/follow-ups.module';
@@ -38,6 +39,7 @@ import { UsersModule } from './users/users.module';
     SettingsModule,
     AccountsModule,
     ContactsModule,
+    CatalogModule,
     DealsModule,
     LeadsModule,
     ConversionModule,

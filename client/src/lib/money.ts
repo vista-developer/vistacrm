@@ -85,3 +85,36 @@ export function currencyLabel(code: string): string {
   const name = currencyName(code);
   return name === code ? code : `${code} · ${name}`;
 }
+
+const exactFormatters = new Map<string, DecimalFormatter>();
+
+/**
+ * "AED 476.19" and "AED 500.00": like `formatMoney`, but the digits after the point stay exactly
+ * as the server sent them (the currency's decimals), so net, VAT and total line up. Still a
+ * string all the way to Intl.
+ */
+export function formatMoneyExact(amount: string, currency: string): string {
+  const decimals = amount.includes(".") ? amount.split(".")[1].length : 0;
+  const key = `${currency}:${decimals}`;
+  try {
+    let known = exactFormatters.get(key);
+    if (!known) {
+      known = formatter({
+        style: "currency",
+        currency,
+        currencyDisplay: "code",
+        minimumFractionDigits: decimals,
+        maximumFractionDigits: decimals,
+      });
+      exactFormatters.set(key, known);
+    }
+    return known.format(amount);
+  } catch {
+    return `${currency} ${amount}`;
+  }
+}
+
+/** A VAT rate for display: "5.00" becomes "5", "7.50" stays "7.5". Text only. */
+export function formatRate(rate: string): string {
+  return rate.includes(".") ? rate.replace(/\.?0+$/, "") : rate;
+}

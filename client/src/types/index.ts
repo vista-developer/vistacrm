@@ -930,6 +930,16 @@ export type DealListItem = {
   amount: string | null;
   currency: string;
   billingInterval: BillingInterval;
+  /** Whether `amount` has VAT added on top or already inside it (feature 18). */
+  vatMode: VatMode;
+  /** Percent as text ("5.00"); null when there is no amount. All figures below come from the server. */
+  vatRate: string | null;
+  /** The revenue figure. */
+  netAmount: string | null;
+  vatAmount: string | null;
+  totalAmount: string | null;
+  /** The catalog item's current name (a link, not a copy). */
+  catalogItem: DealCatalogItem | null;
   /** YYYY-MM-DD. */
   expectedCloseDate: string | null;
   stage: StageRef;
@@ -1001,10 +1011,18 @@ export type DealFields = {
   amount: string | null;
   currency: string;
   billingInterval: BillingInterval;
+  vatMode: VatMode;
   expectedCloseDate: string | null;
 };
 
-export type CreateDealRequest = Partial<Omit<DealFields, "title">> & {
+/** Catalog link. At most one of the two; on update `null` clears and `undefined` keeps. */
+export type DealCatalogLink = {
+  serviceId?: string | null;
+  packageId?: string | null;
+};
+
+export type CreateDealRequest = Partial<Omit<DealFields, "title">> &
+  DealCatalogLink & {
   title: string;
   accountId: string;
   primaryContactId?: string | null;
@@ -1014,7 +1032,8 @@ export type CreateDealRequest = Partial<Omit<DealFields, "title">> & {
   tagNames?: string[];
 };
 
-export type UpdateDealRequest = Partial<DealFields> & {
+export type UpdateDealRequest = Partial<DealFields> &
+  DealCatalogLink & {
   accountId?: string;
   primaryContactId?: string | null;
   tagIds?: string[];
@@ -1022,9 +1041,10 @@ export type UpdateDealRequest = Partial<DealFields> & {
 };
 
 /** What lead conversion sends to create the deal in the same step. */
-export type NewDealRequest = Partial<Omit<DealFields, "title">> & {
-  title: string;
-};
+export type NewDealRequest = Partial<Omit<DealFields, "title">> &
+  DealCatalogLink & {
+    title: string;
+  };
 
 export type MoveDealStageRequest = {
   stageId: string;
@@ -1248,4 +1268,142 @@ export type UnreadNotifications = {
   count: number;
   /** The newest unread one, for the pop-up message. */
   latest: Pick<NotificationItem, "id" | "title" | "link" | "createdAt"> | null;
+};
+
+// Service catalog (feature 18). Mirrors section 4.3 of plans/18-service-catalog.md.
+export type VatMode = "ADDED" | "INCLUDED";
+
+/** All strings with the currency's decimals ("476.19"); never numbers. Worked out by the server. */
+export type VatSplit = { net: string; vat: string; total: string };
+
+/** `vatRate` is percent as text ("5.00"). Deals: one line. */
+export type VatSplitResult = { vatRate: string; lines: VatSplit[] };
+
+export type CatalogPrice = {
+  interval: BillingInterval;
+  currency: string;
+  /** As typed, two decimals ("1500.00"). */
+  amount: string;
+  vatMode: VatMode;
+  split: VatSplit;
+};
+
+export type ServiceItem = {
+  id: string;
+  name: string;
+  code: string | null;
+  description: string | null;
+  defaultFrequency: BillingInterval;
+  currency: string;
+  prices: CatalogPrice[];
+  archivedAt: string | null;
+  version: number;
+  updatedAt: string;
+  usage: { packages: number; deals: number };
+  actions: { edit: boolean; archive: boolean; delete: boolean };
+};
+
+export type PackageLine = {
+  serviceId: string;
+  name: string;
+  defaultFrequency: BillingInterval;
+  archived: boolean;
+  included: boolean;
+  note: string | null;
+};
+
+export type SeparatePrice = {
+  interval: BillingInterval;
+  currency: string;
+  net: string;
+};
+
+export type ServicePackageItem = {
+  id: string;
+  name: string;
+  tagline: string | null;
+  currency: string;
+  prices: CatalogPrice[];
+  services: PackageLine[];
+  separatePrices: SeparatePrice[];
+  archivedAt: string | null;
+  version: number;
+  updatedAt: string;
+  usage: { deals: number };
+  actions: { edit: boolean; archive: boolean; delete: boolean };
+};
+
+export type CatalogOption = {
+  kind: "SERVICE" | "PACKAGE";
+  id: string;
+  name: string;
+  code: string | null;
+  defaultFrequency: BillingInterval | null;
+  currency: string;
+  prices: CatalogPrice[];
+};
+
+export type CatalogOptions = {
+  vatRate: string;
+  services: CatalogOption[];
+  packages: CatalogOption[];
+};
+
+export type DealCatalogItem = {
+  kind: "SERVICE" | "PACKAGE";
+  id: string;
+  name: string;
+  archived: boolean;
+};
+
+export type CatalogPriceInput = {
+  interval: BillingInterval;
+  amount: string;
+  vatMode: VatMode;
+};
+
+export type ListCatalogParams = { archived?: boolean };
+
+export type CreateServiceRequest = {
+  name: string;
+  code?: string | null;
+  description?: string | null;
+  defaultFrequency: BillingInterval;
+  currency?: string;
+  prices?: CatalogPriceInput[];
+};
+
+/** `prices`, when sent, replaces all of them. */
+export type UpdateServiceRequest = Partial<CreateServiceRequest> & {
+  version: number;
+};
+
+export type PackageLineInput = {
+  serviceId: string;
+  included: boolean;
+  note?: string | null;
+};
+
+export type CreatePackageRequest = {
+  name: string;
+  tagline?: string | null;
+  currency?: string;
+  prices?: CatalogPriceInput[];
+  services: PackageLineInput[];
+};
+
+/** `services`, when sent, replaces the lines. */
+export type UpdatePackageRequest = Partial<CreatePackageRequest> & {
+  version: number;
+};
+
+export type CatalogVatSplitRequest = {
+  currency: string;
+  lines: { amount: string; vatMode: VatMode }[];
+};
+
+export type DealVatSplitRequest = {
+  currency: string;
+  amount: string;
+  vatMode: VatMode;
 };

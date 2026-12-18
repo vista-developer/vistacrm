@@ -1,0 +1,91 @@
+import type { BillingInterval, VatMode } from '../generated/prisma/client';
+import type { VatSplit } from '../common/vat';
+
+export type { Paginated } from '../common/types/paginated';
+export type { CurrencyOptions } from '../settings/currencies';
+export type { BillingInterval, VatMode, VatSplit };
+
+/** Mirrored in client/src/types/index.ts. */
+export type VatSplitResult = { vatRate: string; lines: VatSplit[] };
+
+export type CatalogPrice = {
+  interval: BillingInterval;
+  currency: string;
+  /** As typed, two decimals: net when ADDED, the total when INCLUDED. */
+  amount: string;
+  vatMode: VatMode;
+  /** At the company's current VAT rate, computed on read. */
+  split: VatSplit;
+};
+
+export type ServiceItem = {
+  id: string;
+  name: string;
+  code: string | null;
+  description: string | null;
+  defaultFrequency: BillingInterval;
+  /** Of its prices; the default currency when it has none. */
+  currency: string;
+  prices: CatalogPrice[];
+  archivedAt: string | null;
+  version: number;
+  updatedAt: string;
+  usage: { packages: number; deals: number };
+  actions: { edit: boolean; archive: boolean; delete: boolean };
+};
+
+export type PackageLine = {
+  serviceId: string;
+  name: string;
+  defaultFrequency: BillingInterval;
+  archived: boolean;
+  included: boolean;
+  note: string | null;
+};
+
+export type SeparatePrice = {
+  interval: BillingInterval;
+  currency: string;
+  net: string;
+};
+
+export type ServicePackageItem = {
+  id: string;
+  name: string;
+  tagline: string | null;
+  currency: string;
+  prices: CatalogPrice[];
+  services: PackageLine[];
+  separatePrices: SeparatePrice[];
+  archivedAt: string | null;
+  version: number;
+  updatedAt: string;
+  usage: { deals: number };
+  actions: { edit: boolean; archive: boolean; delete: boolean };
+};
+
+export type CatalogOption = {
+  kind: 'SERVICE' | 'PACKAGE';
+  id: string;
+  name: string;
+  code: string | null;
+  defaultFrequency: BillingInterval | null;
+  currency: string;
+  prices: CatalogPrice[];
+};
+
+export type CatalogOptions = {
+  vatRate: string;
+  services: CatalogOption[];
+  packages: CatalogOption[];
+};
+
+export type CatalogKind = 'SERVICE' | 'PACKAGE';
+
+/** Name and archived flag of a linked item, for deal reads. */
+export type CatalogRef = { kind: CatalogKind; name: string; archived: boolean };
+
+export type CatalogRefs = {
+  services: Map<string, CatalogRef>;
+  packages: Map<string, CatalogRef>;
+};

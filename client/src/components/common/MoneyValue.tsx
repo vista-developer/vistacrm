@@ -1,6 +1,7 @@
 import { formatMoney, PERIOD_SPOKEN, PERIOD_SUFFIX } from "@/lib/money";
 import { cn } from "@/lib/utils";
-import type { BillingInterval } from "@/types";
+import { VAT_MODE_SUFFIX } from "@/lib/catalog";
+import type { BillingInterval, VatMode } from "@/types";
 
 /**
  * A price: `AED 1,000/m`. The currency code is always shown. The period suffix is hidden from
@@ -12,12 +13,15 @@ export function MoneyValue({
   amount,
   currency,
   interval,
+  vatMode,
   empty = "No value yet",
   className,
 }: {
   amount: string | null;
   currency: string;
   interval: BillingInterval;
+  /** When set, a muted "+ VAT" or "incl. VAT" follows the price. */
+  vatMode?: VatMode;
   /** Shown when the deal has no value. */
   empty?: string;
   className?: string;
@@ -35,6 +39,9 @@ export function MoneyValue({
           <span aria-hidden="true">{suffix}</span>
           <span className="sr-only"> {spoken}</span>
         </>
+      ) : null}
+      {vatMode ? (
+        <span className="text-muted-foreground"> {VAT_MODE_SUFFIX[vatMode]}</span>
       ) : null}
     </span>
   );

@@ -51,6 +51,38 @@ export type ReminderRuleValues = {
   isActive: boolean;
 };
 
+/** A catalog price as stored in a payload (plan 18, 5.7). */
+export type CatalogPriceValues = {
+  interval: string;
+  currency: string;
+  amount: string;
+  vatMode: string;
+};
+
+/** One line of a package as stored in a payload. */
+export type PackageLineValues = {
+  serviceId: string;
+  included: boolean;
+  note: string | null;
+};
+
+/** A service as stored in a payload. Catalog text holds no personal data. */
+export type ServiceValues = {
+  name: string;
+  code: string | null;
+  description: string | null;
+  defaultFrequency: string;
+  prices: CatalogPriceValues[];
+};
+
+/** A package as stored in a payload. */
+export type ServicePackageValues = {
+  name: string;
+  tagline: string | null;
+  prices: CatalogPriceValues[];
+  lines: PackageLineValues[];
+};
+
 /** Ids and the type only: an activity's text and subject never enter an audit row. */
 export type ActivityAuditPayload = {
   activityId: string;
@@ -177,6 +209,23 @@ export type AuditPayloads = FileAuditPayloads & {
     after: Partial<ReminderRuleValues>;
   };
   'reminderrule.deleted': { before: ReminderRuleValues };
+  /** Service catalog (plan 18, 5.7). */
+  'service.created': { after: ServiceValues };
+  'service.updated': {
+    before: Partial<ServiceValues>;
+    after: Partial<ServiceValues>;
+  };
+  'service.archived': Record<never, never>;
+  'service.unarchived': Record<never, never>;
+  'service.deleted': { before: ServiceValues };
+  'servicepackage.created': { after: ServicePackageValues };
+  'servicepackage.updated': {
+    before: Partial<ServicePackageValues>;
+    after: Partial<ServicePackageValues>;
+  };
+  'servicepackage.archived': Record<never, never>;
+  'servicepackage.unarchived': Record<never, never>;
+  'servicepackage.deleted': { before: ServicePackageValues };
   /** No longer written (plan 14); stored rows still show, as a note. */
   'lead.note_edited': { after: { noteId: string; authorId: string } };
   'lead.note_deleted': { before: { noteId: string; authorId: string } };
@@ -298,6 +347,16 @@ export const ACTION_ENTITY: Record<AuditAction, AuditEntity> = {
   'reminderrule.created': AuditEntity.REMINDER_RULE,
   'reminderrule.updated': AuditEntity.REMINDER_RULE,
   'reminderrule.deleted': AuditEntity.REMINDER_RULE,
+  'service.created': AuditEntity.SERVICE,
+  'service.updated': AuditEntity.SERVICE,
+  'service.archived': AuditEntity.SERVICE,
+  'service.unarchived': AuditEntity.SERVICE,
+  'service.deleted': AuditEntity.SERVICE,
+  'servicepackage.created': AuditEntity.SERVICE_PACKAGE,
+  'servicepackage.updated': AuditEntity.SERVICE_PACKAGE,
+  'servicepackage.archived': AuditEntity.SERVICE_PACKAGE,
+  'servicepackage.unarchived': AuditEntity.SERVICE_PACKAGE,
+  'servicepackage.deleted': AuditEntity.SERVICE_PACKAGE,
   'lead.note_edited': AuditEntity.LEAD,
   'lead.note_deleted': AuditEntity.LEAD,
   'lead.activity_edited': AuditEntity.LEAD,
@@ -363,6 +422,21 @@ const REMINDER_RULE_FIELDS: readonly string[] = [
   'isActive',
 ];
 
+const SERVICE_FIELDS: readonly string[] = [
+  'name',
+  'code',
+  'description',
+  'defaultFrequency',
+  'prices',
+];
+
+const SERVICE_PACKAGE_FIELDS: readonly string[] = [
+  'name',
+  'tagline',
+  'prices',
+  'lines',
+];
+
 /**
  * Fields allowed in a `*.updated` / `*.assignment_changed` payload. Anything
  * else is dropped by the writer, so a new column never leaks in by default.
@@ -416,6 +490,8 @@ export const AUDIT_FIELD_ALLOW_LIST: Partial<
     'amount',
     'currency',
     'billingInterval',
+    'vatMode',
+    'catalogItem',
     'expectedCloseDate',
     'accountId',
     'primaryContactId',
@@ -433,6 +509,12 @@ export const AUDIT_FIELD_ALLOW_LIST: Partial<
     'followUpSteps',
   ],
   'followup.updated': ['type', 'dueAt', 'allDay'],
+  'service.created': SERVICE_FIELDS,
+  'service.updated': SERVICE_FIELDS,
+  'service.deleted': SERVICE_FIELDS,
+  'servicepackage.created': SERVICE_PACKAGE_FIELDS,
+  'servicepackage.updated': SERVICE_PACKAGE_FIELDS,
+  'servicepackage.deleted': SERVICE_PACKAGE_FIELDS,
   'reminderrule.created': REMINDER_RULE_FIELDS,
   'reminderrule.updated': REMINDER_RULE_FIELDS,
   'reminderrule.deleted': REMINDER_RULE_FIELDS,

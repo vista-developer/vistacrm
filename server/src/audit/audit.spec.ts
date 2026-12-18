@@ -84,7 +84,9 @@ describe('audit values', () => {
               ? 'FOLLOW_UP'
               : prefix === 'REMINDERRULE'
                 ? 'REMINDER_RULE'
-                : prefix;
+                : prefix === 'SERVICEPACKAGE'
+                  ? 'SERVICE_PACKAGE'
+                  : prefix;
       expect(ACTION_ENTITY[action]).toBe(entity);
     }
     expect(
@@ -837,5 +839,99 @@ describe('reminder rule actions in audit (plan 17, 5.8)', () => {
     expect(Object.keys(rows[0]?.after as object).sort()).toEqual(
       Object.keys(rule).sort(),
     );
+  });
+});
+
+describe('catalog audit (plan 18)', () => {
+  const actor = { companyId: 'c1', id: 'u1' };
+  const prices = [
+    {
+      interval: 'MONTHLY',
+      currency: 'AED',
+      amount: '1500.00',
+      vatMode: 'ADDED',
+    },
+  ];
+  const service = {
+    name: 'VAT return filing',
+    code: 'VAT-Q',
+    description: null,
+    defaultFrequency: 'QUARTERLY',
+    prices,
+  };
+
+  it('maps the ten catalog actions to their entity', () => {
+    for (const action of [
+      'service.created',
+      'service.updated',
+      'service.archived',
+      'service.unarchived',
+      'service.deleted',
+    ] as const) {
+      expect(ACTION_ENTITY[action]).toBe('SERVICE');
+    }
+    for (const action of [
+      'servicepackage.created',
+      'servicepackage.updated',
+      'servicepackage.archived',
+      'servicepackage.unarchived',
+      'servicepackage.deleted',
+    ] as const) {
+      expect(ACTION_ENTITY[action]).toBe('SERVICE_PACKAGE');
+    }
+  });
+
+  it('keeps allow lists for the value-carrying actions', () => {
+    for (const action of [
+      'service.created',
+      'service.updated',
+      'service.deleted',
+      'servicepackage.created',
+      'servicepackage.updated',
+      'servicepackage.deleted',
+    ] as const) {
+      expect(AUDIT_FIELD_ALLOW_LIST[action]).toBeDefined();
+    }
+    expect(AUDIT_FIELD_ALLOW_LIST['servicepackage.updated']).toContain('lines');
+  });
+
+  it('writes the service on create and only changed fields on update', () => {
+    const rows = buildAuditRows(actor, [
+      { action: 'service.created', entityId: 's1', after: service },
+      {
+        action: 'service.updated',
+        entityId: 's1',
+        before: { name: 'A' },
+        after: { name: 'B', extra: 'x' } as { name: string },
+      },
+    ]);
+    expect(rows[0]).toMatchObject({ entity: 'SERVICE', after: service });
+    expect(rows[1]).toMatchObject({
+      before: { name: 'A' },
+      after: { name: 'B' },
+    });
+  });
+
+  it('adds vatMode and catalogItem to the deal.updated allow list', () => {
+    expect(AUDIT_FIELD_ALLOW_LIST['deal.updated']).toEqual(
+      expect.arrayContaining(['vatMode', 'catalogItem']),
+    );
+    const rows = buildAuditRows(actor, [
+      {
+        action: 'deal.updated',
+        entityId: 'd1',
+        before: { vatMode: 'ADDED', catalogItem: null, vatRate: '5.00' },
+        after: {
+          vatMode: 'INCLUDED',
+          catalogItem: 'SERVICE:s1',
+          vatRate: '6.00',
+        },
+      },
+    ]);
+    expect(rows[0]).toMatchObject({
+      before: { vatMode: 'ADDED', catalogItem: null },
+      after: { vatMode: 'INCLUDED', catalogItem: 'SERVICE:s1' },
+    });
+    expect(JSON.stringify(rows[0])).not.toContain('vatRate');
   });
 });

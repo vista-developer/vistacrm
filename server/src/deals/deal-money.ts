@@ -1,31 +1,15 @@
 import { fieldError } from '../common/errors/field-error';
-import { currencyDecimals, type CurrencyOptions } from '../settings/currencies';
+import {
+  MSG_NO_DECIMALS,
+  assertAmountFits,
+  normalizeAmount,
+} from '../common/money';
+import { splitVat } from '../common/vat';
+import type { VatMode } from '../generated/prisma/client';
+import type { CurrencyOptions } from '../settings/currencies';
 
 export const MSG_CURRENCY_INACTIVE = 'Choose one of the active currencies';
-export const MSG_NO_DECIMALS = 'This currency has no decimals';
-
-/** `12500` -> `12500.00`, `12500.5` -> `12500.50`. Input already matches the DTO pattern. */
-export function normalizeAmount(amount: string): string {
-  const [whole = '0', fraction = ''] = amount.split('.');
-  return `${whole.replace(/^0+(?=\d)/, '')}.${fraction.padEnd(2, '0')}`;
-}
-
-/** True when the amount has a non-zero fraction (`12.00` has none). */
-function hasFraction(amount: string): boolean {
-  const fraction = amount.split('.')[1] ?? '';
-  return /[1-9]/.test(fraction);
-}
-
-/** Throws 400 on `amount` when the currency has no decimals and the amount has some. */
-export function assertAmountFits(
-  amount: string | null,
-  currency: string,
-): void {
-  if (amount === null) return;
-  if ((currencyDecimals(currency) ?? 2) === 0 && hasFraction(amount)) {
-    throw fieldError('amount', MSG_NO_DECIMALS);
-  }
-}
+export { MSG_NO_DECIMALS };
 
 export type DealMoney = {
   currency: string;
@@ -92,4 +76,72 @@ export function resolveUpdateMoney(
   const amountChanged = requested !== existing.amount;
   if (currencyChanged || amountChanged) assertAmountFits(requested, currency);
   return { currency, amount: requested, currencyChanged, amountChanged };
+}
+
+/** The VAT columns of a deal. The split is null exactly when the amount is. */
+export type DealVat = {
+  vatMode: VatMode;
+  vatRate: string | null;
+  netAmount: string | null;
+  vatAmount: string | null;
+};
+
+const NO_SPLIT = { vatRate: null, netAmount: null, vatAmount: null } as const;
+
+function splitOf(
+  money: DealMoney,
+  vatMode: VatMode,
+  rate: string,
+): Pick<DealVat, 'vatRate' | 'netAmount' | 'vatAmount'> {
+  if (money.amount === null) return NO_SPLIT;
+  const { net, vat } = splitVat(money.amount, vatMode, rate, money.currency);
+  return { vatRate: rate, netAmount: net, vatAmount: vat };
+}
+
+/** Create: the option defaults to ADDED; the split is worked out when there is an amount. */
+export function resolveCreateVat(
+  money: DealMoney,
+  requestedMode: VatMode | undefined,
+  rate: string,
+): DealVat {
+  const vatMode = requestedMode ?? 'ADDED';
+  return { vatMode, ...splitOf(money, vatMode, rate) };
+}
+
+export type DealVatUpdate = DealVat & {
+  vatModeChanged: boolean;
+  /** True when the stored split columns must be written (new split or cleared). */
+  splitChanged: boolean;
+};
+
+/**
+ * Update (plan 18, 5.3). The split is recomputed at the current rate when the
+ * amount, the currency or the VAT option changes while an amount is set;
+ * cleared when the amount is cleared; otherwise the stored split is kept, so
+ * a later rate change never rewrites a deal. Only the option changing with no
+ * amount stores the option alone.
+ */
+export function resolveUpdateVat(
+  existing: DealVat,
+  money: DealMoneyUpdate,
+  requestedMode: VatMode | undefined,
+  rate: string,
+): DealVatUpdate {
+  const vatMode = requestedMode ?? existing.vatMode;
+  const vatModeChanged = vatMode !== existing.vatMode;
+  const touched =
+    money.amountChanged || money.currencyChanged || vatModeChanged;
+  if (!touched) {
+    return { ...existing, vatModeChanged, splitChanged: false };
+  }
+  if (money.amount === null) {
+    const hadSplit = existing.vatRate !== null;
+    return { vatMode, ...NO_SPLIT, vatModeChanged, splitChanged: hadSplit };
+  }
+  return {
+    vatMode,
+    ...splitOf(money, vatMode, rate),
+    vatModeChanged,
+    splitChanged: true,
+  };
 }

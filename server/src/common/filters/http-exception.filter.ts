@@ -56,7 +56,8 @@ export class HttpExceptionFilter implements ExceptionFilter {
           envelope.error = message[0];
         }
         if (
-          status === (HttpStatus.BAD_REQUEST as number) &&
+          (status === (HttpStatus.BAD_REQUEST as number) ||
+            status === (HttpStatus.CONFLICT as number)) &&
           isFieldErrors(body.fieldErrors)
         ) {
           envelope.fieldErrors = body.fieldErrors;

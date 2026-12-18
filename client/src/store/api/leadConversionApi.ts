@@ -18,7 +18,10 @@ export type UndoConversionRequest = {
   deleteDeal: boolean;
 };
 
-export type ConversionTarget = { entity: "ACCOUNTS" | "CONTACTS" | "DEALS"; id: string };
+export type ConversionTarget = {
+  entity: "ACCOUNTS" | "CONTACTS" | "DEALS";
+  id: string;
+};
 
 export type ConvertLeadRequest = { id: string } & (
   { accountId: string } | { newAccount: { name: string; website?: string } }
@@ -72,6 +75,16 @@ export const leadConversionApi = baseApi.injectEndpoints({
           "newDeal" in arg && arg.newDeal
             ? [{ type: "Setting", id: "CURRENCY" } as const]
             : [];
+        // A picked service or package gains a deal (the usage counts in the catalog lists).
+        const linked =
+          "newDeal" in arg &&
+          arg.newDeal &&
+          (arg.newDeal.serviceId || arg.newDeal.packageId)
+            ? [
+                { type: "Service", id: "LIST" } as const,
+                { type: "ServicePackage", id: "LIST" } as const,
+              ]
+            : [];
         return result
           ? [
               { type: "Lead", id },
@@ -86,6 +99,7 @@ export const leadConversionApi = baseApi.injectEndpoints({
               "FollowUp",
               { type: "User", id: "OWNED" },
               ...currency,
+              ...linked,
             ]
           : [{ type: "Lead", id }, ...currency];
       },
@@ -104,7 +118,9 @@ export const leadConversionApi = baseApi.injectEndpoints({
       async onQueryStarted({ id }, { dispatch, queryFulfilled }) {
         try {
           const { data } = await queryFulfilled;
-          dispatch(leadsApi.util.updateQueryData("getLead", id, () => data.lead));
+          dispatch(
+            leadsApi.util.updateQueryData("getLead", id, () => data.lead),
+          );
         } catch {
           // The dialog displays the error.
         }
@@ -124,6 +140,9 @@ export const leadConversionApi = baseApi.injectEndpoints({
         "FollowUp",
         "Tag",
         { type: "User", id: "OWNED" },
+        // A deleted deal no longer counts as using its service or package.
+        { type: "Service", id: "LIST" },
+        { type: "ServicePackage", id: "LIST" },
       ],
     }),
   }),

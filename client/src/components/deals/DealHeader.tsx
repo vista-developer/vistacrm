@@ -144,6 +144,7 @@ export function DealHeader({
           amount={deal.amount}
           currency={deal.currency}
           interval={deal.billingInterval}
+          vatMode={deal.amount === null ? undefined : deal.vatMode}
           empty="No value yet"
           className={cn(deal.amount === null && "text-xl font-normal")}
         />

@@ -1,9 +1,10 @@
 import {
   MSG_CURRENCY_INACTIVE,
   MSG_NO_DECIMALS,
-  normalizeAmount,
   resolveCreateMoney,
+  resolveCreateVat,
   resolveUpdateMoney,
+  resolveUpdateVat,
 } from './deal-money';
 
 const options = { default: 'AED', active: ['AED', 'USD', 'JPY'] };
@@ -128,11 +129,135 @@ describe('deal money on update', () => {
   });
 });
 
-describe('normalizeAmount', () => {
-  it('pads to two decimals and drops leading zeros', () => {
-    expect(normalizeAmount('0')).toBe('0.00');
-    expect(normalizeAmount('007')).toBe('7.00');
-    expect(normalizeAmount('1.5')).toBe('1.50');
-    expect(normalizeAmount('1.25')).toBe('1.25');
+describe('deal VAT split', () => {
+  const rate = '5.00';
+  const stored = {
+    vatMode: 'ADDED' as const,
+    vatRate: '5.00',
+    netAmount: '1000.00',
+    vatAmount: '50.00',
+  };
+  const money = (
+    amount: string | null,
+    flags: { amountChanged?: boolean; currencyChanged?: boolean } = {},
+  ): Parameters<typeof resolveUpdateVat>[1] => ({
+    amount,
+    currency: 'AED',
+    amountChanged: flags.amountChanged ?? false,
+    currencyChanged: flags.currencyChanged ?? false,
+  });
+
+  it('creates ADDED by default and splits a set amount', () => {
+    expect(
+      resolveCreateVat({ currency: 'AED', amount: '500.00' }, undefined, rate),
+    ).toEqual({
+      vatMode: 'ADDED',
+      vatRate: '5.00',
+      netAmount: '500.00',
+      vatAmount: '25.00',
+    });
+  });
+
+  it('creates INCLUDED with the parts adding up', () => {
+    expect(
+      resolveCreateVat({ currency: 'AED', amount: '500.00' }, 'INCLUDED', rate),
+    ).toEqual({
+      vatMode: 'INCLUDED',
+      vatRate: '5.00',
+      netAmount: '476.19',
+      vatAmount: '23.81',
+    });
+  });
+
+  it('stores no split without an amount', () => {
+    expect(
+      resolveCreateVat({ currency: 'AED', amount: null }, 'INCLUDED', rate),
+    ).toEqual({
+      vatMode: 'INCLUDED',
+      vatRate: null,
+      netAmount: null,
+      vatAmount: null,
+    });
+  });
+
+  it('recomputes when the amount changes, at the current rate', () => {
+    const result = resolveUpdateVat(
+      stored,
+      money('2000.00', { amountChanged: true }),
+      undefined,
+      '10.00',
+    );
+    expect(result).toMatchObject({
+      vatRate: '10.00',
+      netAmount: '2000.00',
+      vatAmount: '200.00',
+      splitChanged: true,
+    });
+  });
+
+  it('recomputes when only the VAT option changes', () => {
+    const result = resolveUpdateVat(stored, money('1000.00'), 'INCLUDED', rate);
+    expect(result).toMatchObject({
+      vatMode: 'INCLUDED',
+      netAmount: '952.38',
+      vatAmount: '47.62',
+      vatModeChanged: true,
+      splitChanged: true,
+    });
+  });
+
+  it('recomputes when only the currency changes', () => {
+    const result = resolveUpdateVat(
+      stored,
+      money('1000.00', { currencyChanged: true }),
+      undefined,
+      rate,
+    );
+    expect(result.splitChanged).toBe(true);
+  });
+
+  it('keeps the stored split when nothing relevant changes, even if the rate moved', () => {
+    const result = resolveUpdateVat(
+      stored,
+      money('1000.00'),
+      undefined,
+      '9.00',
+    );
+    expect(result).toMatchObject({
+      ...stored,
+      splitChanged: false,
+      vatModeChanged: false,
+    });
+  });
+
+  it('clears the split when the amount is cleared', () => {
+    const result = resolveUpdateVat(
+      stored,
+      money(null, { amountChanged: true }),
+      undefined,
+      rate,
+    );
+    expect(result).toMatchObject({
+      vatRate: null,
+      netAmount: null,
+      vatAmount: null,
+      splitChanged: true,
+    });
+  });
+
+  it('stores the option alone when there is no amount', () => {
+    const none = {
+      vatMode: 'ADDED' as const,
+      vatRate: null,
+      netAmount: null,
+      vatAmount: null,
+    };
+    const result = resolveUpdateVat(none, money(null), 'INCLUDED', rate);
+    expect(result).toMatchObject({
+      vatMode: 'INCLUDED',
+      vatRate: null,
+      vatModeChanged: true,
+      splitChanged: false,
+    });
   });
 });
