@@ -6,7 +6,7 @@ The executable schema is `server/prisma/schema.prisma`. This document records mo
 
 CRM Platform supports one company per deployment in v1. A `Company` row anchors every company-owned model, and authenticated services derive `companyId` from the server-verified user, never from request input.
 
-Company-scoped models: `User`, `CompanyRole`, `RolePermission`, `RefreshSession`, `PasswordResetToken`, `Team`, `Lead`, `LeadSource`, `Account`, `Contact`, `Pipeline`, `PipelineStage`, `Deal`, `DealStageHistory`, `Activity`, `FollowUp`, `Attachment`, `Tag`, `EntityTag`, `Notification`, `ImportJob`, `AuditLog`, `Setting`.
+Company-scoped models: `User`, `CompanyRole`, `RolePermission`, `RefreshSession`, `PasswordResetToken`, `Team`, `Lead`, `LeadSource`, `Account`, `Contact`, `Pipeline`, `PipelineStage`, `Deal`, `DealStageHistory`, `Activity`, `FollowUp`, `Attachment`, `Tag`, `EntityTag`, `ReminderRule`, `ReminderEvent`, `Notification`, `ImportJob`, `AuditLog`, `Setting`.
 
 ## Authentication and roles
 
@@ -40,10 +40,10 @@ Company-scoped models: `User`, `CompanyRole`, `RolePermission`, `RefreshSession`
 
 ## Supporting models
 
-- `Notification`: per-user in-app notices with `(userId, dedupeKey)` uniqueness, type, title, body, link target, `readAt`.
+- `Notification`: per-user in-app notices with `companyId`, `kind` (enum `NotificationKind`: `FOLLOW_UP_DUE` now), title (max 200), body (max 1000), `link?` (an app path starting with a single `/`), `dedupeKey`, `readAt`. Unique `(userId, dedupeKey)`; partial index on unread rows. Only `NotificationsService` reads and writes it, always for the signed-in person.
 - `ImportJob`: entity, status (`PENDING`, `PROCESSING`, `COMPLETED`, `FAILED`), total/inserted/skipped/failed counts, capped `errors Json`, storage key, creator.
-- `AuditLog`: company, nullable actor, action, entity, entity ID, optional before and after JSON, and timestamp. The entity ID has no foreign key so history survives deletion of a role, team, tag or lead source (`AuditEntity` includes `LEAD`, `LEAD_SOURCE` and `TAG`). A tag merge or delete is recorded once, not in each record's History. App writes use the same transaction as the change. Edit payloads include only approved fields whose stored values changed. Passwords, hashes, tokens and reset links are excluded. Database triggers reject updates, deletes and truncation.
-- `Setting`: `(companyId, key)` unique, JSON value. Keys: `COMPANY_BRANDING`, `CURRENCY`, `DEFAULT_LEAD_OWNER`, `FOLLOW_UP_PLAN` (on/off, start statuses, days off, steps; no row means the default). Reminder timing is settled in feature 17.
+- `AuditLog`: company, nullable actor, action, entity, entity ID, optional before and after JSON, and timestamp. The entity ID has no foreign key so history survives deletion of a role, team, tag or lead source (`AuditEntity` includes `LEAD`, `LEAD_SOURCE` and `TAG`). A tag merge or delete is recorded once, not in each record's History. Actions are `<entity>.<verb>`, checked by `AuditLog_action_format_check` (`^[a-z]+\.[a-z_]+$`): no underscore before the dot, so reminder rules write `reminderrule.created`, `reminderrule.updated` and `reminderrule.deleted` (`AuditEntity` `REMINDER_RULE`). App writes use the same transaction as the change. Edit payloads include only approved fields whose stored values changed. Passwords, hashes, tokens and reset links are excluded. Database triggers reject updates, deletes and truncation.
+- `Setting`: `(companyId, key)` unique, JSON value. Keys: `COMPANY_BRANDING`, `CURRENCY`, `DEFAULT_LEAD_OWNER`, `FOLLOW_UP_PLAN` (on/off, start statuses, days off, steps; no row means the default). There is no reminder setting key: reminder timing lives in `ReminderRule` rows, and reminders take their days off from `FOLLOW_UP_PLAN` (feature 17).
 
 ## Indexing rules
 
@@ -53,7 +53,7 @@ Company-scoped models: `User`, `CompanyRole`, `RolePermission`, `RefreshSession`
 
 ## Migration policy
 
-- All changes go through `prisma migrate dev` with a descriptive name (`add_deal_stage_history`, not `update`).
+- All changes go through a migration with a descriptive name (`add_deal_stage_history`, not `update`). Since feature 08 these are hand-written SQL applied with `prisma migrate deploy` (checks, triggers and partial indexes need it); never `migrate reset` or `db push`.
 - Prisma Client is generated and never hand-edited.
 - Seed data lives in `server/prisma/seed.ts`, is idempotent, and requires `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, `SEED_ADMIN_NAME`, `SEED_COMPANY_NAME` and `SEED_COMPANY_TIMEZONE`; credentials are never embedded in source. It seeds the company, five built-in roles (Super Admin has no permission rows: it is identified by `systemRole = SUPER_ADMIN` and bypasses checks in code), a default pipeline (Proposal → Negotiation → Awaiting Payment → Won / Lost; Proposal is the first stage of every converted deal), lead sources, and representative development records.
 
@@ -85,10 +85,10 @@ Company-scoped models: `User`, `CompanyRole`, `RolePermission`, `RefreshSession`
 
 ## Reminders
 
-- `ReminderRule`: subject, optional `serviceId`/`packageId` filter, `offsetDays`, `sendTime`, `channels` (enum array), `recipientRoles` (enum array), `templateKey?`, `isActive`.
-- `ReminderEvent`: ruleId, subject, subject entity type + id (typed nullable FKs: `leadId`, `followUpId`, `quotationId`, `billingCycleId`, `serviceCycleId` with CHECK exactly one), recipient (userId or contactId + email snapshot), `fireAt`, status (`PENDING`, `SENT`, `SKIPPED`, `FAILED`), attempts, `lastError`, unique `dedupeKey`.
-- Default rules are seeded (e.g. payment 7 days before / on due / 3 and 7 days overdue; VAT filing 14 and 3 days before; lead follow-up on due time) and editable in `/settings/reminders`.
+- `ReminderRule` (built in feature 17): subject (`ReminderSubject`: `FOLLOW_UP_DUE` now), `timing` (`DAY_AT_TIME`: `offsetDays` -30 to 30 and `sendTime` "HH:mm" in company time; `BEFORE_TIME`: `minutesBefore` 5 to 1440), `channels` (`IN_APP`, `EMAIL`), `recipientRoles` (`ASSIGNEE`, `REPORTING_MANAGER` now), `grouped` (day rules only: one message per person per moment), `isActive`, `version` (raised by every change) and `plannedVersion` (the version the planner has fully applied), `createdById?` (null: a default rule). CHECKs `ReminderRule_timing`, `ReminderRule_lists`, `ReminderRule_version`. The service/package filter and `templateKey` come with feature 25.
+- `ReminderEvent` (built in feature 17): `ruleId?` (SetNull when the rule is deleted), `ruleVersion`, subject, typed subject links with CHECK exactly one (`followUpId` now, `Cascade`; `quotationId`, `billingCycleId`, `serviceCycleId` come with features 19, 23, 25), `recipientId` (a user; client contacts come later), one `channel` per event, `fireAt`, status (`PENDING`, `SENT`, `SKIPPED`, `FAILED`), `attempts`, `nextAttemptAt` (lease and back-off), `groupKey?`, unique `dedupeKey`, `skipReason?` (`ReminderSkipReason`), `lastError?` (never an address or name), `sentAt?`. Partial index `ReminderEvent_due` on `nextAttemptAt` where `PENDING`. `FollowUp` is indexed on `updatedAt` for the planner's change feed.
+- Default rules are inserted once per company (by the migration and by `runSeed` for a new company; deleted defaults stay deleted) and editable in `/settings/reminders`. Follow-ups now: on the due day at 08:30 (app and email, grouped), 15 minutes before a timed one (app), the next day at 08:30 (app and email, grouped), and 2 days after to the reporting manager (app, grouped, off). Payment and service defaults (e.g. payment 7 days before / on due / 3 and 7 days overdue; VAT filing 14 and 3 days before) come with features 23 and 25.
 
 ## Settings keys (added)
 
-`COMPANY_PROFILE` (legal name, TRN, address, bank details), `VAT` (default rate), `MAIL` (SMTP sender), `DOCUMENT_NUMBERING`, `REMINDER_DEFAULTS`.
+`COMPANY_PROFILE` (legal name, TRN, address, bank details), `VAT` (default rate), `MAIL` (SMTP sender), `DOCUMENT_NUMBERING`. No `REMINDER_DEFAULTS` key: reminder defaults are `ReminderRule` rows (feature 17).

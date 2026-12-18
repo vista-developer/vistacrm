@@ -125,10 +125,10 @@ Implementation order: Database schema → Auth → Roles & permissions → Users
 ## Phase 6 — Reminder Engine (before any reminder-dependent feature ships)
 
 ### 17 Reminder Engine Core
-- `ReminderRule`/`ReminderEvent`, planner, BullMQ dispatcher, `InAppChannel`, `EmailChannel` via `MailService`, resolver interface, send-time revalidation, `/settings/reminders` UI
+- `ReminderRule`/`ReminderEvent`, planner, database-polled dispatcher (no Redis or BullMQ, developer decision 2026-12-18), `InAppChannel`, `EmailChannel` via `MailService`, resolver interface, send-time revalidation, `/settings/reminders` UI, header bell and notifications list
 - First subjects: `FOLLOW_UP_DUE` (open follow-ups only)
 - **Test:** rule edit affects only pending events; duplicate planning creates no duplicates; completed subject is skipped
-- [ ] Done
+- [x] Done (developer decision, 2026-12-18: the developer tested it in the browser and replied that it is working, then asked to commit; no per-item results reported). Server: `tsc` 0, eslint clean, `npm run build` passes, jest 546 of 546 (52 suites). Client: `npx tsc --noEmit` 0, lint 0, `npm run build` passes. One invariant-reviewer pass: no blockers; 2 should-fix and the nits fixed, except a second `CLIENT_URL` provider in `reminders.module.ts`, left open. The fixes were rerun on the dev DB but not re-reviewed. Migrations `20261218090000_add_reminders_and_notifications` and `20261218090100_fix_reminder_rule_timing_nulls` applied to the dev DB. Not run: `npm run test:db`, e2e, real concurrency, a real SMTP email, phone layouts. Plan: `context/plans/17-reminder-engine.md` (section 9 answers, 2026-12-18). Records: `progress-tracker.md` (2026-12-18, Feature 17).
 
 ---
 

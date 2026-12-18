@@ -9,14 +9,14 @@
 | Database           | PostgreSQL                                         | Primary datastore                                         |
 | Auth               | Passport (JWT strategy) + bcrypt + Guards          | Access + refresh token auth, permission guards            |
 | Validation         | class-validator / class-transformer                | DTO validation on every request                           |
-| Background jobs    | BullMQ + Redis                                     | CSV imports, follow-up reminders, notification fan-out         |
+| Background jobs    | In-process timers polling PostgreSQL (BullMQ + Redis later, if needed) | Follow-up reminders and file cleanup now; CSV imports later. `bullmq`, `@nestjs/bullmq`, `ioredis` are installed but unused (feature 17) |
 | Frontend framework | Next.js (App Router)                               | UI shell — pages, layouts, route protection               |
 | State management   | Redux Toolkit + RTK Query                          | Client state; RTK Query owns every server read/write      |
 | Styling            | Tailwind CSS v4 + shadcn/ui                        | UI components and styling                                 |
 | Charts             | recharts                                           | Dashboard and report charts                               |
 | Email              | nodemailer (SMTP, company-configured)              | Quotations, proforma, invoices, client reminders          |
 | PDF generation     | pdfkit (server-side)                               | Quotation and proforma PDFs                               |
-| Domain events      | @nestjs/event-emitter                              | Decouple modules (quote accepted → onboarding, first payment → deal won) |
+| Domain events      | @nestjs/event-emitter                              | Decouple modules (quote accepted → onboarding, first payment → deal won). Installed, not used yet |
 | Drag and drop      | @dnd-kit/core (approved when Deals board is built) | Kanban stage moves                                        |
 | File storage       | Private folder on the server's own disk            | Record attachments                                        |
 | Language           | TypeScript strict                                  | Throughout, both apps                                     |
@@ -60,7 +60,7 @@
 │       ├── proformas/       → proforma invoices, PDF, send
 │       ├── billing/         → engagements, billing cycles, payments, tax invoice records
 │       ├── client-services/ → client services, service cycles
-│       ├── reminders/       → rules, scheduler, dispatcher, channels
+│       ├── reminders/       → rules, resolver registry, planner, dispatcher, channels
 │       ├── mail/            → SMTP transport + templates
 │       ├── integrations/    → AccountingProvider adapters (manual-tally in v1)
 │       ├── clients/         → read-only views of onboarded accounts (no own table)
@@ -72,7 +72,7 @@
 │       ├── storage/         → private disk through StorageProvider
 │       ├── imports/         → CSV import jobs (BullMQ processor)
 │       ├── search/          → global search
-│       ├── notifications/
+│       ├── notifications/   → the signed-in person's in-app notifications (list, unread count, mark read)
 │       ├── audit/           → audit log writer + reader
 │       ├── ownership/       → scoped reassignment and handover for owned records
 │       ├── reports/
@@ -167,7 +167,7 @@ POST /records/hand-over { entity, fromUserId, newOwnerId }
   → Return moved and remaining counts
 ```
 
-For a company move with contacts, only visible contacts of each moved company that share its previous owner follow it. The company and contact services own their database writes. History resolves company references within the reader's Companies scope. Reassignment notifications are scheduled for feature 17.
+For a company move with contacts, only visible contacts of each moved company that share its previous owner follow it. The company and contact services own their database writes. History resolves company references within the reader's Companies scope. Reassignment notifications ("you were given a lead") were not built in feature 17; they come with real-time (WebSocket) notifications in a later feature. Reminders follow a reassignment: the new assignee is reminded, the old one is not.
 
 ### Activities, timeline and files
 
@@ -258,25 +258,32 @@ One generic engine handles every reminder in the product. Features add subjects 
 
 | Concept         | Meaning                                                                                                                                                                                     |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Subject         | What is reminded about: `FOLLOW_UP_DUE` (open follow-ups only), `QUOTATION_EXPIRY`, `QUOTATION_NO_RESPONSE`, `PAYMENT_DUE`, `PAYMENT_OVERDUE`, `SERVICE_DUE`, `SERVICE_OVERDUE`, `DOCUMENT_REQUEST`   |
-| `ReminderRule`  | Admin-configured: subject, optional service/package filter, `offsetDays` (negative = before, positive = after due), time of day, channels (`IN_APP`, `EMAIL`), recipient roles, active flag |
-| Recipient roles | `CLIENT_BILLING_CONTACT`, `CLIENT_PRIMARY_CONTACT`, `OWNER`, `ASSIGNEE`, `REPORTING_MANAGER`, `ADMINS`                                                                                      |
-| `ReminderEvent` | A concrete scheduled reminder: rule, subject entity + id, recipient, `fireAt`, status (`PENDING`, `SENT`, `SKIPPED`, `FAILED`), `dedupeKey` unique                                          |
-| Resolver        | Per-subject class that knows how to find due entities, resolve recipients and render the message                                                                                            |
-| Channel         | `NotificationChannel` interface — `InAppChannel` and `EmailChannel` in v1; WhatsApp/SMS later without engine changes                                                                        |
+| Subject         | What is reminded about. Built (feature 17): `FOLLOW_UP_DUE` (open follow-ups only; `WAITING` plan steps once they become `OPEN`). Later: `QUOTATION_EXPIRY`, `QUOTATION_NO_RESPONSE` (19), `PAYMENT_DUE`, `PAYMENT_OVERDUE` (23), `SERVICE_DUE`, `SERVICE_OVERDUE`, `DOCUMENT_REQUEST` (25) |
+| `ReminderRule`  | Admin-configured (`REMINDERS.configure`): subject, `timing` (`DAY_AT_TIME`: `offsetDays`, negative = before, positive = after due, at `sendTime` company time; `BEFORE_TIME`: `minutesBefore` the subject's own time), channels (`IN_APP`, `EMAIL`), recipient roles, `grouped`, active flag, `version` / `plannedVersion`. Service/package filter comes with 25 |
+| Recipient roles | Built: `ASSIGNEE`, `REPORTING_MANAGER`. Later: `OWNER`, `ADMINS`, `CLIENT_BILLING_CONTACT`, `CLIENT_PRIMARY_CONTACT` (19, 23, 25)                                                               |
+| `ReminderEvent` | A concrete scheduled reminder for one recipient and one channel: rule + `ruleVersion`, typed subject link (`followUpId` now), `fireAt`, status (`PENDING`, `SENT`, `SKIPPED` + reason, `FAILED`), `dedupeKey` unique, `groupKey` for grouped rules |
+| Resolver        | Per-subject class in the subject's own module (`follow-ups/follow-up-reminders.resolver.ts`), registered with `ReminderRegistry`: changed and open ids, plan facts, the send-time check per recipient, and the message |
+| Channel         | `NotificationChannel` interface (token `NOTIFICATION_CHANNELS`) — `InAppChannel` and `EmailChannel` in v1; WhatsApp/SMS later without engine changes                                       |
 
 Flow:
 
 ```
-Domain event or schedule changes an entity (cycle created, due date edited, lead follow-up set)
-  → ReminderPlanner builds ReminderEvents from matching active rules (idempotent via dedupeKey)
-Repeatable BullMQ job (every few minutes)
-  → loads PENDING events with fireAt <= now
-  → re-checks the subject is still relevant (not paid / completed / cancelled) → else SKIPPED
-  → resolves recipients → sends through each channel → marks SENT / FAILED (retry with backoff, capped)
+ReminderDispatcherService: in-process timer (first run 15 s after start, then every 60 s; one run at a time; no Redis)
+  → plan: change feed on each resolver's changed ids (FollowUp.updatedAt, 10 min overlap)
+          + rules whose plannedVersion < version + a full pass at start and every 6 hours
+    → ReminderPlannerService.planSubject: one short transaction under an advisory lock per subject;
+      delete untaken PENDING events no longer desired, insert desired ones (skipDuplicates on dedupeKey)
+  → send: take due PENDING events FOR UPDATE SKIP LOCKED (whole groups), lease 5 min
+    → check each: rule active and same version, recipient active and in the company, resolver check
+      (still open, not moved or reassigned, record not archived, recipient may see it, not late), mail configured
+      → else SKIPPED with a reason
+    → render per recipient + channel (one message per groupKey) → InAppChannel / EmailChannel
+    → SENT, or retry with back-off (1 min doubling, max 1 h), FAILED after 5 attempts
 ```
 
-Rules: reminders for a paid cycle or completed service cycle are skipped at send time, not only at planning time. Editing or deleting a rule affects only `PENDING` events. Client-facing emails use templates from `/settings/templates`; internal reminders use in-app notifications plus optional email.
+No domain events drive planning: the change feed reads only committed data and needs no change in the modules that write follow-ups. Later subjects may plan from events or from the same feed.
+
+Rules: reminders for a closed follow-up (later: a paid cycle or completed service cycle) are skipped at send time, not only at planning time. Editing, switching off or deleting a rule affects only `PENDING` events. Messages are rendered at send time for that recipient, and name a record only if the recipient may see it; logs carry ids and counts only. In-app is at most once per `(userId, dedupeKey)`; email is at least once (a crash between send and the `SENT` write can repeat one). Internal reminders use in-app notifications (the header bell, polled every minute) plus optional email to the login address. Client-facing emails will use templates from `/settings/templates` (with the client reminders of 23 and 25).
 
 ---
 
@@ -286,7 +293,7 @@ New capabilities should be additive. The following seams are mandatory:
 
 1. **Catalog-driven services.** Services, packages and prices are data. A new service (e.g. Audit Support) is a catalog row with default frequency and reminder rules — no code change.
 2. **Reminder subjects are plug-ins.** A new reminder type = one subject enum value + one resolver class registered with the reminders module.
-3. **Domain events.** Modules communicate through events (`quotation.accepted`, `engagement.created`, `payment.recorded`, `engagement.activated`, `deal.won`, `billing-cycle.created`, `service-cycle.due-changed`) via `@nestjs/event-emitter`. Listeners live in the consuming module (e.g. reminders listens; deals never imports reminders).
+3. **Domain events.** Modules communicate through events (`quotation.accepted`, `engagement.created`, `payment.recorded`, `engagement.activated`, `deal.won`, `billing-cycle.created`, `service-cycle.due-changed`) via `@nestjs/event-emitter`. Listeners live in the consuming module (e.g. reminders listens; deals never imports reminders). None exist yet: the reminder engine (feature 17) plans from a change feed and rule versions instead, and the subject's module imports `RemindersModule` only to register its resolver.
 4. **Provider interfaces.** `AccountingProvider` (v1: `ManualTallyProvider` — stores uploaded invoice + metadata), `NotificationChannel`, and `StorageProvider` are interfaces injected by token so Tally API, WhatsApp or S3 can be added by implementing the interface.
 5. **Document types are data + renderer.** Quotation and proforma share a line-item shape and PDF renderer; a new document (credit note, receipt) reuses it.
 6. **Permissions are module rows.** Adding a module = one `PermissionModule` value + seeded permission rows; guards and UI gates are generic.
@@ -352,16 +359,16 @@ See `db-schema.md` for the full model list and scoping rules. Summary:
 | `Payment`                                            | Manual payment record against a billing cycle (partials allowed), proof attachment                |
 | `TaxInvoice`                                         | Record + file of the invoice issued in Tally (number, date, amounts, source MANUAL_TALLY)         |
 | `ClientService` / `ServiceCycle`                     | Service sold to a client and its dated occurrences (e.g. VAT return Q1)                           |
-| `ReminderRule` / `ReminderEvent`                     | Configurable rules and generated, deduplicated reminder instances                                 |
+| `ReminderRule` / `ReminderEvent`                     | Configurable, versioned rules and generated, deduplicated reminder instances (one per recipient and channel) |
 | `Activity`                                           | Type (CALL/MEETING/EMAIL/NOTE), subject, body, occurredAt, author, nullable links to core records |
 | `FollowUp`                                           | Assignee, due date, status, exactly one linked record; automatic plan steps on leads             |
 | `Attachment`                                         | Private storage key, filename, MIME, size, exactly one home record                                |
 | `FileCleanup`                                        | Stored content still to be settled or removed; never returned by the API                          |
 | `Tag` / `EntityTag`                                  | Company tags applied to core records                                                              |
-| `Notification`                                       | Per-user, `(userId, dedupeKey)` unique                                                            |
+| `Notification`                                       | Per-user in-app notice, `kind`, `(userId, dedupeKey)` unique                                      |
 | `ImportJob`                                          | Entity, status, counts, capped row errors                                                         |
-| `AuditLog`                                           | Append-only: actor, action, entity, entityId, before/after JSON                                   |
-| `Setting`                                            | Company-scoped key/JSON (branding, currency, default lead owner, reminder window)                 |
+| `AuditLog`                                           | Append-only: actor, action (`<entity>.<verb>`, no underscore before the dot, e.g. `reminderrule.updated`), entity, entityId, before/after JSON |
+| `Setting`                                            | Company-scoped key/JSON (branding, currency, default lead owner, follow-up plan and its days off) |
 
 ---
 
@@ -409,7 +416,7 @@ Rules the AI agent must never violate:
 - A proforma invoice is never a tax invoice: it has its own sequence and carries the proforma label. `TaxInvoice` records only what was issued in Tally — the platform never invents tax invoice numbers.
 - A tax invoice can be attached manually at any time, independently of proforma or payment order, and always links to a billing cycle.
 - Only one quotation version per deal can be `ACCEPTED`; sent/accepted versions are immutable (revise = new version).
-- Reminder events are deduplicated by `dedupeKey` and re-validated at send time; paid or completed subjects never send.
+- Reminder events are deduplicated by `dedupeKey` and re-validated at send time; paid or completed subjects never send. The dispatcher has no current user, so each recipient is loaded and checked as that user (`UsersService.recipientFor`, same access as a sign-in) before anything is sent or named.
 - Reminders to clients go only to contacts flagged as billing/primary contacts and use approved templates.
 - Recurring cycle generation is idempotent and never rewrites paid, invoiced or past cycles.
 - Modules communicate through domain events or provider interfaces; no module imports another module's repository or reaches into its tables.

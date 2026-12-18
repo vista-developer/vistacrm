@@ -474,7 +474,7 @@ Last updated: 2026-12-14
 ### AppHeader
 
 Files: `client/src/components/layout/AppHeader.tsx`
-Last updated: 2026-12-14
+Last updated: 2026-12-18
 
 | Property | Class / primitive |
 | --- | --- |
@@ -482,7 +482,7 @@ Last updated: 2026-12-14
 | Primary text | `h1` `text-lg font-semibold leading-tight tracking-tight truncate`: the page title |
 | Secondary text | None (no page description) |
 | Spacing | `gap-3 px-4 sm:px-6 lg:px-8` |
-| Interactive states | `SidebarTrigger` with `aria-label="Toggle sidebar"`, shown from `md` up; `ThemeToggle` and `UserMenu` sit at the end |
+| Interactive states | `SidebarTrigger` with `aria-label="Toggle sidebar"`, shown from `md` up; `NotificationBell` (feature 17), `ThemeToggle` and `UserMenu` sit at the end |
 | Feedback | None |
 | Accent | None |
 
@@ -2208,8 +2208,8 @@ Last updated: 2026-12-17
 
 ### Settings row (SettingRow)
 
-Files: `client/src/components/settings/follow-ups/FollowUpPlanForm.tsx` (`SettingRow`, not exported)
-Last updated: 2026-12-17
+Files: `client/src/components/common/SettingRow.tsx` (exports `SettingRow`; moved from `components/settings/follow-ups/FollowUpPlanForm.tsx` on 2026-12-18)
+Last updated: 2026-12-18
 
 | Property | Class / primitive |
 | --- | --- |
@@ -2221,7 +2221,7 @@ Last updated: 2026-12-17
 | Feedback | Step errors sit under their step with `role="alert"`; a 409 offers Reload |
 | Accent | None |
 
-**Pattern notes:** One setting per row: its name and hint on the left, its controls on the right, stacked on a phone. Copy it for a new settings page rather than making a new layout. Move it to `components/common` once a second page needs it. The footer keeps Save at the bottom right, disabled until something changed.
+**Pattern notes:** One setting per row: its name and hint on the left, its controls on the right, stacked on a phone. Props: `id` (names the group and its hint, so it must be unique on the page), `title`, `hint` and `children`. Used by Settings > Follow-ups and Settings > Reminders. Put several in a `divide-y` parent. Use it for a new settings page rather than making a new layout. The footer keeps Save at the bottom right, disabled until something changed.
 
 ### Switch (shadcn, installed)
 
@@ -2257,6 +2257,134 @@ Last updated: 2026-12-17
 
 **Pattern notes:** When a list has views (which rows are shown), the view is a "Show" select, the first field of the filter panel. It is not a button row above the search (developer decision, 2026-12-17). Use `FilterSelect` with `defaultValue`, and a chip for any non-default value. Changing the view resets the sort.
 
+### NotificationBell
+
+Files: `client/src/components/notifications/NotificationBell.tsx` (mounted in `client/src/components/layout/AppHeader.tsx`)
+Last updated: 2026-12-18
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Trigger shadcn `Button variant="ghost" size="icon"` with `relative`; popover `PopoverContent` `align="end"` with `w-[calc(100vw-2rem)] gap-0 p-0 sm:w-96` |
+| Primary text | Popover heading "Notifications" as `h2 text-sm font-semibold` |
+| Secondary text | None |
+| Spacing | Popover header `flex items-center justify-between gap-2 px-4 py-2`; the list sits under `border-t border-border/60` |
+| Interactive states | Trigger `aria-label` is "Notifications" or "Notifications, N unread"; "Mark all as read" is `ghost sm`, disabled at 0 unread or while saving |
+| Feedback | Count `Badge` on the corner (`absolute -end-0.5 -top-0.5 h-4 min-w-4 px-1 text-[0.625rem] tabular-nums`, `aria-hidden`), "9+" above 9. The count is polled every 60 s (`skipPollingIfUnfocused`) and refetched on focus. A sonner toast with an "Open" action when a new one arrives while the popover is closed; nothing on the first answer, so a reload replays nothing |
+| Accent | Solid `Badge` (primary) on the count |
+
+**Pattern notes:** The header bell, mounted once in `AppHeader`. The count comes from `useGetUnreadNotificationsQuery`; the list is `NotificationList`. Opening one notification marks it read and follows its link. Do not add a second bell or a second count.
+
+### NotificationList
+
+Files: `client/src/components/notifications/NotificationList.tsx`
+Last updated: 2026-12-18
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None; the list is `max-h-[70svh] divide-y divide-border/60 overflow-y-auto` |
+| Primary text | Rows inherit from `NotificationRow` |
+| Secondary text | Empty "No notifications yet." `text-sm text-muted-foreground`; error "Notifications could not be loaded" (`role="alert"`) in the same style |
+| Spacing | Error and empty rows `px-4`; loading `grid gap-2 p-4`; "Show more" row `flex justify-center p-2` |
+| Interactive states | "Show more" is `ghost sm`, disabled while fetching; the error has a `secondary sm` Retry |
+| Feedback | Three `Skeleton h-12` rows while loading, with `aria-busy` and `aria-label="Loading notifications"` |
+| Accent | None |
+
+**Pattern notes:** The notifications inside the bell's popover, newest first, 20 per page. Each page is its own query; Show more adds one. A page that already has data stays on screen if a later refresh fails. Used only by `NotificationBell`.
+
+### NotificationRow
+
+Files: `client/src/components/notifications/NotificationRow.tsx`
+Last updated: 2026-12-18
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None; the whole row is a `button` with `flex w-full items-start gap-3 px-4 py-3 text-start`, hover and focus `bg-muted` |
+| Primary text | Title `text-sm`; an unread title is `font-medium` |
+| Secondary text | Body `line-clamp-2 text-sm text-muted-foreground`; time `text-xs text-muted-foreground` (a `time` element with the full date in `title`) |
+| Spacing | Dot column `mt-1.5 flex size-2 shrink-0`; text `grid min-w-0 flex-1 gap-0.5` |
+| Interactive states | Focus ring `ring-2 ring-ring/50 ring-inset`; a click calls `onOpen` |
+| Feedback | Unread: a `bg-primary` dot (`aria-hidden`) and sr-only "Unread". The time is `formatNotificationTime` |
+| Accent | Unread dot `bg-primary` |
+
+**Pattern notes:** One notification. The title and body are the words it was sent with. The row does not check access; the page the link opens checks it again (plan 17, section 5.5).
+
+### ReminderRuleRow
+
+Files: `client/src/components/settings/reminders/ReminderRuleRow.tsx`
+Last updated: 2026-12-18
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None; a `li` (`flex items-center gap-3 py-3 first:pt-0`) in the list inside `SettingRow` (`divide-y divide-border/60`) |
+| Primary text | The rule line `text-sm font-medium` from `describeRule`; an inactive rule uses `text-muted-foreground` |
+| Secondary text | The audience line `text-sm text-muted-foreground` from `describeAudience` |
+| Spacing | Text `grid min-w-0 flex-1 gap-0.5` |
+| Interactive states | `Switch` labelled "Reminder on: <rule line>", disabled without `actions.edit` or while busy. Menu `Button variant="ghost" size="icon-sm"` labelled "Actions for <rule line>", `DropdownMenuContent align="end" className="w-40"`: **Edit**, then after a separator **Delete** (`variant="destructive"`). The menu renders only when edit or delete is allowed |
+| Feedback | None in the row; the parent reports a failed switch (a 409 shows a toast with Reload) |
+| Accent | Switch on primary (shadcn default) |
+
+**Pattern notes:** One reminder in Settings > Reminders. Its wording comes from `lib/reminders.ts`, so do not word it here. Without configure, the parent passes no actions: the switch is disabled and there is no menu. Keep the `aria-label`s, which include the rule line.
+
+### ReminderRuleDialog
+
+Files: `client/src/components/settings/reminders/ReminderRuleDialog.tsx`
+Last updated: 2026-12-18
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `ScrollDialogContent` (shared dialog content); fields in a `grid gap-5` form |
+| Primary text | `DialogTitle` "Add reminder" or "Edit reminder" |
+| Secondary text | `DialogDescription` "Follow-ups". Hints `text-sm text-muted-foreground`: "Only for follow-ups with a time.", "Sent to their login email.", "Everything due at this time goes in one message." |
+| Spacing | "Day" and "At" in `grid grid-cols-2 items-start gap-4`; "When", "Send to" and "How" are `FieldSet`s with a `FieldLegend variant="label"`; checkboxes in `flex flex-wrap gap-x-8 gap-y-3`; footer `DialogFooter` |
+| Interactive states | "When" is `ChoiceButtons`; day and minutes are `OptionSelect`; time is `Input type="time"`; "Send to" and "How" are `Checkbox`es, at least one of each; "One message per person" is a `Switch`, on a set day only. Cancel is `outline`; Save is solid, disabled while saving and, when editing, until something changed |
+| Feedback | Field errors are `text-sm text-destructive` with `role="alert"`, linked by `aria-invalid` and `aria-describedby`. Server field errors go to their field. Other errors show in an `Alert variant="destructive"` inside `aria-live="polite"`; a 409 offers Reload; a 404 closes with the toast "This reminder no longer exists." |
+| Accent | Solid Save button |
+
+**Pattern notes:** Adds or edits one follow-up reminder. It stays mounted and is driven by `open`, with the form keyed by `session` (`useExitableDialog`). An edit sends only the changed fields plus `version`; changing "When" sends all the fields of the new kind. "Before its time" is never grouped. A rule from the server with a day or minutes not in the lists shows that value as an extra option. The subject is fixed to `FOLLOW_UP_DUE` for now.
+
+### DeleteReminderRuleDialog
+
+Files: `client/src/components/settings/reminders/DeleteReminderRuleDialog.tsx`
+Last updated: 2026-12-18
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `AlertDialog` default |
+| Primary text | `AlertDialogTitle` "Delete this reminder?" |
+| Secondary text | Description: the rule line, then "Reminders not sent yet are cancelled. Ones already sent stay." |
+| Spacing | `AlertDialogHeader` and `AlertDialogFooter` defaults |
+| Interactive states | Cancel (`AlertDialogCancel`) is disabled while deleting. Delete is `variant="destructive"`, reads "Deleting…" while saving. Closing is blocked while saving |
+| Feedback | Error in an `aria-live="polite"` region as a destructive `Alert`, keyed by `session` so an old error never shows. A 409 offers Reload; a 404 closes with the toast "This reminder no longer exists." |
+| Accent | Destructive confirm button only |
+
+**Pattern notes:** Confirms the delete of a snapshot rule taken when the dialog opened; keep `rule` set until `onExited`. Follows the "Irreversible-action dialogs" pattern in this file (`DeleteTagDialog`).
+
+### RemindersManagement
+
+Files: `client/src/components/settings/reminders/RemindersManagement.tsx` (used by `client/src/app/(protected)/settings/reminders/page.tsx`, inside `PermissionGate module="REMINDERS" action="view"` with `AccessDenied` as the fallback)
+Last updated: 2026-12-18
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None on the component; the page puts it in one `ContentSurface`. Rows are separated by `divide-y` |
+| Primary text | Setting title from `SettingRow` (`h3 text-sm font-medium`): "Follow-ups" |
+| Secondary text | Hint from `SettingRow`. Empty: "No reminders. Nobody is reminded about follow-ups." (`text-sm text-muted-foreground`). Read-only note: "You can see these reminders. Ask an admin to change them." Footnote under the list in `text-sm text-muted-foreground` |
+| Spacing | Wrapper `flex max-w-4xl flex-col gap-4`; rule list `mb-3 divide-y divide-border/60` |
+| Interactive states | "Add reminder" is `outline sm` with the Add icon, shown only with configure. Each row's switch and menu come from `ReminderRuleRow` |
+| Feedback | Loading: three `Skeleton h-11` rows with `aria-busy` and `aria-label="Loading reminders"`. Error with no data: destructive `Alert` "Reminders could not be loaded" with Retry. Error after data: "Reminders could not be refreshed" with Retry. A 409 on a switch shows the toast "This reminder was just changed" with a Reload action |
+| Accent | None |
+
+**Pattern notes:** The body of Settings > Reminders. One `SettingRow` per subject (`REMINDER_SUBJECTS`; today only follow-ups). The list is read once and filtered for each row. Dialogs stay mounted with `useExitableDialog` and are closed when the component unmounts or is hidden. Permission comes from `usePermission("REMINDERS", "configure")`; the server enforces it.
+
+### lib/reminders.ts (describeRule)
+
+Files: `client/src/lib/reminders.ts` (exports `describeRule`, `describeAudience`, `describeOffset`, `formatSendTime`, `formatMinutes`, `DAY_OPTIONS`, `MINUTE_OPTIONS`, the label maps and `REMINDER_SUBJECTS`)
+Last updated: 2026-12-18
+
+A helper, not a visual pattern.
+
+**Pattern notes:** `describeRule` gives the rule line: "On the day at 8:30 AM", "1 day after, at 8:30 AM", "15 minutes before its time". `describeAudience` gives the muted line, for example "In the app and by email · to the assigned person · one message per person". `formatSendTime` turns "08:30" into "8:30 AM". `MINUTES_BEFORE_VALUES` mirrors the server's `REMINDER_MINUTES_BEFORE`, so change it there too. Change the wording here, not in the components.
+
 ## Planned patterns (register when built)
 
 - `StatusBadge` — maps lead/deal/task state to `status-*` tokens
@@ -2266,4 +2394,4 @@ Last updated: 2026-12-17
 - `QuotationEditor`, `LineItemsTable`, `DocumentStatusBadge`
 - `OnboardingWizard` — billing mode, interval, services
 - `BillingCycleTable`, `RecordPaymentDialog`, `AttachTaxInvoiceDialog`
-- `ServiceCycleBoard`, `ReminderRuleDialog`
+- `ServiceCycleBoard`

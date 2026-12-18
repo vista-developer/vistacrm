@@ -29,7 +29,7 @@ Implementation rules for the entire project. The AI agent follows these in every
 
 ## NestJS Conventions
 
-- One module per domain concern (`leads`, `contacts`, `accounts`, `deals`, `pipelines`, `activities`, `follow-ups`, `follow-up-plan`, `attachments`, `imports`, `search`, `notifications`, `audit`, `ownership`, `reports`, `dashboard`, `auth`, `users`, `roles`, `tags`, `lead-sources`)
+- One module per domain concern (`leads`, `contacts`, `accounts`, `deals`, `pipelines`, `activities`, `follow-ups`, `follow-up-plan`, `attachments`, `imports`, `search`, `reminders`, `notifications`, `audit`, `ownership`, `reports`, `dashboard`, `auth`, `users`, `roles`, `tags`, `lead-sources`)
 - Controllers: routing and DTO validation only
 - Services: all business logic, scope rules, orchestration
 - DTOs use `class-validator`; every request body validated
@@ -90,7 +90,8 @@ Timelines are the one exception: `{ items, nextCursor }` (see `common/timeline-p
 
 ## Prisma
 
-- Schema changes only via a migration: `prisma migrate dev`, or hand-written SQL applied with `prisma migrate deploy` when it needs checks, triggers or partial indexes
+- Schema changes only via a migration. In practice (features 08 to 17) every migration is hand-written SQL applied with `prisma migrate deploy`, because most need checks, triggers or partial indexes; `prisma migrate dev` only where none are involved. Never `migrate reset` or `db push`
+- Audit actions are `<entity>.<verb>` and must match the `AuditLog` CHECK `^[a-z]+\.[a-z_]+$`: no underscore before the dot (`reminderrule.created`, not `reminder_rule.created`); new actions also go in `AUDIT_FIELD_ALLOW_LIST`
 - Every owned model has indexed `companyId` and `ownerId`
 - Use `select`/`include` deliberately; no over-fetching
 - Descriptive migration names
@@ -161,9 +162,9 @@ Kanban drag-and-drop uses optimistic cache updates with rollback on error.
 | -------------------------- | ------------------------------- |
 | `DATABASE_URL`             | `server` — Prisma             |
 | `JWT_ACCESS_SECRET`        | `server` — auth               |
-| `REDIS_URL`                | `server` — BullMQ             |
+| `REDIS_URL`                | `server` — BullMQ, later. Not read today: reminders and file cleanup poll the database (feature 17) |
 | `STORAGE_PATH` | `server` — attachments, imports. Private folder; required and absolute in production |
-| `CLIENT_URL`               | `server` — CORS, cookies and links in emails |
+| `CLIENT_URL`               | `server` — CORS, cookies and links in emails (reminder emails link to `CLIENT_URL` + the app path) |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_FROM` | `server` — mail transport. Set together; required in production. Port 465 uses implicit TLS, other ports use STARTTLS |
 | `SMTP_USER` / `SMTP_PASS` | `server` — SMTP auth, optional, set together |
 | `PORT`                     | `server` — HTTP port (4000 in dev) |
@@ -190,6 +191,8 @@ export const IMPORT_BATCH_SIZE = 200;
 export const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
 ```
 
+The reminder engine's timing, batch, retry, grace and limit values (`REMINDER_*`, `NOTIFICATION_*`) all live there too.
+
 ---
 
 ## Import Aliases
@@ -213,11 +216,11 @@ Before installing anything: does shadcn/ui, NestJS or Next.js already cover it? 
 - `passport`, `passport-jwt`, `@nestjs/passport`, `@nestjs/jwt`, `bcrypt`
 - `cookie-parser` with `@types/cookie-parser` (httpOnly auth cookies), `@nestjs/throttler` (auth rate limiting; in-memory until Redis-backed storage in feature 28)
 - `class-validator`, `class-transformer`
-- `bullmq`, `@nestjs/bullmq`, `ioredis`
-- `@nestjs/platform-socket.io`, `socket.io` (live notifications)
+- `bullmq`, `@nestjs/bullmq`, `ioredis` (installed, unused: reminders use a database-polled timer since feature 17; for imports or more servers later)
+- `@nestjs/platform-socket.io`, `socket.io` (live notifications, later; the bell polls every minute today)
 - `date-fns`
 - `csv-parse` (CSV import), `google-libphonenumber` with `@types/google-libphonenumber` (phone validation and E.164 normalization, server and client; developer decision, 2026-12-15)
-- `@nestjs/event-emitter` (domain events)
+- `@nestjs/event-emitter` (domain events; installed, unused until a feature needs it)
 - `nodemailer` with `@types/nodemailer` (SMTP email)
 - `pdfkit` with `@types/pdfkit` (server-side quotation/proforma PDFs)
 
@@ -240,6 +243,8 @@ Before installing anything: does shadcn/ui, NestJS or Next.js already cover it? 
 - Cross-module communication uses domain events or exported service interfaces — never another module's Prisma tables or private classes.
 - Money: `Decimal` end to end; totals computed on the server from line items; never trust client totals.
 - Dates for due dates (except `FollowUp.dueAt`, a timestamp with `allDay`), periods and issue dates are DATE (company timezone); timestamps for events.
-- Every scheduled/BullMQ processor is idempotent and safe to run twice.
+- Every scheduled/BullMQ processor is idempotent and safe to run twice. Today's jobs (`FileCleanupService`, `ReminderDispatcherService`) are plain `unref`'d timers, one run at a time, stopped on shutdown (`enableShutdownHooks()`), never started in tests; row claims use `FOR UPDATE SKIP LOCKED` so two servers never take the same row.
+- A reminder subject is one `ReminderSubject` value plus one resolver class in the subject's own module, registered with `ReminderRegistry` in `onModuleInit`; the reminders module never reads the subject's tables.
+- Job logs carry counts, ids and reasons only: never a title, record name, email address or message text.
 - Email and PDF code sits behind `MailService` / `PdfService` so templates and transports can change without touching business modules.
 - New subjects, statuses and enums are added to the shared enum and every `switch` over them must be exhaustive (use a `never` check).

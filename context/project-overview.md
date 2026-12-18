@@ -41,8 +41,8 @@ This mirrors the standard CRM sales flow used by tools such as Zoho: lead conver
 | Role          | Can do                                                                                                        |
 | ------------- | ------------------------------------------------------------------------------------------------------------- |
 | Super Admin   | Full access — company settings, roles/permissions, reminder rules, all modules                                |
-| Admin         | Manage catalog (services, packages), pipelines, reminder rules, all clients, billing, reports                 |
-| Manager       | Records owned by their team and reporting line; receives escalation reminders; approves nothing financial     |
+| Admin         | Manage catalog (services, packages), pipelines, reminder rules (`REMINDERS.configure`, the only seeded role with it; Super Admin bypasses), all clients, billing, reports |
+| Manager       | Records owned by their team and reporting line; receives escalation reminders (when that rule is switched on); can view reminder rules, not change them; approves nothing financial |
 | Sales / Account Executive | Own leads, deals, quotations, clients; records payments and attaches invoices for own clients if permitted |
 | Accountant / Service Staff | Works assigned service cycles (VAT filing etc.), uploads documents, no pricing access                 |
 
@@ -68,7 +68,7 @@ Built-in roles are seeded defaults. Roles & Permissions are managed by the Super
 /reports                        → Funnel, revenue, receivables ageing, service compliance
 /settings/pipelines             → Pipelines and stages
 /settings/services              → Service catalog and packages
-/settings/reminders             → Reminder rules (who, when, what channel)
+/settings/reminders             → Reminder rules (who, when, what channel); follow-ups only until features 19, 23, 25 add subjects
 /settings/templates             → Quotation / proforma / email templates
 /settings/lead-sources          → Lead sources and their order
 /settings/tags                  → Tags: names, colours, merge, delete
@@ -84,7 +84,7 @@ Navigation is role-aware: Dashboard, Leads, Accounts, Contacts, Deals, Clients, 
 
 ### Lead follow-up
 - Lead has owner, source, status (NEW, ATC = Attempted to contact, CONTACTED, QUALIFIED, UNQUALIFIED, JUNK = never a real customer: spam, wrong details, job seeker, competitor, affiliate, CONVERTED) and `nextFollowUpAt`
-- A new lead marked ATC or CONTACTED gets a plan of follow-ups by itself (set in Settings); staff can add their own; reminders go to the owner (and optionally the reporting manager when overdue) per reminder rules
+- A new lead marked ATC or CONTACTED gets a plan of follow-ups by itself (set in Settings); staff can add their own; reminders for open follow-ups go to the assigned person (and, if that rule is switched on, their reporting manager when overdue) per reminder rules, in the app (header bell) and by email (feature 17)
 - Duplicate check on email, phone and company domain before create
 
 ### Qualification and conversion

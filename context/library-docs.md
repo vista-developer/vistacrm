@@ -18,9 +18,15 @@ Short, verified notes on installed libraries. Add a section after reading the in
 - Refresh token: random 256-bit value, only its SHA-256 hash is stored; rotate on every refresh and revoke the old session.
 
 ## BullMQ and ioredis
-- One queue per concern (`imports`, `reminders`). Processors are idempotent.
-- Repeatable reminder job registered on module init; use stable job ids so restarts do not duplicate schedules.
+- Installed but unused (feature 17): reminders run on a database-polled timer (`ReminderDispatcherService`, like `FileCleanupService`), with no Redis. These notes apply if imports or more servers bring BullMQ in later.
+- One queue per concern (`imports`, later others). Processors are idempotent.
+- Repeatable jobs are registered on module init; use stable job ids so restarts do not duplicate schedules.
 - `ioredis` connections for BullMQ need `maxRetriesPerRequest: null`.
+
+## Scheduled jobs without a queue (feature 17)
+- `setTimeout` for the first run, then `setInterval`, both `unref()`'d; the running promise is kept so only one run happens at a time; `onModuleDestroy` clears the timers and waits briefly for a run in progress, and `main.ts` calls `app.enableShutdownHooks()` so this happens on shutdown. Not started under tests (`isTestRun()`).
+- Claim rows in one short transaction with `SELECT … FOR UPDATE SKIP LOCKED` and a lease (`nextAttemptAt`), then do the slow work (email) outside it; write the result back guarded by the attempt number taken.
+- Per-subject serialisation uses `pg_advisory_xact_lock(hashtext(...))` inside the transaction.
 
 ## csv-parse and google-libphonenumber
 - Parse as a stream with a row cap (`IMPORT_MAX_ROWS`); trim headers; map known header aliases to fields.
@@ -52,9 +58,10 @@ Short, verified notes on installed libraries. Add a section after reading the in
 
 ## nodemailer
 - Target: transport from company `MAIL` setting (SMTP credentials stored encrypted, never returned by ordinary reads). Wrap sends with timeouts and record failures on the reminder/send record.
-- v1 (developer decision, 2026-12-14): transport comes from `SMTP_*` env vars until the Settings feature moves it to the `MAIL` Setting. Port 465 → `secure: true`; otherwise STARTTLS, with `requireTLS` in production. Connection, greeting and socket timeouts are set from constants.
+- v1 (developer decision, 2026-12-14): transport comes from `SMTP_*` env vars until the Settings feature moves it to the `MAIL` Setting. Port 465 → `secure: true`; otherwise STARTTLS, with `requireTLS` in production. Connection, greeting and socket timeouts are set from constants. Reminder emails go through `MailService.send` with `mail/templates/reminder.template.ts` (plain text and escaped HTML); with SMTP not configured they are skipped as `MAIL_OFF`, and a send failure is stored in `ReminderEvent.lastError` via `describeMailError` (no addresses).
 
 ## @nestjs/event-emitter
+- Installed, not used yet. Feature 17 chose a change feed over events, because an event emitted inside another module's transaction can plan from rolled-back data or be lost in a crash.
 - Use async listeners with try/catch; a failing listener must not fail the emitting request. Event names are constants in `common/events.ts`.
 
 ## Tally (manual in v1)

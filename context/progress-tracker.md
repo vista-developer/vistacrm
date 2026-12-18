@@ -36,6 +36,40 @@ Newest entries first. Each entry: date, what changed, validation performed (test
 - Validation: tests run, typecheck/lint/build results, manual checks. State explicitly what was NOT verified.
 ```
 
+## 2026-12-18 - Feature 17: Reminder Engine Core
+
+- Built the reminder engine with its first subject, open follow-ups (`FOLLOW_UP_DUE`), and the notifications bell. Migrations `20261218090000_add_reminders_and_notifications` (`ReminderRule`, `ReminderEvent`, `Notification`, the raw SQL checks and indexes, the `REMINDER_RULE` audit entity, the four default rules) and `20261218090100_fix_reminder_rule_timing_nulls` (a CHECK that let NULL times through). Server: `server/src/reminders/` (rules service and controller, DTOs, registry, `reminder-plan.ts`, planner, dispatcher, `channels/in-app.channel.ts` and `channels/email.channel.ts`), `server/src/notifications/` (service, controller, DTOs), `server/src/follow-ups/follow-up-reminders.resolver.ts`, `server/src/main.ts` (`enableShutdownHooks()`). Client: `components/notifications/` (`NotificationBell`, `NotificationList`, `NotificationRow`), `components/settings/reminders/` (`RemindersManagement`, `ReminderRuleRow`, `ReminderRuleDialog`, `DeleteReminderRuleDialog`), `app/(protected)/settings/reminders/page.tsx`, `components/common/SettingRow.tsx` (moved out of the follow-up plan form), `components/layout/AppHeader.tsx` (the bell), `lib/reminders.ts`, `lib/notifications.ts`, `store/api/remindersApi.ts`, `store/api/notificationsApi.ts`. The full file list was not supplied; this list is partial.
+- Decisions (developer, 2026-12-18, plan section 9):
+  - No Redis and no BullMQ. A database-polled job runs every minute, like the file clean-up job. `bullmq`, `@nestjs/bullmq` and `ioredis` stay installed and unused.
+  - Four default rules: 08:30 on the due day (in the app and by email, one message per person); 15 minutes before a follow-up with a time (in the app); 08:30 the next day for follow-ups still open (in the app and by email, one message per person); the manager after 2 days (in the app), switched off.
+  - Only the assigned person is reminded by default.
+  - The bell is in the header now. Instant delivery waits for the real-time feature.
+  - Changing reminders needs `REMINDERS` configure (Admin; Super Admin bypasses it). Managers can view only.
+  - A due-day reminder is sent on a day off. Later ones wait for the next working day. The days off are the ones set under Settings > Follow-ups.
+  - A reminder email holds the kind of follow-up, its title, its time and the name of the record, and the name only when the person can still open it. No notes, phone numbers or customer email addresses.
+  - Developer answer to plan question 2: reminders are customisable under Settings > Reminders (add, edit, switch off, delete; day, any typed time, minutes before, who, in the app and/or by email, one message per person). The default rules are used as the starting set.
+  - "You were given a lead, company or follow-up" messages (plan question 8) are not in this feature. They come with the later real-time (WebSocket) notifications feature.
+  - A deactivated person's reminders are not sent to their manager; their work is handed over, and the new person gets the reminders.
+  - No per-person on or off for reminders yet.
+  - Audit actions are `reminderrule.created`, `reminderrule.updated` and `reminderrule.deleted`. The first draft used `reminder_rule.*`, which broke the AuditLog action format CHECK. The rolled-back run found it, the name was changed, and the unit test that had encoded the wrong name was corrected.
+  - The settings page header reads "Settings", as on the other settings pages. Kept on purpose after the reviewer's note.
+  - `enableShutdownHooks()` is now called in `server/src/main.ts`, which closes the feature 16 open item.
+- Validation:
+  - Server: `tsc` 0 errors, eslint clean, `npm run build` passes, jest 546 of 546 (52 suites).
+  - Client: `npx tsc --noEmit` 0, lint 0, `npm run build` passes.
+  - Migrations `20261218090000_add_reminders_and_notifications` and `20261218090100_fix_reminder_rule_timing_nulls` applied to the dev DB.
+  - Rolled-back run of the real services on the dev DB, with a fake mailer. Row counts were unchanged afterwards. Planning twice creates no duplicates. A rule's time edit moves only pending events; sent ones stay. A stale version gets 409. A finished follow-up gets nothing. The 15-minutes-before reminder reaches the bell. A grouped morning message gives one email and one in-app message per person. Revalidation skips events whose time no longer fits (`STALE`) and events whose day has passed (`LATE`). Another user cannot mark a notification read (404). An invalid grouped "before its time" rule is refused (400). Audit rows are written without titles.
+  - invariant-reviewer, one pass: no blockers. 2 should-fix and the nits were fixed. The should-fix items: a grouped in-app key could drop a later part of a group (now keyed by the group key plus the smallest event key of the set sent); a change of days off left pending reminders stale (now a full re-plan every 6 hours). Nits fixed: rule edits lock with `FOR NO KEY UPDATE`, planning stops on shutdown, and the email has a plain link. The fixes were rerun on the dev DB but not re-reviewed.
+  - Manual: the developer tested it in the browser and replied that it is working (2026-12-18). No per-item results were reported, so none are claimed.
+  - NOT verified: `npm run test:db`; e2e; real concurrency (two servers taking events at once, a crash between send and the `SENT` write); a real SMTP email sent by the orchestrator; phone layouts; which plan section 7 unit specs were written (not itemised). Only the jest totals above are claimed.
+  - Status: `[x]` in `build-plan.md`.
+- Open items:
+  - A second `CLIENT_URL` provider in `server/src/reminders/reminders.module.ts` (reviewer nit, left open).
+  - If the manager reminder is on and someone's manager changes, the new manager gets reminders only after a follow-up changes.
+  - An email may arrive twice after a crash at the wrong moment (accepted in plan section 5.4).
+  - `bullmq`, `@nestjs/bullmq` and `ioredis` are installed and unused.
+  - Not confirmed in this record: the orchestrator's updates to `architecture.md`, `db-schema.md`, `code-standards.md`, `library-docs.md` and `ui-rules.md` for the conflicts in plan section 9.
+
 ## 2026-12-17 - Feature 16: Attachments
 
 - Built one Files card on the Overview of every lead, company, contact and deal (`client/src/components/files/`: `RecordFiles`, `RecordFileDrop`, `FileRow`, `UploadRow`, `RenameFileDialog`, `DeleteFileDialog`, `FilePreviewDialog`; `client/src/hooks/useRecordFiles.ts`, `client/src/store/api/attachmentsApi.ts`, `client/src/lib/upload-fetch.ts`, `client/src/lib/download.ts`, `client/src/lib/attachments.ts`, `client/src/components/ui/progress.tsx` from the shadcn CLI). A company's, contact's or deal's card also shows the files of the records that belong to it, each with a link to where it was added. Files can be opened, downloaded, renamed and deleted. Uploads take several files, one after another, with a progress bar, Retry and Cancel; on a phone, Take photo. The note box's paperclip adds files to the record. Server: `server/src/attachments/` (controller, service, access rules, file type check with the macro refusal), `server/src/storage/` (`FileCleanupService`, the clean-up job for leftover content), `server/src/common/authorization/record-links.ts` (the record-link rules, shared with activities). Migration `20261217190000_add_attachments_to_all_records` (raw SQL, with the Prisma change): `Attachment.dealId`, the `Attachment_one_home` check and the `FileCleanup` table. `LeadFiles`, `useLeadFiles` and `leadAttachmentsApi.ts` are removed. The full file list was not supplied; this list is partial.
@@ -387,7 +421,8 @@ Newest entries first. Each entry: date, what changed, validation performed (test
 - Feature 14 (Activities & Timeline) is marked done on the developer's decision (2026-12-17): "14 is done". One invariant-reviewer pass with no blockers; one nit left open (two components in `ActivityEntry.tsx`), and the post-plan layout changes were not re-reviewed. Its `test:db`, e2e and concurrency checks are not run (see Open decisions).
 - Feature 15 (Follow-ups) is marked done on the developer's test and confirmation (2026-12-17). One invariant-reviewer pass with no blockers; 4 should-fix, all fixed; four open review items are listed under Open decisions. `test:db`, e2e, concurrency and the dev seed are not run (see Open decisions).
 - Feature 16 (Attachments) is marked done on the developer's decision (2026-12-17): the developer was given the manual test list and replied "commit". One invariant-reviewer pass with no blockers; 4 should-fix, all fixed. No per-item manual results were reported. Its `test:db`, e2e, concurrency and real-client checks are not run (see Open decisions).
-- Next: 17 Reminder Engine Core.
+- Feature 17 (Reminder Engine Core) is marked done on the developer's test ("it is working", 2026-12-18). One invariant-reviewer pass with no blockers; a second `CLIENT_URL` provider is left open. Its `test:db`, e2e, concurrency and real SMTP checks are not run (see Open decisions).
+- Next: 18 Service Catalog & Packages.
 
 ## Open decisions
 
@@ -396,10 +431,12 @@ Newest entries first. Each entry: date, what changed, validation performed (test
 - Whether a public lead-intake endpoint (web form) is in v1
 - Exact UAE VAT/tax-invoice rules for invoice timing and content (confirm with the firm's accountants)
 - Which quotation/proforma/invoice template layout and numbering formats to use
-- Default reminder rule set (offsets, recipients) to seed
 - Feature 16 go-live list, before the first real client document goes in: (1) `STORAGE_PATH` is a private folder on an encrypted disk; (2) that folder is backed up daily, after the database backup; (3) the proxy in front of the server accepts 11 MB uploads; (4) one server only, because a second server would not see the folder.
 - Feature 16 additions to the combined test pass (before real data goes in): the deferred list in plan 16 section 7 (every attachment route per built-in role and scope; other-tenant and wrong-record ids; the `Attachment_one_home` check; response headers; the races in section 5.5; the clean-up job with two servers; an upload of exactly 10 MB); the plan 16 section 7 unit specs not confirmed above; `test:db` and e2e for attachments; real concurrency; a real client against a real server; a real PDF in preview; a real phone camera, HEIC and iPhone download. The scripted run covered a lost commit answer, a full disk and the 100-file limit, but not as automated tests.
-- Feature 16 open item: `enableShutdownHooks()` is not called in `server/src/main.ts` (reviewer nit, left open).
+- Feature 17 go-live, before the first reminder email goes out: `SMTP_*` must be set. Without it, emails are skipped and the in-app message still arrives. Only one server runs the reminder job, as for the file clean-up job. Two servers are not tested.
+- Feature 17 additions to the combined test pass (before real data goes in): the deferred list in plan 17 section 7 (every reminder and notification route per built-in role; other-tenant ids for rules and notifications; the database checks; two servers taking events at once; a crash between send and the `SENT` write; real time over midnight and a daylight-saving change; a few thousand open follow-ups); `test:db` and e2e for reminders and notifications; the plan 17 section 7 unit specs, which were not itemised; the manual list in plan 17 section 7, with per-item results.
+- Feature 17 open items: the second `CLIENT_URL` provider in `server/src/reminders/reminders.module.ts`; a new manager gets manager reminders only after a follow-up changes; an email can arrive twice after a crash at the wrong moment (accepted); `bullmq`, `@nestjs/bullmq` and `ioredis` are installed and unused.
+- Feature 17 follow-up, not yet in `build-plan.md`: "you were given a lead, company or follow-up" messages come with the real-time (WebSocket) notifications feature (developer, 2026-12-18).
 - Feature 11, unanswered: should coloured badges also be used for company statuses?
 - Feature 11, unanswered: should a lead's tags be copied to the new company and contact on conversion?
 - Feature 01 plan questions still open, non-blocking: permission modules for pipelines, audit log, dashboard and templates; `Company.timezone`; server tsconfig not strict; UUID and timestamptz conventions. Source: `context/plans/01-database-schema.md` section 9. (Answered and removed from this list: password policy, resolved in feature 02; client `src/` layout, resolved in `CLAUDE.md` on 2026-12-14; `Team.managerId` required and single `name` field, resolved in feature 04 on 2026-12-14; lead sources and tags permission, resolved in feature 09 on 2026-12-16 as `LEADS.configure`.)
