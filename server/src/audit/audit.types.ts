@@ -35,6 +35,22 @@ export type RoleChange = {
 /** Deal stage payload. Its own type: `FieldValue` has no number (plan 12). */
 export type StageValues = { name: string; probability: number };
 
+/**
+ * A reminder rule as stored in a payload (plan 17, 5.8): codes and numbers
+ * only. `FieldValue` has no number, so it has its own type.
+ */
+export type ReminderRuleValues = {
+  subject: string;
+  timing: string;
+  offsetDays: number | null;
+  sendTime: string | null;
+  minutesBefore: number | null;
+  channels: string[];
+  recipientRoles: string[];
+  grouped: boolean;
+  isActive: boolean;
+};
+
 /** Ids and the type only: an activity's text and subject never enter an audit row. */
 export type ActivityAuditPayload = {
   activityId: string;
@@ -154,6 +170,13 @@ export type AuditPayloads = FileAuditPayloads & {
     before: { planId: string; left: number };
     after: { reason: PlanStopReason };
   };
+  /** Reminder rules (plan 17, 5.8). */
+  'reminderrule.created': { after: ReminderRuleValues };
+  'reminderrule.updated': {
+    before: Partial<ReminderRuleValues>;
+    after: Partial<ReminderRuleValues>;
+  };
+  'reminderrule.deleted': { before: ReminderRuleValues };
   /** No longer written (plan 14); stored rows still show, as a note. */
   'lead.note_edited': { after: { noteId: string; authorId: string } };
   'lead.note_deleted': { before: { noteId: string; authorId: string } };
@@ -272,6 +295,9 @@ export const ACTION_ENTITY: Record<AuditAction, AuditEntity> = {
   'followup.deleted': AuditEntity.FOLLOW_UP,
   'lead.follow_ups_started': AuditEntity.LEAD,
   'lead.follow_ups_stopped': AuditEntity.LEAD,
+  'reminderrule.created': AuditEntity.REMINDER_RULE,
+  'reminderrule.updated': AuditEntity.REMINDER_RULE,
+  'reminderrule.deleted': AuditEntity.REMINDER_RULE,
   'lead.note_edited': AuditEntity.LEAD,
   'lead.note_deleted': AuditEntity.LEAD,
   'lead.activity_edited': AuditEntity.LEAD,
@@ -324,6 +350,18 @@ export const ACTION_ENTITY: Record<AuditAction, AuditEntity> = {
   'tag.merged': AuditEntity.TAG,
   'tag.deleted': AuditEntity.TAG,
 };
+
+const REMINDER_RULE_FIELDS: readonly string[] = [
+  'subject',
+  'timing',
+  'offsetDays',
+  'sendTime',
+  'minutesBefore',
+  'channels',
+  'recipientRoles',
+  'grouped',
+  'isActive',
+];
 
 /**
  * Fields allowed in a `*.updated` / `*.assignment_changed` payload. Anything
@@ -395,6 +433,9 @@ export const AUDIT_FIELD_ALLOW_LIST: Partial<
     'followUpSteps',
   ],
   'followup.updated': ['type', 'dueAt', 'allDay'],
+  'reminderrule.created': REMINDER_RULE_FIELDS,
+  'reminderrule.updated': REMINDER_RULE_FIELDS,
+  'reminderrule.deleted': REMINDER_RULE_FIELDS,
   'contact.archived': ['isPrimary', 'isBillingContact'],
   'contact.unarchived': ['isPrimary', 'isBillingContact'],
   'account.archived': [],

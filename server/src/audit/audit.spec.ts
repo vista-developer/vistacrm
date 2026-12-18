@@ -82,7 +82,9 @@ describe('audit values', () => {
             ? 'PIPELINE_STAGE'
             : prefix === 'FOLLOWUP'
               ? 'FOLLOW_UP'
-              : prefix;
+              : prefix === 'REMINDERRULE'
+                ? 'REMINDER_RULE'
+                : prefix;
       expect(ACTION_ENTITY[action]).toBe(entity);
     }
     expect(
@@ -753,5 +755,87 @@ describe('file actions in audit (plan 16, 5.7)', () => {
       ['FILE_ADDED', null],
     ]);
     expect(JSON.stringify(items)).not.toMatch(/Passport|Salary|fileName/);
+  });
+});
+
+describe('reminder rule actions in audit (plan 17, 5.8)', () => {
+  const actor = { companyId: 'c1', id: 'u1' };
+  const rule = {
+    subject: 'FOLLOW_UP_DUE',
+    timing: 'DAY_AT_TIME',
+    offsetDays: 1,
+    sendTime: '08:30',
+    minutesBefore: null,
+    channels: ['IN_APP', 'EMAIL'],
+    recipientRoles: ['ASSIGNEE'],
+    grouped: true,
+    isActive: true,
+  };
+
+  it('belongs to the reminder rule entity, for all three actions', () => {
+    for (const action of [
+      'reminderrule.created',
+      'reminderrule.updated',
+      'reminderrule.deleted',
+    ] as const) {
+      expect(ACTION_ENTITY[action]).toBe('REMINDER_RULE');
+      expect(AUDIT_FIELD_ALLOW_LIST[action]).toBeDefined();
+    }
+  });
+
+  it('writes the rule on create and delete, numbers and codes only', () => {
+    const rows = buildAuditRows(actor, [
+      { action: 'reminderrule.created', entityId: 'r1', after: rule },
+      { action: 'reminderrule.deleted', entityId: 'r1', before: rule },
+    ]);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({ entity: 'REMINDER_RULE', after: rule });
+    expect(rows[1]).toMatchObject({ entity: 'REMINDER_RULE', before: rule });
+  });
+
+  it('writes only the changed fields on update, and nothing when nothing is left', () => {
+    const rows = buildAuditRows(actor, [
+      {
+        action: 'reminderrule.updated',
+        entityId: 'r1',
+        before: { sendTime: '08:30' },
+        after: { sendTime: '09:00' },
+      },
+    ]);
+    expect(rows[0]).toMatchObject({
+      before: { sendTime: '08:30' },
+      after: { sendTime: '09:00' },
+    });
+    expect(
+      buildAuditRows(actor, [
+        {
+          action: 'reminderrule.updated',
+          entityId: 'r1',
+          before: {},
+          after: {},
+        },
+      ]),
+    ).toEqual([]);
+  });
+
+  it('drops anything that is not a rule field, such as a title, a name or text', () => {
+    const rows = buildAuditRows(actor, [
+      {
+        action: 'reminderrule.created',
+        entityId: 'r1',
+        after: {
+          ...rule,
+          title: 'Call Ahmed',
+          name: 'Ahmed',
+          body: 'text',
+        } as typeof rule,
+      },
+    ]);
+    const stored = JSON.stringify(rows[0]?.after);
+    expect(stored).not.toContain('Ahmed');
+    expect(stored).not.toContain('text');
+    expect(Object.keys(rows[0]?.after as object).sort()).toEqual(
+      Object.keys(rule).sort(),
+    );
   });
 });

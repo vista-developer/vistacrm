@@ -37,6 +37,7 @@ async function main(): Promise<void> {
     console.log(
       `  currency setting: ${s.currencySettingCreated ? 'created' : 'skipped, exists'}`,
     );
+    console.log(`  reminder rules: ${s.reminderRulesCreated} created`);
     console.log(`  lead sources: ${s.leadSourcesCreated} created`);
     console.log(
       `  pipeline: ${s.pipelineCreated ? 'created' : 'skipped, exists'}`,

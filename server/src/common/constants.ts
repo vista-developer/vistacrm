@@ -210,3 +210,26 @@ export const FOLLOW_UP_PAST_TOLERANCE_MS = 60_000;
 /** An all-day follow-up is due at the end of its day, company time. */
 export const FOLLOW_UP_ALL_DAY_TIME = '23:59';
 export const FOLLOW_UP_CARD_DEFAULT_LIMIT = 10;
+
+/** Reminder engine and notifications (plan 17, 5.9). */
+export const REMINDER_POLL_INTERVAL_MS = 60_000;
+export const REMINDER_FIRST_RUN_MS = 15_000;
+export const REMINDER_BATCH = 100;
+export const REMINDER_LEASE_MS = 300_000;
+export const REMINDER_MAX_ATTEMPTS = 5;
+export const REMINDER_RETRY_BASE_MS = 60_000;
+export const REMINDER_RETRY_MAX_MS = 3_600_000;
+export const REMINDER_PLAN_GRACE_MS = 300_000;
+export const REMINDER_FEED_OVERLAP_MS = 600_000;
+/** How often every open subject is planned again, which catches changed days off. */
+export const REMINDER_FULL_PASS_MS = 6 * 60 * 60 * 1000;
+export const REMINDER_FEED_PAGE = 200;
+export const REMINDER_RULES_PER_SUBJECT_MAX = 10;
+export const REMINDER_MINUTES_BEFORE = [5, 10, 15, 30, 60, 120] as const;
+export const REMINDER_DIGEST_LINES = 5;
+export const REMINDER_EMAIL_LINES = 20;
+export const REMINDER_LAST_ERROR_MAX_LENGTH = 200;
+export const NOTIFICATION_TITLE_MAX_LENGTH = 200;
+export const NOTIFICATION_BODY_MAX_LENGTH = 1000;
+export const NOTIFICATION_LIST_DEFAULT_LIMIT = 20;
+export const NOTIFICATION_LIST_MAX_LIMIT = 50;

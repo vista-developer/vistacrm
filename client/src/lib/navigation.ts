@@ -7,6 +7,7 @@ import {
   DashboardSquare01Icon,
   KanbanIcon,
   Megaphone01Icon,
+  Notification03Icon,
   RepeatIcon,
   Settings01Icon,
   Target02Icon,
@@ -124,6 +125,12 @@ export const SETTINGS_ITEMS: NavItem[] = [
     href: "/settings/follow-ups",
     icon: RepeatIcon,
     requires: { module: "SETTINGS", action: "configure" },
+  },
+  {
+    label: "Reminders",
+    href: "/settings/reminders",
+    icon: Notification03Icon,
+    requires: { module: "REMINDERS", action: "view" },
   },
   {
     label: "Roles",

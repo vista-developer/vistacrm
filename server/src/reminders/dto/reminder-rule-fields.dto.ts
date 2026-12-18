@@ -1,0 +1,157 @@
+import { Type } from 'class-transformer';
+import {
+  ArrayNotEmpty,
+  ArrayUnique,
+  IsArray,
+  IsBoolean,
+  IsEnum,
+  IsIn,
+  IsInt,
+  IsOptional,
+  Matches,
+  Max,
+  Min,
+  ValidateIf,
+} from 'class-validator';
+import { REMINDER_MINUTES_BEFORE } from '../../common/constants';
+import {
+  ReminderChannel,
+  ReminderRecipientRole,
+  ReminderSubject,
+  ReminderTiming,
+} from '../../generated/prisma/client';
+
+const SEND_TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+const DEFINED = (_object: unknown, value: unknown): boolean =>
+  value !== undefined;
+
+export class ListReminderRulesDto {
+  @IsOptional()
+  @IsEnum(ReminderSubject)
+  subject?: ReminderSubject;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page: number = 1;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  limit: number = 50;
+}
+
+/**
+ * The fields of the other timing may be sent: they are refused with a message
+ * on that field by the service, which also checks what the subject supports.
+ */
+export class CreateReminderRuleDto {
+  @IsEnum(ReminderSubject)
+  subject!: ReminderSubject;
+
+  @IsEnum(ReminderTiming)
+  timing!: ReminderTiming;
+
+  @ValidateIf(
+    (o: CreateReminderRuleDto, value: unknown) =>
+      o.timing === 'DAY_AT_TIME' || value !== undefined,
+  )
+  @IsInt()
+  @Min(-30)
+  @Max(30)
+  offsetDays?: number;
+
+  @ValidateIf(
+    (o: CreateReminderRuleDto, value: unknown) =>
+      o.timing === 'DAY_AT_TIME' || value !== undefined,
+  )
+  @Matches(SEND_TIME_PATTERN)
+  sendTime?: string;
+
+  @ValidateIf(
+    (o: CreateReminderRuleDto, value: unknown) =>
+      o.timing === 'BEFORE_TIME' || value !== undefined,
+  )
+  @IsInt()
+  @IsIn([...REMINDER_MINUTES_BEFORE])
+  minutesBefore?: number;
+
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayUnique()
+  @IsEnum(ReminderChannel, { each: true })
+  channels!: ReminderChannel[];
+
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayUnique()
+  @IsEnum(ReminderRecipientRole, { each: true })
+  recipientRoles!: ReminderRecipientRole[];
+
+  @IsBoolean()
+  grouped!: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  isActive: boolean = true;
+}
+
+/** The subject never changes. At least one field besides `version` (checked in the service). */
+export class UpdateReminderRuleDto {
+  @ValidateIf(DEFINED)
+  @IsEnum(ReminderTiming)
+  timing?: ReminderTiming;
+
+  @ValidateIf(DEFINED)
+  @IsInt()
+  @Min(-30)
+  @Max(30)
+  offsetDays?: number;
+
+  @ValidateIf(DEFINED)
+  @Matches(SEND_TIME_PATTERN)
+  sendTime?: string;
+
+  @ValidateIf(DEFINED)
+  @IsInt()
+  @IsIn([...REMINDER_MINUTES_BEFORE])
+  minutesBefore?: number;
+
+  @ValidateIf(DEFINED)
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayUnique()
+  @IsEnum(ReminderChannel, { each: true })
+  channels?: ReminderChannel[];
+
+  @ValidateIf(DEFINED)
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayUnique()
+  @IsEnum(ReminderRecipientRole, { each: true })
+  recipientRoles?: ReminderRecipientRole[];
+
+  @ValidateIf(DEFINED)
+  @IsBoolean()
+  grouped?: boolean;
+
+  @ValidateIf(DEFINED)
+  @IsBoolean()
+  isActive?: boolean;
+
+  /** The version last read. */
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  version!: number;
+}
+
+export class VersionDto {
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  version!: number;
+}

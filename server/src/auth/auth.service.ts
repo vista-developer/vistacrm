@@ -11,8 +11,10 @@ import {
   REFRESH_REUSE_GRACE_SECONDS,
   REFRESH_TOKEN_TTL_DAYS,
 } from '../common/constants';
-import { buildPermissionMatrix } from '../common/authorization/permission-matrix';
-import { isSuperAdmin } from '../common/authorization/is-super-admin';
+import {
+  AUTH_USER_SELECT,
+  buildAccess,
+} from '../common/authorization/load-access';
 import type { AuthUser } from '../common/types/auth-user';
 import type { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -32,48 +34,6 @@ class ConcurrentRefreshError extends Error {}
  * The controller must not clear cookies for it: another tab holds fresh ones.
  */
 export class RefreshRaceException extends UnauthorizedException {}
-
-const AUTH_USER_SELECT = {
-  id: true,
-  companyId: true,
-  email: true,
-  name: true,
-  teamId: true,
-  reportingManagerId: true,
-  isActive: true,
-  company: { select: { id: true, name: true, timezone: true } },
-  companyRole: {
-    select: {
-      id: true,
-      companyId: true,
-      code: true,
-      name: true,
-      systemRole: true,
-      permissions: {
-        select: {
-          module: true,
-          scope: true,
-          canView: true,
-          canCreate: true,
-          canEdit: true,
-          canDelete: true,
-          canImport: true,
-          canExport: true,
-          canAssign: true,
-          canSend: true,
-          canConfigure: true,
-        },
-      },
-    },
-  },
-  managedTeams: {
-    select: {
-      id: true,
-      members: { select: { id: true, companyId: true } },
-    },
-  },
-  directReports: { select: { id: true, companyId: true } },
-} satisfies Prisma.UserSelect;
 
 export function toMeResponse(user: AuthUser): MeResponse {
   return {
@@ -317,29 +277,7 @@ export class AuthService implements OnModuleInit {
       reportingManagerId: user.reportingManagerId,
       sessionId: session.id,
       company: user.company,
-      companyRole: {
-        id: user.companyRole.id,
-        code: user.companyRole.code,
-        name: user.companyRole.name,
-        systemRole: user.companyRole.systemRole,
-      },
-      isSuperAdmin: isSuperAdmin({ companyRole: user.companyRole }),
-      permissions: buildPermissionMatrix(
-        user.companyRole,
-        user.companyRole.permissions,
-      ),
-      managedTeamIds: user.managedTeams.map((team) => team.id),
-      teamScopeUserIds: [
-        ...new Set([
-          user.id,
-          ...[
-            ...user.managedTeams.flatMap((team) => team.members),
-            ...user.directReports,
-          ]
-            .filter((member) => member.companyId === user.companyId)
-            .map((member) => member.id),
-        ]),
-      ],
+      ...buildAccess(user),
     };
   }
 

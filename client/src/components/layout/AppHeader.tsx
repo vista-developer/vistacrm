@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { BrandMark } from "@/components/layout/BrandMark";
+import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { UserMenu } from "@/components/layout/UserMenu";
 import { getPageMeta } from "@/lib/navigation";
@@ -25,6 +26,7 @@ export function AppHeader() {
           {title}
         </h1>
       </div>
+      <NotificationBell />
       <ThemeToggle />
       <UserMenu />
     </header>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Add01Icon, Delete02Icon } from "@hugeicons/core-free-icons";
 import { toast } from "sonner";
@@ -8,6 +8,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { SettingRow } from "@/components/common/SettingRow";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { isApiError } from "@/lib/api-error";
@@ -96,38 +97,6 @@ function checkSteps(steps: StepDraft[]): Map<number, StepErrors> {
     if (errors.day || errors.title) found.set(step.key, errors);
   }
   return found;
-}
-
-/** One setting: what it is on the left, its controls on the right. Stacked on a phone. */
-function SettingRow({
-  id,
-  title,
-  hint,
-  children,
-}: {
-  id: string;
-  title: string;
-  hint: string;
-  children: ReactNode;
-}) {
-  return (
-    <div
-      role="group"
-      aria-labelledby={id}
-      aria-describedby={`${id}-hint`}
-      className="grid gap-x-12 gap-y-4 py-6 first:pt-0 md:grid-cols-[18rem_minmax(0,1fr)]"
-    >
-      <div className="grid content-start gap-1">
-        <h3 id={id} className="text-sm font-medium">
-          {title}
-        </h3>
-        <p id={`${id}-hint`} className="text-sm text-muted-foreground">
-          {hint}
-        </p>
-      </div>
-      <div className="min-w-0">{children}</div>
-    </div>
-  );
 }
 
 /**

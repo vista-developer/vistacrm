@@ -15,6 +15,8 @@ import { ConversionModule } from './conversion/conversion.module';
 import { DealsModule } from './deals/deals.module';
 import { FollowUpsModule } from './follow-ups/follow-ups.module';
 import { LeadsModule } from './leads/leads.module';
+import { NotificationsModule } from './notifications/notifications.module';
+import { RemindersModule } from './reminders/reminders.module';
 import { OwnershipModule } from './ownership/ownership.module';
 import { PipelinesModule } from './pipelines/pipelines.module';
 import { PrismaModule } from './prisma/prisma.module';
@@ -43,6 +45,8 @@ import { UsersModule } from './users/users.module';
     AttachmentsModule,
     FollowUpsModule,
     OwnershipModule,
+    NotificationsModule,
+    RemindersModule,
   ],
   controllers: [AppController],
   providers: [

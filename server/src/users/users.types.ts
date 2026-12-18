@@ -1,3 +1,4 @@
+import type { AuthUser } from '../common/types/auth-user';
 import type { SystemRole } from '../generated/prisma/client';
 
 export type { Paginated } from '../common/types/paginated';
@@ -64,4 +65,19 @@ export type AssigneeOption = {
   name: string;
   roleName: string;
   invited: boolean;
+};
+
+/** A person a reminder goes to, with what they may see (plan 17, 5.1). */
+export type Recipient = {
+  id: string;
+  companyId: string;
+  name: string;
+  email: string;
+  isActive: boolean;
+  /** The company's time zone. */
+  timeZone: string;
+  access: Pick<
+    AuthUser,
+    'id' | 'companyId' | 'companyRole' | 'permissions' | 'teamScopeUserIds'
+  >;
 };

@@ -1,0 +1,194 @@
+"use client";
+
+import { useEffect, useId, useState } from "react";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { Add01Icon } from "@hugeicons/core-free-icons";
+import { toast } from "sonner";
+import { SettingRow } from "@/components/common/SettingRow";
+import { DeleteReminderRuleDialog } from "@/components/settings/reminders/DeleteReminderRuleDialog";
+import { ReminderRuleDialog } from "@/components/settings/reminders/ReminderRuleDialog";
+import { ReminderRuleRow } from "@/components/settings/reminders/ReminderRuleRow";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useExitableDialog } from "@/hooks/useExitableDialog";
+import { usePermission } from "@/hooks/usePermission";
+import { isApiError } from "@/lib/api-error";
+import {
+  REMINDER_SUBJECTS,
+  REMINDER_SUBJECT_HINT,
+  REMINDER_SUBJECT_LABEL,
+} from "@/lib/reminders";
+import {
+  useListReminderRulesQuery,
+  useUpdateReminderRuleMutation,
+} from "@/store/api/remindersApi";
+import type { ReminderRuleItem } from "@/types";
+
+/** Settings > Reminders: one row per kind of reminder, with its reminders listed on the right. */
+export function RemindersManagement() {
+  const uid = useId();
+  const canConfigure = usePermission("REMINDERS", "configure");
+  const { currentData, data, isLoading, isError, isFetching, refetch } =
+    useListReminderRulesQuery({});
+  const [update] = useUpdateReminderRuleMutation();
+  const [busyIds, setBusyIds] = useState<string[]>([]);
+  const formDialog = useExitableDialog<{ rule: ReminderRuleItem | null }>();
+  const deleteDialog = useExitableDialog<ReminderRuleItem>();
+  const { hide: hideForm } = formDialog;
+  const { hide: hideDelete } = deleteDialog;
+
+  // The page can stay mounted but hidden; close any dialog when it is hidden.
+  useEffect(
+    () => () => {
+      hideForm();
+      hideDelete();
+    },
+    [hideForm, hideDelete],
+  );
+
+  const rules = currentData?.items ?? (isError ? undefined : data?.items);
+
+  async function toggle(rule: ReminderRuleItem, isActive: boolean) {
+    setBusyIds((ids) => [...ids, rule.id]);
+    try {
+      await update({ id: rule.id, version: rule.version, isActive }).unwrap();
+    } catch (failure) {
+      if (isApiError(failure) && failure.status === 409) {
+        toast.error("This reminder was just changed", {
+          action: { label: "Reload", onClick: () => void refetch() },
+        });
+      } else {
+        toast.error(
+          isApiError(failure) ? failure.message : "Could not save. Try again.",
+        );
+      }
+    } finally {
+      setBusyIds((ids) => ids.filter((id) => id !== rule.id));
+    }
+  }
+
+  const addButton = canConfigure ? (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      onClick={() => formDialog.show({ rule: null })}
+    >
+      <HugeiconsIcon icon={Add01Icon} strokeWidth={2} data-icon="inline-start" />
+      Add reminder
+    </Button>
+  ) : null;
+
+  return (
+    <div className="flex max-w-4xl flex-col gap-4">
+      {isError && rules ? (
+        <Alert variant="destructive">
+          <AlertTitle>Reminders could not be refreshed</AlertTitle>
+          <AlertDescription className="flex flex-wrap items-center gap-3">
+            What you see may be out of date.
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => void refetch()}
+              disabled={isFetching}
+            >
+              Retry
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {isLoading ? (
+        <div
+          aria-busy="true"
+          aria-label="Loading reminders"
+          className="flex flex-col gap-2"
+        >
+          {Array.from({ length: 3 }, (_, i) => (
+            <Skeleton key={i} className="h-11 w-full" />
+          ))}
+        </div>
+      ) : !rules ? (
+        <div className="flex flex-col gap-3">
+          <Alert variant="destructive">
+            <AlertTitle>Reminders could not be loaded</AlertTitle>
+            <AlertDescription>Something went wrong. Try again.</AlertDescription>
+          </Alert>
+          <div>
+            <Button
+              variant="secondary"
+              onClick={() => void refetch()}
+              disabled={isFetching}
+            >
+              Retry
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="divide-y">
+            {REMINDER_SUBJECTS.map((subject) => {
+              const own = rules.filter((rule) => rule.subject === subject);
+              return (
+                <SettingRow
+                  key={subject}
+                  id={`${uid}-${subject}`}
+                  title={REMINDER_SUBJECT_LABEL[subject]}
+                  hint={REMINDER_SUBJECT_HINT[subject]}
+                >
+                  {own.length === 0 ? (
+                    <p className="mb-3 text-sm text-muted-foreground">
+                      No reminders. Nobody is reminded about follow-ups.
+                    </p>
+                  ) : (
+                    <ul className="mb-3 divide-y divide-border/60">
+                      {own.map((rule) => (
+                        <ReminderRuleRow
+                          key={rule.id}
+                          rule={rule}
+                          busy={busyIds.includes(rule.id)}
+                          onToggle={(item, isActive) => void toggle(item, isActive)}
+                          onEdit={(item) => formDialog.show({ rule: item })}
+                          onDelete={(item) => deleteDialog.show(item)}
+                        />
+                      ))}
+                    </ul>
+                  )}
+                  {addButton}
+                  {!canConfigure && own.length > 0 ? (
+                    <p className="text-sm text-muted-foreground">
+                      You can see these reminders. Ask an admin to change them.
+                    </p>
+                  ) : null}
+                </SettingRow>
+              );
+            })}
+          </div>
+          <p className="text-sm text-muted-foreground">
+            Changes apply only to reminders not sent yet. Overdue reminders that
+            fall on a day off wait for the next working day (days off are set
+            under Follow-ups).
+          </p>
+        </>
+      )}
+
+      <ReminderRuleDialog
+        open={formDialog.open}
+        session={formDialog.session}
+        value={formDialog.value}
+        onClose={formDialog.hide}
+        onExited={formDialog.clear}
+        onReload={() => void refetch()}
+      />
+      <DeleteReminderRuleDialog
+        open={deleteDialog.open}
+        session={deleteDialog.session}
+        rule={deleteDialog.value}
+        onClose={deleteDialog.hide}
+        onExited={deleteDialog.clear}
+        onReload={() => void refetch()}
+      />
+    </div>
+  );
+}

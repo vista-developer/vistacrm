@@ -15,6 +15,10 @@ import { diffFields } from '../audit/audit-diff';
 import { AuditService } from '../audit/audit.service';
 import { InviteService } from '../auth/invite.service';
 import { hasPermission } from '../common/authorization/has-permission';
+import {
+  AUTH_USER_SELECT,
+  buildAccess,
+} from '../common/authorization/load-access';
 import { isInScope, ownerScope } from '../common/authorization/owner-scope';
 import { FORBIDDEN_MESSAGE } from '../common/guards/permission.guard';
 import {
@@ -47,6 +51,7 @@ import type {
   AssigneeOption,
   OwnerOption,
   Paginated,
+  Recipient,
   RoleOption,
   UserDetail,
   UserOption,
@@ -119,6 +124,41 @@ export class UsersService {
     private readonly access: UsersAccessService,
     private readonly audit: AuditService,
   ) {}
+
+  /**
+   * One person as a reminder recipient (plan 17, 5.1): who they are and what
+   * they may see, built with the same code as a signed-in person. Null when
+   * the id is not a user of this company. No scope is applied: the caller
+   * checks the recipient with `access`.
+   */
+  async recipientFor(
+    companyId: string,
+    userId: string,
+  ): Promise<Recipient | null> {
+    const row = await this.prisma.user.findFirst({
+      where: { id: userId, companyId },
+      select: AUTH_USER_SELECT,
+    });
+    if (row === null || row.companyRole.companyId !== row.companyId) {
+      return null;
+    }
+    const access = buildAccess(row);
+    return {
+      id: row.id,
+      companyId: row.companyId,
+      name: row.name,
+      email: row.email,
+      isActive: row.isActive,
+      timeZone: row.company.timezone,
+      access: {
+        id: row.id,
+        companyId: row.companyId,
+        companyRole: access.companyRole,
+        permissions: access.permissions,
+        teamScopeUserIds: access.teamScopeUserIds,
+      },
+    };
+  }
 
   // --- reads ---------------------------------------------------------------
 

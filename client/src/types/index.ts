@@ -1172,3 +1172,80 @@ export type FollowUpPlanSettings = {
   steps: FollowUpPlanStep[];
   updatedAt: string | null;
 };
+
+export type ReminderSubject = "FOLLOW_UP_DUE";
+export type ReminderTiming = "DAY_AT_TIME" | "BEFORE_TIME";
+export type ReminderChannel = "IN_APP" | "EMAIL";
+export type ReminderRecipientRole = "ASSIGNEE" | "REPORTING_MANAGER";
+export type NotificationKind = "FOLLOW_UP_DUE";
+
+export type ReminderRuleItem = {
+  id: string;
+  subject: ReminderSubject;
+  timing: ReminderTiming;
+  offsetDays: number | null;
+  /** "HH:mm", company time. */
+  sendTime: string | null;
+  minutesBefore: number | null;
+  channels: ReminderChannel[];
+  recipientRoles: ReminderRecipientRole[];
+  grouped: boolean;
+  isActive: boolean;
+  isDefault: boolean;
+  version: number;
+  updatedAt: string;
+  /** Both are REMINDERS configure. */
+  actions: { edit: boolean; delete: boolean };
+};
+
+export type ListReminderRulesParams = {
+  subject?: ReminderSubject;
+  page?: number;
+  limit?: number;
+};
+
+export type CreateReminderRuleRequest = {
+  subject: ReminderSubject;
+  timing: ReminderTiming;
+  offsetDays?: number;
+  sendTime?: string;
+  minutesBefore?: number;
+  channels: ReminderChannel[];
+  recipientRoles: ReminderRecipientRole[];
+  grouped: boolean;
+  isActive?: boolean;
+};
+
+export type UpdateReminderRuleRequest = {
+  id: string;
+  /** The version last read. */
+  version: number;
+  timing?: ReminderTiming;
+  offsetDays?: number;
+  sendTime?: string;
+  minutesBefore?: number;
+  channels?: ReminderChannel[];
+  recipientRoles?: ReminderRecipientRole[];
+  grouped?: boolean;
+  isActive?: boolean;
+};
+
+export type DeleteReminderRuleRequest = { id: string; version: number };
+
+export type NotificationItem = {
+  id: string;
+  kind: NotificationKind;
+  title: string;
+  body: string;
+  link: string | null;
+  readAt: string | null;
+  createdAt: string;
+};
+
+export type ListNotificationsParams = { page?: number; limit?: number };
+
+export type UnreadNotifications = {
+  count: number;
+  /** The newest unread one, for the pop-up message. */
+  latest: Pick<NotificationItem, "id" | "title" | "link" | "createdAt"> | null;
+};

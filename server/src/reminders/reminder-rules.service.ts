@@ -1,0 +1,483 @@
+import {
+  BadRequestException,
+  ConflictException,
+  HttpException,
+  Injectable,
+  InternalServerErrorException,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import { AuditService } from '../audit/audit.service';
+import type { ReminderRuleValues } from '../audit/audit.types';
+import { hasPermission } from '../common/authorization/has-permission';
+import {
+  DEFAULT_TX_OPTIONS,
+  REMINDER_RULES_PER_SUBJECT_MAX,
+} from '../common/constants';
+import {
+  hasCode,
+  isDeadlock,
+  isForeignKeyViolation,
+  lockCompany,
+} from '../common/db-helpers';
+import { describeError } from '../common/errors/describe-error';
+import { fieldError } from '../common/errors/field-error';
+import type { AuthUser } from '../common/types/auth-user';
+import type { Paginated } from '../common/types/paginated';
+import { PermissionModule, Prisma } from '../generated/prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import type {
+  CreateReminderRuleDto,
+  ListReminderRulesDto,
+  UpdateReminderRuleDto,
+  VersionDto,
+} from './dto/reminder-rule-fields.dto';
+import {
+  assertRuleFields,
+  isSameReminder,
+  MSG_SUBJECT_UNAVAILABLE,
+  orderedChannels,
+  orderedRoles,
+  type RuleFields,
+} from './reminder-rule-checks';
+import { ReminderRegistry } from './reminder.registry';
+import type { ReminderRuleItem } from './reminders.types';
+
+export const MSG_RULE_NOT_FOUND = 'Reminder not found';
+export const MSG_RULE_CHANGED =
+  'This reminder was just changed. Reload and try again';
+export const MSG_RULE_LIMIT = `A subject can have up to ${REMINDER_RULES_PER_SUBJECT_MAX} reminders`;
+export const MSG_RULE_DUPLICATE = 'The same reminder already exists';
+const MSG_EMPTY_UPDATE = 'Change at least one field';
+const MSG_LOAD_FAILED = 'Failed to load reminders';
+const MSG_SAVE_FAILED = 'Failed to save reminder';
+
+const SELECT = {
+  id: true,
+  subject: true,
+  timing: true,
+  offsetDays: true,
+  sendTime: true,
+  minutesBefore: true,
+  channels: true,
+  recipientRoles: true,
+  grouped: true,
+  isActive: true,
+  version: true,
+  createdById: true,
+  updatedAt: true,
+} satisfies Prisma.ReminderRuleSelect;
+
+type Row = Prisma.ReminderRuleGetPayload<{ select: typeof SELECT }>;
+type RuleDb = Pick<Prisma.TransactionClient, 'reminderRule'>;
+
+const AUDITED_FIELDS = [
+  'timing',
+  'offsetDays',
+  'sendTime',
+  'minutesBefore',
+  'channels',
+  'recipientRoles',
+  'grouped',
+  'isActive',
+] as const;
+type AuditedField = (typeof AUDITED_FIELDS)[number];
+
+function fieldsOf(row: Row): RuleFields {
+  return {
+    timing: row.timing,
+    offsetDays: row.offsetDays,
+    sendTime: row.sendTime,
+    minutesBefore: row.minutesBefore,
+    channels: orderedChannels(row.channels),
+    recipientRoles: orderedRoles(row.recipientRoles),
+    grouped: row.grouped,
+    isActive: row.isActive,
+  };
+}
+
+function valuesOf(row: Row): ReminderRuleValues {
+  return { subject: row.subject, ...fieldsOf(row) };
+}
+
+function sameValue(a: unknown, b: unknown): boolean {
+  return Array.isArray(a) && Array.isArray(b)
+    ? a.length === b.length && a.every((value, i) => value === b[i])
+    : a === b;
+}
+
+/** Sort key: subject, BEFORE_TIME first, then day, time, minutes, id. */
+function compareRules(a: Row, b: Row): number {
+  const text = (x: string, y: string): number => (x < y ? -1 : x > y ? 1 : 0);
+  const num = (x: number | null, y: number | null): number =>
+    (x ?? Number.MAX_SAFE_INTEGER) - (y ?? Number.MAX_SAFE_INTEGER);
+  const rank = (row: Row): number => (row.timing === 'BEFORE_TIME' ? 0 : 1);
+  return (
+    text(a.subject, b.subject) ||
+    rank(a) - rank(b) ||
+    num(a.offsetDays, b.offsetDays) ||
+    text(a.sendTime ?? '', b.sendTime ?? '') ||
+    num(a.minutesBefore, b.minutesBefore) ||
+    text(a.id, b.id)
+  );
+}
+
+/**
+ * Reminder rules (plan 17, 5.3 "Rule writes"). Every write is one transaction,
+ * with one retry on deadlock, and writes its audit row inside. A change
+ * raises `version` and removes the rule's pending events nobody has taken; the
+ * planner then plans the rule again from the current subjects. Only
+ * REMINDERS.configure writes. Nothing here reads a subject's tables.
+ */
+@Injectable()
+export class ReminderRulesService {
+  private readonly logger = new Logger(ReminderRulesService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly registry: ReminderRegistry,
+  ) {}
+
+  async list(
+    user: AuthUser,
+    query: ListReminderRulesDto,
+  ): Promise<Paginated<ReminderRuleItem>> {
+    try {
+      const rows = await this.prisma.reminderRule.findMany({
+        where: {
+          companyId: user.companyId,
+          ...(query.subject === undefined ? {} : { subject: query.subject }),
+        },
+        select: SELECT,
+      });
+      rows.sort(compareRules);
+      const start = (query.page - 1) * query.limit;
+      return {
+        items: rows
+          .slice(start, start + query.limit)
+          .map((row) => this.toItem(user, row)),
+        total: rows.length,
+        page: query.page,
+        limit: query.limit,
+      };
+    } catch (error) {
+      throw this.fail('list', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  async create(
+    user: AuthUser,
+    dto: CreateReminderRuleDto,
+  ): Promise<ReminderRuleItem> {
+    const resolver = this.registry.find(dto.subject);
+    if (resolver === null) {
+      throw fieldError('subject', MSG_SUBJECT_UNAVAILABLE);
+    }
+    const fields: RuleFields = {
+      timing: dto.timing,
+      offsetDays: dto.offsetDays ?? null,
+      sendTime: dto.sendTime ?? null,
+      minutesBefore: dto.minutesBefore ?? null,
+      channels: orderedChannels(dto.channels),
+      recipientRoles: orderedRoles(dto.recipientRoles),
+      grouped: dto.grouped,
+      isActive: dto.isActive,
+    };
+    assertRuleFields(fields, dto, resolver);
+    try {
+      const row = await this.write(user, async (tx) => {
+        await lockCompany(tx, `${user.companyId}:reminder-rules`);
+        const same = await tx.reminderRule.findMany({
+          where: { companyId: user.companyId, subject: dto.subject },
+          select: SELECT,
+        });
+        if (same.length >= REMINDER_RULES_PER_SUBJECT_MAX) {
+          throw new ConflictException(MSG_RULE_LIMIT);
+        }
+        if (same.some((other) => isSameReminder(fieldsOf(other), fields))) {
+          throw new ConflictException(MSG_RULE_DUPLICATE);
+        }
+        const created = await tx.reminderRule.create({
+          data: {
+            companyId: user.companyId,
+            subject: dto.subject,
+            ...fields,
+            createdById: user.id,
+          },
+          select: SELECT,
+        });
+        await this.audit.record(tx, user, [
+          {
+            action: 'reminderrule.created',
+            entityId: created.id,
+            after: valuesOf(created),
+          },
+        ]);
+        return created;
+      });
+      this.logger.log(`[reminders:createRule] actor=${user.id} rule=${row.id}`);
+      return this.toItem(user, row);
+    } catch (error) {
+      throw this.fail('createRule', error, MSG_SAVE_FAILED);
+    }
+  }
+
+  async update(
+    user: AuthUser,
+    id: string,
+    dto: UpdateReminderRuleDto,
+  ): Promise<ReminderRuleItem> {
+    const sent = [
+      dto.timing,
+      dto.offsetDays,
+      dto.sendTime,
+      dto.minutesBefore,
+      dto.channels,
+      dto.recipientRoles,
+      dto.grouped,
+      dto.isActive,
+    ];
+    if (sent.every((value) => value === undefined)) {
+      throw new BadRequestException(MSG_EMPTY_UPDATE);
+    }
+    try {
+      const result = await this.write(user, async (tx) => {
+        await lockCompany(tx, `${user.companyId}:reminder-rules`);
+        const existing = await this.lockRule(tx, user, id, 'edit');
+        if (existing.version !== dto.version) {
+          throw new ConflictException(MSG_RULE_CHANGED);
+        }
+        const resolver = this.registry.find(existing.subject);
+        if (resolver === null) {
+          throw fieldError('subject', MSG_SUBJECT_UNAVAILABLE);
+        }
+        const stored = fieldsOf(existing);
+        const timing = dto.timing ?? stored.timing;
+        const switched = timing !== stored.timing;
+        const merged: RuleFields = {
+          timing,
+          offsetDays: dto.offsetDays ?? (switched ? null : stored.offsetDays),
+          sendTime: dto.sendTime ?? (switched ? null : stored.sendTime),
+          minutesBefore:
+            dto.minutesBefore ?? (switched ? null : stored.minutesBefore),
+          channels: orderedChannels(dto.channels ?? stored.channels),
+          recipientRoles: orderedRoles(
+            dto.recipientRoles ?? stored.recipientRoles,
+          ),
+          // A rule that moves to "before its time" can no longer be grouped.
+          grouped:
+            dto.grouped ?? (timing === 'BEFORE_TIME' ? false : stored.grouped),
+          isActive: dto.isActive ?? stored.isActive,
+        };
+        assertRuleFields(merged, dto, resolver);
+
+        const before: Partial<ReminderRuleValues> = {};
+        const after: Partial<ReminderRuleValues> = {};
+        for (const field of AUDITED_FIELDS) {
+          if (sameValue(stored[field], merged[field])) continue;
+          this.copyField(before, stored, field);
+          this.copyField(after, merged, field);
+        }
+        if (Object.keys(after).length === 0) {
+          return { row: existing, changed: false };
+        }
+
+        const others = await tx.reminderRule.findMany({
+          where: {
+            companyId: user.companyId,
+            subject: existing.subject,
+            id: { not: id },
+          },
+          select: SELECT,
+        });
+        if (others.some((other) => isSameReminder(fieldsOf(other), merged))) {
+          throw new ConflictException(MSG_RULE_DUPLICATE);
+        }
+
+        const row = await tx.reminderRule.update({
+          where: { id: existing.id },
+          data: { ...merged, version: { increment: 1 } },
+          select: SELECT,
+        });
+        await this.dropUntakenEvents(tx, existing.id);
+        await this.audit.record(tx, user, [
+          { action: 'reminderrule.updated', entityId: id, before, after },
+        ]);
+        return { row, changed: true };
+      });
+      if (result.changed) {
+        this.logger.log(`[reminders:updateRule] actor=${user.id} rule=${id}`);
+      }
+      return this.toItem(user, result.row);
+    } catch (error) {
+      throw this.fail('updateRule', error, MSG_SAVE_FAILED);
+    }
+  }
+
+  async remove(
+    user: AuthUser,
+    id: string,
+    dto: VersionDto,
+  ): Promise<{ id: string }> {
+    try {
+      await this.write(user, async (tx) => {
+        const existing = await this.lockRule(tx, user, id, 'delete');
+        if (existing.version !== dto.version) {
+          throw new ConflictException(MSG_RULE_CHANGED);
+        }
+        await this.dropUntakenEvents(tx, existing.id);
+        // Events already taken or finished keep their history with no rule.
+        await tx.reminderRule.delete({ where: { id: existing.id } });
+        await this.audit.record(tx, user, [
+          {
+            action: 'reminderrule.deleted',
+            entityId: existing.id,
+            before: valuesOf(existing),
+          },
+        ]);
+      });
+      this.logger.log(`[reminders:deleteRule] actor=${user.id} rule=${id}`);
+      return { id };
+    } catch (error) {
+      throw this.fail('deleteRule', error, MSG_SAVE_FAILED);
+    }
+  }
+
+  // --- helpers ---------------------------------------------------------------
+
+  private copyField(
+    target: Partial<ReminderRuleValues>,
+    source: RuleFields,
+    field: AuditedField,
+  ): void {
+    switch (field) {
+      case 'timing':
+        target.timing = source.timing;
+        break;
+      case 'offsetDays':
+        target.offsetDays = source.offsetDays;
+        break;
+      case 'sendTime':
+        target.sendTime = source.sendTime;
+        break;
+      case 'minutesBefore':
+        target.minutesBefore = source.minutesBefore;
+        break;
+      case 'channels':
+        target.channels = [...source.channels];
+        break;
+      case 'recipientRoles':
+        target.recipientRoles = [...source.recipientRoles];
+        break;
+      case 'grouped':
+        target.grouped = source.grouped;
+        break;
+      case 'isActive':
+        target.isActive = source.isActive;
+        break;
+      default: {
+        const unreachable: never = field;
+        return unreachable;
+      }
+    }
+  }
+
+  /** Locks the rule row (company-scoped); 404 when it is missing or another company's. */
+  private async lockRule(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    id: string,
+    purpose: 'edit' | 'delete',
+  ): Promise<Row> {
+    // An edit keeps the key: the planner's event inserts (FOR KEY SHARE on the
+    // rule) then need not wait for it.
+    const locked =
+      purpose === 'edit'
+        ? await tx.$queryRaw<{ id: string }[]>`
+            SELECT "id" FROM "ReminderRule"
+            WHERE "id" = ${id}::uuid AND "companyId" = ${user.companyId}::uuid
+            FOR NO KEY UPDATE`
+        : await tx.$queryRaw<{ id: string }[]>`
+            SELECT "id" FROM "ReminderRule"
+            WHERE "id" = ${id}::uuid AND "companyId" = ${user.companyId}::uuid
+            FOR UPDATE`;
+    if (locked.length === 0) throw new NotFoundException(MSG_RULE_NOT_FOUND);
+    const row = await (tx as RuleDb).reminderRule.findFirst({
+      where: { id, companyId: user.companyId },
+      select: SELECT,
+    });
+    if (row === null) throw new NotFoundException(MSG_RULE_NOT_FOUND);
+    return row;
+  }
+
+  /** Pending events nobody has taken; sent, skipped, failed and taken ones stay. */
+  private async dropUntakenEvents(
+    tx: Prisma.TransactionClient,
+    ruleId: string,
+  ): Promise<void> {
+    await tx.reminderEvent.deleteMany({
+      where: { ruleId, status: 'PENDING', attempts: 0 },
+    });
+  }
+
+  /** One transaction; one retry on deadlock. */
+  private async write<T>(
+    user: AuthUser,
+    operation: (tx: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<T> {
+    const run = (): Promise<T> =>
+      this.prisma.$transaction(operation, DEFAULT_TX_OPTIONS);
+    try {
+      return await run();
+    } catch (error) {
+      if (!isDeadlock(error)) throw error;
+      this.logger.warn(
+        `[reminders:write] deadlock, retrying company=${user.companyId}`,
+      );
+      return await run();
+    }
+  }
+
+  private toItem(user: AuthUser, row: Row): ReminderRuleItem {
+    const configure = hasPermission(
+      user,
+      PermissionModule.REMINDERS,
+      'configure',
+    );
+    return {
+      id: row.id,
+      subject: row.subject,
+      timing: row.timing,
+      offsetDays: row.offsetDays,
+      sendTime: row.sendTime,
+      minutesBefore: row.minutesBefore,
+      channels: orderedChannels(row.channels),
+      recipientRoles: orderedRoles(row.recipientRoles),
+      grouped: row.grouped,
+      isActive: row.isActive,
+      isDefault: row.createdById === null,
+      version: row.version,
+      updatedAt: row.updatedAt.toISOString(),
+      actions: { edit: configure, delete: configure },
+    };
+  }
+
+  private fail(
+    method: string,
+    error: unknown,
+    fallbackMessage: string,
+  ): HttpException {
+    if (error instanceof HttpException) return error;
+    if (
+      hasCode(error, 'P2002') ||
+      isForeignKeyViolation(error) ||
+      isDeadlock(error)
+    ) {
+      this.logger.warn(`[reminders:${method}] conflict`);
+      return new ConflictException(MSG_RULE_CHANGED);
+    }
+    this.logger.error(`[reminders:${method}] ${describeError(error)}`);
+    return new InternalServerErrorException(fallbackMessage);
+  }
+}

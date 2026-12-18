@@ -71,6 +71,9 @@ model Company {
   followUps           FollowUp[]
   dealStageHistory    DealStageHistory[]
   settings            Setting[]
+  reminderRules       ReminderRule[]
+  reminderEvents      ReminderEvent[]
+  notifications       Notification[]
 }
 
 model CompanyRole {
@@ -135,31 +138,34 @@ model User {
   createdAt          DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
 
-  company             Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  companyRole         CompanyRole          @relation(fields: [companyRoleId], references: [id], onDelete: Restrict)
-  team                Team?                @relation("TeamMembers", fields: [teamId], references: [id], onDelete: SetNull)
-  reportingManager    User?                @relation("UserReportingManager", fields: [reportingManagerId], references: [id], onDelete: Restrict)
-  directReports       User[]               @relation("UserReportingManager")
-  managedTeams        Team[]               @relation("TeamManager")
-  refreshSessions     RefreshSession[]
-  passwordResetTokens PasswordResetToken[]
-  ownedAccounts       Account[]            @relation("AccountOwner")
-  createdAccounts     Account[]            @relation("AccountCreator")
-  ownedContacts       Contact[]            @relation("ContactOwner")
-  createdContacts     Contact[]            @relation("ContactCreator")
-  createdTags         Tag[]                @relation("TagCreator")
-  auditActions        AuditLog[]           @relation("AuditActor")
-  createdLeadSources  LeadSource[]         @relation("LeadSourceCreator")
-  ownedLeads          Lead[]               @relation("LeadOwner")
-  createdLeads        Lead[]               @relation("LeadCreator")
-  activities          Activity[]           @relation("ActivityAuthor")
-  uploadedAttachments Attachment[]         @relation("AttachmentUploader")
-  ownedDeals          Deal[]               @relation("DealOwner")
-  createdDeals        Deal[]               @relation("DealCreator")
-  dealStageChanges    DealStageHistory[]   @relation("DealStageChanger")
-  assignedFollowUps   FollowUp[]           @relation("FollowUpAssignee")
-  createdFollowUps    FollowUp[]           @relation("FollowUpCreator")
-  closedFollowUps     FollowUp[]           @relation("FollowUpCloser")
+  company              Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  companyRole          CompanyRole          @relation(fields: [companyRoleId], references: [id], onDelete: Restrict)
+  team                 Team?                @relation("TeamMembers", fields: [teamId], references: [id], onDelete: SetNull)
+  reportingManager     User?                @relation("UserReportingManager", fields: [reportingManagerId], references: [id], onDelete: Restrict)
+  directReports        User[]               @relation("UserReportingManager")
+  managedTeams         Team[]               @relation("TeamManager")
+  refreshSessions      RefreshSession[]
+  passwordResetTokens  PasswordResetToken[]
+  ownedAccounts        Account[]            @relation("AccountOwner")
+  createdAccounts      Account[]            @relation("AccountCreator")
+  ownedContacts        Contact[]            @relation("ContactOwner")
+  createdContacts      Contact[]            @relation("ContactCreator")
+  createdTags          Tag[]                @relation("TagCreator")
+  auditActions         AuditLog[]           @relation("AuditActor")
+  createdLeadSources   LeadSource[]         @relation("LeadSourceCreator")
+  ownedLeads           Lead[]               @relation("LeadOwner")
+  createdLeads         Lead[]               @relation("LeadCreator")
+  activities           Activity[]           @relation("ActivityAuthor")
+  uploadedAttachments  Attachment[]         @relation("AttachmentUploader")
+  ownedDeals           Deal[]               @relation("DealOwner")
+  createdDeals         Deal[]               @relation("DealCreator")
+  dealStageChanges     DealStageHistory[]   @relation("DealStageChanger")
+  assignedFollowUps    FollowUp[]           @relation("FollowUpAssignee")
+  createdFollowUps     FollowUp[]           @relation("FollowUpCreator")
+  closedFollowUps      FollowUp[]           @relation("FollowUpCloser")
+  createdReminderRules ReminderRule[]       @relation("ReminderRuleCreator")
+  reminderEvents       ReminderEvent[]      @relation("ReminderRecipient")
+  notifications        Notification[]       @relation("NotificationUser")
 
   @@index([companyId, isActive])
   @@index([companyRoleId])
@@ -390,6 +396,7 @@ enum AuditEntity {
   DEAL
   SETTING
   FOLLOW_UP
+  REMINDER_RULE
 }
 
 // Sources that code must be able to find whatever they are renamed to.
@@ -825,15 +832,16 @@ model FollowUp {
   createdAt           DateTime         @default(now()) @db.Timestamptz(3)
   updatedAt           DateTime         @updatedAt @db.Timestamptz(3)
 
-  company           Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  assignee          User     @relation("FollowUpAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
-  createdBy         User?    @relation("FollowUpCreator", fields: [createdById], references: [id], onDelete: Restrict)
-  closedBy          User?    @relation("FollowUpCloser", fields: [closedById], references: [id], onDelete: Restrict)
-  lead              Lead?    @relation("FollowUpLead", fields: [leadId], references: [id], onDelete: Restrict)
-  account           Account? @relation(fields: [accountId], references: [id], onDelete: Restrict)
-  contact           Contact? @relation(fields: [contactId], references: [id], onDelete: Restrict)
-  deal              Deal?    @relation(fields: [dealId], references: [id], onDelete: Restrict)
-  convertedFromLead Lead?    @relation("FollowUpConvertedFrom", fields: [convertedFromLeadId], references: [id], onDelete: Restrict)
+  company           Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  assignee          User            @relation("FollowUpAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+  createdBy         User?           @relation("FollowUpCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  closedBy          User?           @relation("FollowUpCloser", fields: [closedById], references: [id], onDelete: Restrict)
+  lead              Lead?           @relation("FollowUpLead", fields: [leadId], references: [id], onDelete: Restrict)
+  account           Account?        @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  contact           Contact?        @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  deal              Deal?           @relation(fields: [dealId], references: [id], onDelete: Restrict)
+  convertedFromLead Lead?           @relation("FollowUpConvertedFrom", fields: [convertedFromLeadId], references: [id], onDelete: Restrict)
+  reminderEvents    ReminderEvent[]
 
   // Postgres treats NULLs as distinct, so manual follow-ups never clash.
   @@unique([planId, planStep])
@@ -846,6 +854,8 @@ model FollowUp {
   @@index([convertedFromLeadId])
   @@index([createdById])
   @@index([closedById])
+  // The reminder planner's change feed.
+  @@index([updatedAt])
 }
 
 // Content that must be removed from storage. Written before an upload and with a delete.
@@ -857,4 +867,141 @@ model FileCleanup {
   createdAt  DateTime @default(now()) @db.Timestamptz(3)
 
   @@index([runAfter])
+}
+
+enum ReminderSubject {
+  FOLLOW_UP_DUE
+}
+
+enum ReminderTiming {
+  DAY_AT_TIME
+  BEFORE_TIME
+}
+
+enum ReminderChannel {
+  IN_APP
+  EMAIL
+}
+
+enum ReminderRecipientRole {
+  ASSIGNEE
+  REPORTING_MANAGER
+}
+
+enum ReminderEventStatus {
+  PENDING
+  SENT
+  SKIPPED
+  FAILED
+}
+
+enum ReminderSkipReason {
+  SUBJECT_CLOSED
+  STALE
+  RECORD_ARCHIVED
+  RULE_CHANGED
+  RECIPIENT_INACTIVE
+  NO_ACCESS
+  LATE
+  MAIL_OFF
+}
+
+enum NotificationKind {
+  FOLLOW_UP_DUE
+}
+
+// CHECK constraints (timing fields, non-empty lists, versions) are raw SQL in the migration.
+model ReminderRule {
+  id             String                  @id @default(uuid()) @db.Uuid
+  companyId      String                  @db.Uuid
+  subject        ReminderSubject
+  timing         ReminderTiming
+  // DAY_AT_TIME: the due day plus offsetDays (negative = before), at sendTime in company time.
+  offsetDays     Int?
+  // "HH:mm"
+  sendTime       String?
+  // BEFORE_TIME: minutes before the subject's own time.
+  minutesBefore  Int?
+  channels       ReminderChannel[]
+  recipientRoles ReminderRecipientRole[]
+  // DAY_AT_TIME only: one message per person for everything that fires at the same moment.
+  grouped        Boolean                 @default(false)
+  isActive       Boolean                 @default(true)
+  // Raised by every change; plannedVersion is the version the planner has fully applied.
+  version        Int                     @default(1)
+  plannedVersion Int                     @default(0)
+  // Null: a default rule.
+  createdById    String?                 @db.Uuid
+  createdAt      DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime                @updatedAt @db.Timestamptz(3)
+
+  company   Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  createdBy User?           @relation("ReminderRuleCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  events    ReminderEvent[]
+
+  @@index([companyId, subject])
+  @@index([createdById])
+}
+
+// CHECK constraints (exactly one subject link, status vs skipReason/sentAt) and the partial
+// "due" index are raw SQL in the migration.
+model ReminderEvent {
+  id            String              @id @default(uuid()) @db.Uuid
+  companyId     String              @db.Uuid
+  // Null after the rule was deleted.
+  ruleId        String?             @db.Uuid
+  ruleVersion   Int
+  subject       ReminderSubject
+  // Typed subject links, exactly one (CHECK).
+  followUpId    String?             @db.Uuid
+  recipientId   String              @db.Uuid
+  channel       ReminderChannel
+  fireAt        DateTime            @db.Timestamptz(3)
+  status        ReminderEventStatus @default(PENDING)
+  attempts      Int                 @default(0)
+  // When the dispatcher may take it next: fireAt at first, then lease and back-off.
+  nextAttemptAt DateTime            @db.Timestamptz(3)
+  // Grouped rules: recipient + channel + subject + fireAt. Null for single reminders.
+  groupKey      String?
+  dedupeKey     String              @unique
+  skipReason    ReminderSkipReason?
+  // A short code or described error, never an address or name.
+  lastError     String?
+  sentAt        DateTime?           @db.Timestamptz(3)
+  createdAt     DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime            @updatedAt @db.Timestamptz(3)
+
+  company   Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  rule      ReminderRule? @relation(fields: [ruleId], references: [id], onDelete: SetNull)
+  followUp  FollowUp?     @relation(fields: [followUpId], references: [id], onDelete: Cascade)
+  recipient User          @relation("ReminderRecipient", fields: [recipientId], references: [id], onDelete: Restrict)
+
+  @@index([followUpId, status])
+  @@index([ruleId, status])
+  @@index([recipientId, createdAt])
+  @@index([groupKey])
+  @@index([companyId])
+}
+
+model Notification {
+  id        String           @id @default(uuid()) @db.Uuid
+  companyId String           @db.Uuid
+  userId    String           @db.Uuid
+  kind      NotificationKind
+  // Max 200 (CHECK).
+  title     String
+  // Max 1000 (CHECK).
+  body      String
+  // An app path such as "/follow-ups" (CHECK).
+  link      String?
+  dedupeKey String
+  readAt    DateTime?        @db.Timestamptz(3)
+  createdAt DateTime         @default(now()) @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  user    User    @relation("NotificationUser", fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, dedupeKey])
+  @@index([userId, createdAt])
+  @@index([companyId])
 }

@@ -8,6 +8,8 @@ async function bootstrap(): Promise<void> {
   const env = validateEnv();
   const app = await NestFactory.create(AppModule);
   configureApp(app, env.clientUrl);
+  // Timers and the database connection stop cleanly on SIGTERM and SIGINT.
+  app.enableShutdownHooks();
   await app.listen(env.port);
 }
 

@@ -13,6 +13,7 @@ import {
 } from './built-in-roles';
 import { seedLeadSources } from './lead-sources';
 import { seedPipeline } from './pipeline';
+import { seedReminderRules } from './seed-reminder-rules';
 import { seedSettings } from './seed-settings';
 
 export type SeedEnv = {
@@ -36,6 +37,7 @@ export type SeedSummary = {
   leadSourcesCreated: number;
   pipelineCreated: boolean;
   currencySettingCreated: boolean;
+  reminderRulesCreated: number;
 };
 
 /** Validation error whose message is safe to print (names variables, never values). */
@@ -222,6 +224,7 @@ export async function runSeed(
       const leadSources = await seedLeadSources(tx, companyId);
       const pipeline = await seedPipeline(tx, companyId);
       const settings = await seedSettings(tx, companyId);
+      const reminderRules = await seedReminderRules(tx, companyId, companyCreated);
 
       return {
         companyId,
@@ -236,6 +239,7 @@ export async function runSeed(
         leadSourcesCreated: leadSources.created,
         pipelineCreated: pipeline.created,
         currencySettingCreated: settings.currencyCreated,
+        reminderRulesCreated: reminderRules.created,
       };
     },
     { timeout: 120_000, maxWait: 30_000 },

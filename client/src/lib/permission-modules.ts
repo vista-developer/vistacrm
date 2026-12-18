@@ -54,7 +54,8 @@ export const PERMISSION_MODULE_META: Record<PermissionModule, ModuleMeta> = {
   },
   REMINDERS: {
     label: "Reminders",
-    description: "Billing reminder rules. Scope does not apply",
+    description:
+      "Reminder settings. Configure changes them; everyone gets their own reminders",
     group: "Delivery",
   },
   ACTIVITIES: { label: "Activities", description: "Calls, meetings and notes", group: "Work" },
