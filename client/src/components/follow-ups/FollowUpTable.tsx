@@ -33,6 +33,7 @@ import { cn } from "@/lib/utils";
 import type { FollowUpItem, FollowUpSort, FollowUpView } from "@/types";
 
 export const FOLLOW_UP_COLUMNS = [
+  { key: "step", label: "Plan step" },
   { key: "assignee", label: "Assigned to" },
   { key: "addedBy", label: "Added by" },
 ] as const;
@@ -84,22 +85,6 @@ function FollowUpTableRow({
             {title}
           </span>
         </div>
-        <div className="max-w-[7.5rem] truncate text-xs text-muted-foreground sm:max-w-80">
-          {item.record ? (
-            <>
-              {FOLLOW_UP_RECORD_NOUN[item.record.entity]}{" "}
-              <Link
-                href={entityHref(item.record.entity, item.record.id)}
-                className="font-medium text-foreground underline underline-offset-4"
-              >
-                {item.record.name}
-              </Link>
-            </>
-          ) : (
-            "On a record you can't open"
-          )}
-          {item.plan ? ` · Step ${item.plan.step} of ${item.plan.total}` : null}
-        </div>
       </TableCell>
       <TableCell className="py-0 px-2 whitespace-nowrap">
         <FollowUpDateBadge
@@ -109,6 +94,35 @@ function FollowUpTableRow({
           closedAt={item.closedAt}
         />
       </TableCell>
+      <TableCell className="py-0 px-2">
+        {item.record ? (
+          <div className="flex max-w-64 items-baseline gap-1.5">
+            <span className="shrink-0 text-muted-foreground capitalize">
+              {FOLLOW_UP_RECORD_NOUN[item.record.entity]}
+            </span>
+            <Link
+              href={entityHref(item.record.entity, item.record.id)}
+              title={item.record.name}
+              className="min-w-0 truncate font-medium underline-offset-4 hover:underline"
+            >
+              {item.record.name}
+            </Link>
+          </div>
+        ) : (
+          <span className="whitespace-nowrap text-muted-foreground">
+            Hidden from you
+          </span>
+        )}
+      </TableCell>
+      {isVisible("step") ? (
+        <TableCell className="py-0 px-2 whitespace-nowrap">
+          {item.plan ? (
+            `${item.plan.step} of ${item.plan.total}`
+          ) : (
+            <span className="text-muted-foreground">Added by hand</span>
+          )}
+        </TableCell>
+      ) : null}
       {view === "DONE" ? (
         <TableCell className="py-0 px-2 whitespace-nowrap">
           {item.outcome ? FOLLOW_UP_OUTCOME_LABEL[item.outcome] : <NotSet />}
@@ -142,8 +156,8 @@ function FollowUpTableRow({
 }
 
 /**
- * The follow-ups list: tick, follow-up (title, then the record as a link and the plan step), when
- * it is due, and the person. The Done view shows when it was finished and how it went instead.
+ * The follow-ups list: tick, follow-up, when it is due, the record (a link), the plan step and the
+ * person. The Done view shows when it was finished and how it went instead.
  * Tick, title and date still fit at 390 px; the other columns scroll sideways.
  */
 export function FollowUpTable({
@@ -192,6 +206,10 @@ export function FollowUpTable({
                 className="px-2"
               />
             )}
+            <TableHead className={cn(HEAD, "px-2")}>Record</TableHead>
+            {isVisible("step") ? (
+              <TableHead className={cn(HEAD, "px-2")}>Plan step</TableHead>
+            ) : null}
             {view === "DONE" ? (
               <TableHead className={cn(HEAD, "px-2")}>Outcome</TableHead>
             ) : null}

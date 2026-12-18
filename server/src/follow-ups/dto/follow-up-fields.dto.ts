@@ -34,7 +34,7 @@ import { FollowUpOutcome, FollowUpType } from '../../generated/prisma/client';
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-export const FOLLOW_UP_VIEWS = ['DUE', 'UPCOMING', 'DONE'] as const;
+export const FOLLOW_UP_VIEWS = ['DUE', 'UPCOMING', 'DONE', 'ALL'] as const;
 export type FollowUpView = (typeof FOLLOW_UP_VIEWS)[number];
 export const FOLLOW_UP_SORTS = [
   'dueAt',

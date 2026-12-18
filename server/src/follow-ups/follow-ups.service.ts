@@ -333,6 +333,16 @@ export class FollowUpsService implements OwnedRecords {
             OR: [{ status: 'DONE' }, { status: 'CANCELLED', planId: null }],
           });
           break;
+        case 'ALL':
+          // Due, upcoming and done together; plan steps not reached yet or
+          // dropped with the plan stay out, as in those views.
+          and.push({
+            OR: [
+              { status: { in: ['OPEN', 'DONE'] } },
+              { status: 'CANCELLED', planId: null },
+            ],
+          });
+          break;
         default: {
           const unreachable: never = query.view;
           return unreachable;
@@ -350,7 +360,14 @@ export class FollowUpsService implements OwnedRecords {
         this.prisma.followUp.count({ where }),
         this.prisma.followUp.findMany({
           where,
-          orderBy: [SORT_MAP[query.sort], { id: 'asc' }],
+          orderBy: [
+            // All: the open ones first, then the most recently finished.
+            ...(query.view === 'ALL'
+              ? [{ closedAt: { sort: 'desc', nulls: 'first' } } as const]
+              : []),
+            SORT_MAP[query.sort],
+            { id: 'asc' },
+          ],
           skip: (query.page - 1) * query.limit,
           take: query.limit,
           select: ROW_SELECT,

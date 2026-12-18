@@ -51,6 +51,7 @@ const EMPTY_TEXT: Record<FollowUpView, string> = {
   DUE: "Nothing is due.",
   UPCOMING: "Nothing planned.",
   DONE: "Nothing finished yet.",
+  ALL: "No follow-ups yet.",
 };
 
 function parseSize(value: string | null): number {
@@ -82,7 +83,7 @@ function SkeletonRows() {
 }
 
 /**
- * The Follow-ups page: what is due, what is coming and what is done, with search, filters,
+ * The Follow-ups page: what is due, coming or done, or all of it, with search, filters,
  * sorting and paging in the URL. Follow-ups are added on a record, so there is no Add button here.
  */
 export function FollowUpsManagement() {
@@ -290,9 +291,9 @@ export function FollowUpsManagement() {
               ) : view === "DUE" ? (
                 <Button
                   variant="outline"
-                  onClick={() => chooseFollowUpView(setParams, "upcoming")}
+                  onClick={() => chooseFollowUpView(setParams, "all")}
                 >
-                  Show upcoming
+                  Show all
                 </Button>
               ) : null}
             </div>

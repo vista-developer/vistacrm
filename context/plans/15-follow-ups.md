@@ -133,7 +133,7 @@ Ids are v4 UUIDs, lower-cased. Fixed paths come before `:id`.
 | DTO | Field | Rules |
 | --- | --- | --- |
 | `ListFollowUpsDto` | `page`, `limit`, `search` | as `ListLeadsDto` |
-| | `view` | optional, `IsIn(['DUE','UPCOMING','DONE'])`, default `DUE` |
+| | `view` | optional, `IsIn(['DUE','UPCOMING','DONE','ALL'])`, default `DUE` |
 | | `types`, `assigneeIds` | optional, `toList`, `IsArray`, `ArrayMaxSize(MAX_LIST_FILTER_ITEMS)`, each `IsIn(FollowUpType)` / `IsUUID('4')` |
 | | `sort` | optional, `IsIn(['dueAt','-dueAt','closedAt','-closedAt'])`, default `dueAt` |
 | `RecordFollowUpsDto` | `entity`, `recordId` | `IsIn(REASSIGN_ENTITIES)`; `IsUUID('4')` |
@@ -315,6 +315,7 @@ Dates only ever move later. A date someone picks for the current step is kept as
 | --- | --- |
 | Due | `OPEN` and `dueAt` before the start of tomorrow. Earliest first, so overdue comes first |
 | Upcoming | `OPEN` and `dueAt` from the start of tomorrow |
+| All | everything in the three other views; open ones first by date, then the most recently finished |
 | Done | `DONE`, or `CANCELLED` without a `planId`, so stopped plans leave no rows behind |
 
 `upNext` is filled with one extra query for the leads on the page. Days start and end in `user.company.timezone`; `common/company-time.ts` gains `companyDay(instant, timeZone)`. The lead filter uses: Overdue, before now; Today, from now to the end of today; Upcoming, from tomorrow; None, null.
@@ -513,9 +514,9 @@ Four theme colours in `globals.css`, `:root` only, with the exact values of exis
 
 - Navigation: **Follow-ups** after Deals, `CheckListIcon`, tone `violet`, `TASKS.view`, `mobilePrimary: true`, so the bottom bar has Dashboard, Leads, Deals, Follow-ups, Menu.
 - `ListPageLayout`, full width. Toolbar: search, refresh, Filters, Columns. No primary button, because follow-ups are added on a record.
-- View is a **Show** select, first in the filter panel (developer decision, 2026-12-17; no buttons above the search), URL key `view`: **Due** (default), **Upcoming**, **Done**. A choice other than Due shows as a chip. An empty Due list offers **Show upcoming**.
+- View is a **Show** select, first in the filter panel (developer decision, 2026-12-17; no buttons above the search), URL key `view`: **Due** (default), **Upcoming**, **Done**, **All** (added on developer request, 2026-12-17). A choice other than Due shows as a chip. An empty Due list offers **Show all**.
 - Filters (multi-select): Type; Assigned to (`OwnerFilterSelect module="TASKS"`), only when the scope is wider than Own. Nothing is preselected, as `ui-rules.md` says: salespeople see their own, managers everyone in scope, with "Me" first.
-- Columns: tick; Follow-up (icon and title, and under it the record as a link and "Step 2 of 5", or "On a record you can't open"); Due (sortable); Assigned to (off by default for Own scope); menu. Done shows Finished (sortable) and the outcome. Tick, title and date fit at 390 px without sideways scrolling.
+- Columns: tick; Follow-up (icon and title); Due (sortable); Record ("Lead" and the name as a link, or "Hidden from you"); Plan step ("2 of 5", or "Added by hand"; can be hidden in Columns; developer request 2026-12-18); Assigned to (off by default for Own scope); menu. Done shows Finished (sortable) and the outcome. Tick, title and date fit at 390 px without sideways scrolling.
 - Paging, page size, URL state, chips and the past-the-end fix as in `LeadsManagement`.
 
 **`/settings/follow-ups`**, a tab after Currencies, `SETTINGS.configure` as Currencies (today only Super Admin)
@@ -542,7 +543,7 @@ Four theme colours in `globals.css`, `:root` only, with the exact values of exis
 
 - Loading: skeleton rows on the page, one `Skeleton` in the card.
 - Error: "Follow-ups could not be loaded" with Retry, in both. Settings: the pattern of Currencies.
-- Empty: Due "Nothing is due."; Upcoming "Nothing planned."; Done "Nothing finished yet."; with filters "No follow-ups match these filters." with Clear filters; the card "Nothing planned.", on a lead with **Start follow-up plan** when allowed.
+- Empty: Due "Nothing is due."; Upcoming "Nothing planned."; Done "Nothing finished yet."; All "No follow-ups yet."; with filters "No follow-ups match these filters." with Clear filters; the card "Nothing planned.", on a lead with **Start follow-up plan** when allowed.
 
 ## 7. Tests
 

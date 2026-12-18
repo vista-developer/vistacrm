@@ -1091,7 +1091,7 @@ export type CompleteResult = {
   suggestUnreachable: boolean;
 };
 
-export type FollowUpView = "DUE" | "UPCOMING" | "DONE";
+export type FollowUpView = "DUE" | "UPCOMING" | "DONE" | "ALL";
 export type FollowUpSort = "dueAt" | "-dueAt" | "closedAt" | "-closedAt";
 
 export type ListFollowUpsParams = {

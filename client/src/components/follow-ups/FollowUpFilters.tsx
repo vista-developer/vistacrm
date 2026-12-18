@@ -28,6 +28,7 @@ const VIEWS: { value: FollowUpView; label: string; param: string }[] = [
   { value: "DUE", label: "Due", param: "due" },
   { value: "UPCOMING", label: "Upcoming", param: "upcoming" },
   { value: "DONE", label: "Done", param: "done" },
+  { value: "ALL", label: "All", param: "all" },
 ];
 const VIEW_OPTIONS: SelectOption[] = VIEWS.map(({ param, label }) => ({
   value: param,
