@@ -1,4 +1,5 @@
 import type {
+  AuditCatalogItem,
   FieldMap,
   FieldValue,
   PermissionSnapshot,
@@ -26,10 +27,28 @@ export function normalizeValue(value: unknown): FieldValue {
       .filter((item): item is string => typeof item === 'string')
       .sort();
   }
+  if (isCatalogItem(value)) {
+    return { kind: value.kind, id: value.id, name: value.name };
+  }
   return null;
 }
 
+function isCatalogItem(value: unknown): value is AuditCatalogItem {
+  if (typeof value !== 'object' || value === null) return false;
+  const item = value as Record<string, unknown>;
+  return (
+    (item.kind === 'SERVICE' || item.kind === 'PACKAGE') &&
+    typeof item.id === 'string' &&
+    typeof item.name === 'string'
+  );
+}
+
 export function sameValue(a: FieldValue, b: FieldValue): boolean {
+  if (isCatalogItem(a) && isCatalogItem(b)) {
+    // A rename alone is not a change; the link is the same item.
+    return a.kind === b.kind && a.id === b.id;
+  }
+  if (isCatalogItem(a) || isCatalogItem(b)) return false;
   if (Array.isArray(a) && Array.isArray(b)) {
     return a.length === b.length && a.every((item, i) => item === b[i]);
   }

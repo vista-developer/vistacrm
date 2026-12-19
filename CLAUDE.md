@@ -40,6 +40,9 @@ These are inconsistencies in `context/`. Until the docs are fixed, follow this t
 | Client paths `client/app`, `client/components`, `client/store`, `client/lib` | `client/src/app`, `client/src/components`, `client/src/store`, `client/src/lib` (developer decision, 2026-12-14) |
 | ui-rules / approved list say Lucide icons (`lucide-react`) | Hugeicons (`@hugeicons/react`, `@hugeicons/core-free-icons`), from the shadcn preset (developer decision, 2026-12-14) |
 | library-docs says the nodemailer transport comes from the company `MAIL` Setting | `SMTP_*` env vars until the Settings feature moves it (developer decision, 2026-12-14) |
+| db-schema `Deal` has no VAT fields or catalog link; VAT exists only on quotation lines | Plan 18: `vatMode` on catalog prices and deals; `Deal.vatRate`, `netAmount`, `vatAmount`, `serviceId?`, `packageId?`; forecasts sum `netAmount` (developer decision, 2026-12-18) |
+| build-plan: the VAT setting comes with feature 19 | The `VAT` key and its 5.00 default come with feature 18; 19 adds the screen (developer decision, 2026-12-18) |
+| db-schema / project-overview catalog shape (`Service.code` required, `isActive`, package prices monthly/quarterly/yearly only, no price currency or VAT option, `/settings/services` holds both) | Plan 18 section 9 amendment table: optional `code`, `archivedAt`, any `BillingInterval`, `currency` and `vatMode` on every price, `/settings/services` and `/settings/packages` (developer decision, 2026-12-18) |
 
 ## Commands
 

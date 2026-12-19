@@ -923,14 +923,17 @@ describe('catalog audit (plan 18)', () => {
         before: { vatMode: 'ADDED', catalogItem: null, vatRate: '5.00' },
         after: {
           vatMode: 'INCLUDED',
-          catalogItem: 'SERVICE:s1',
+          catalogItem: { kind: 'SERVICE', id: 's1', name: 'Tax filing' },
           vatRate: '6.00',
         },
       },
     ]);
     expect(rows[0]).toMatchObject({
       before: { vatMode: 'ADDED', catalogItem: null },
-      after: { vatMode: 'INCLUDED', catalogItem: 'SERVICE:s1' },
+      after: {
+        vatMode: 'INCLUDED',
+        catalogItem: { kind: 'SERVICE', id: 's1', name: 'Tax filing' },
+      },
     });
     expect(JSON.stringify(rows[0])).not.toContain('vatRate');
   });

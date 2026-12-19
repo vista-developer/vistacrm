@@ -242,6 +242,8 @@ const PAGE_META: { href: string; meta: PageMeta }[] = [
   { href: "/follow-ups", meta: { title: "Follow-ups" } },
   { href: "/profile", meta: { title: "Profile" } },
   { href: "/settings", meta: { title: "Settings" } },
+  { href: "/settings/services", meta: { title: "Services" } },
+  { href: "/settings/packages", meta: { title: "Packages" } },
 ];
 
 export function getPageMeta(pathname: string): PageMeta {

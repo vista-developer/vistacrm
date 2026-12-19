@@ -355,15 +355,19 @@ export class CatalogService {
     companyId: string,
     target: CatalogLink,
     current: CatalogLink | null,
-  ): Promise<void> {
+  ): Promise<{ name: string }> {
     const table = Prisma.raw(
       target.kind === 'SERVICE' ? '"Service"' : '"ServicePackage"',
     );
-    const [row] = await tx.$queryRaw<{ archivedAt: Date | null }[]>`
-      SELECT "archivedAt" FROM ${table}
+    const [row] = await tx.$queryRaw<
+      { archivedAt: Date | null; name: string }[]
+    >`
+      SELECT "archivedAt", "name" FROM ${table}
       WHERE "id" = ${target.id}::uuid AND "companyId" = ${companyId}::uuid
       FOR SHARE`;
     assertPickable(row ?? null, target, current);
+    // assertPickable throws on a missing row, so it exists here.
+    return { name: row?.name ?? '' };
   }
 
   /** Pure preview for the price form: reads no catalog row, writes nothing. */
@@ -531,10 +535,11 @@ export class CatalogService {
           after.prices = priceValues(wanted);
         }
         const changed = Object.keys(after);
-        if (changed.length === 0) return changed;
+        if (changed.length === 0)
+          throw new BadRequestException(MSG_EMPTY_UPDATE);
 
         await tx.service.update({
-          where: { id },
+          where: { id, companyId: user.companyId },
           data: { ...data, version: { increment: 1 } },
           select: { id: true },
         });
@@ -633,7 +638,7 @@ export class CatalogService {
           'SERVICE',
           id,
         );
-        await tx.service.delete({ where: { id } });
+        await tx.service.delete({ where: { id, companyId: user.companyId } });
         await this.audit.record(tx, user, [
           {
             action: 'service.deleted',
@@ -807,10 +812,11 @@ export class CatalogService {
           after.lines = this.lineValues(wantedLines);
         }
         const changed = Object.keys(after);
-        if (changed.length === 0) return changed;
+        if (changed.length === 0)
+          throw new BadRequestException(MSG_EMPTY_UPDATE);
 
         await tx.servicePackage.update({
-          where: { id },
+          where: { id, companyId: user.companyId },
           data: { ...data, version: { increment: 1 } },
           select: { id: true },
         });
@@ -897,7 +903,9 @@ export class CatalogService {
           'PACKAGE',
           id,
         );
-        await tx.servicePackage.delete({ where: { id } });
+        await tx.servicePackage.delete({
+          where: { id, companyId: user.companyId },
+        });
         await this.audit.record(tx, user, [
           {
             action: 'servicepackage.deleted',
@@ -950,7 +958,11 @@ export class CatalogService {
           });
           data.position = (last._max.position ?? -1) + 1;
         }
-        await tx.service.update({ where: { id }, data, select: { id: true } });
+        await tx.service.update({
+          where: { id, companyId: user.companyId },
+          data,
+          select: { id: true },
+        });
         await this.audit.record(tx, user, [
           {
             action: archive ? 'service.archived' : 'service.unarchived',
@@ -1006,7 +1018,7 @@ export class CatalogService {
           data.position = (last._max.position ?? -1) + 1;
         }
         await tx.servicePackage.update({
-          where: { id },
+          where: { id, companyId: user.companyId },
           data,
           select: { id: true },
         });

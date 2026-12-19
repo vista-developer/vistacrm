@@ -1,3 +1,4 @@
+import { Prisma } from '../generated/prisma/client';
 import { splitVat } from './vat';
 
 describe('splitVat', () => {
@@ -30,7 +31,7 @@ describe('splitVat', () => {
     for (const amount of ['0.01', '1.99', '99.99', '1234.56', '4200.00']) {
       const { net, vat, total } = splitVat(amount, 'INCLUDED', '5.00', 'AED');
       expect(total).toBe(Number(amount).toFixed(2));
-      expect((Number(net) + Number(vat)).toFixed(2)).toBe(total);
+      expect(new Prisma.Decimal(net).plus(vat).toFixed(2)).toBe(total);
     }
   });
 

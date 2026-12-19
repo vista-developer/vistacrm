@@ -8,7 +8,12 @@ import type { UserRef } from '../users/users.types';
 export type Via = 'DIRECT' | 'COMPANY' | 'HANDOVER';
 
 /** A value that may enter an audit payload: plain data only. */
-export type FieldValue = string | boolean | string[] | null;
+export type AuditCatalogItem = {
+  kind: 'SERVICE' | 'PACKAGE';
+  id: string;
+  name: string;
+};
+export type FieldValue = string | boolean | string[] | AuditCatalogItem | null;
 export type FieldMap = Record<string, FieldValue>;
 
 /** Role matrix entry as stored in a payload (flags and scope only). */

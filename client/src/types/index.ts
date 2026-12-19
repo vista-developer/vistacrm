@@ -573,7 +573,18 @@ export type ListAssigneeOptionsParams = {
   limit?: number;
 };
 
-export type HistoryValue = string | boolean | string[] | null;
+/** The deal's catalog item in `deal.updated` history. Older rows hold "SERVICE:<id>" / "PACKAGE:<id>". */
+export type HistoryCatalogItem = {
+  kind: "SERVICE" | "PACKAGE";
+  id: string;
+  name: string;
+};
+export type HistoryValue =
+  | string
+  | boolean
+  | string[]
+  | HistoryCatalogItem
+  | null;
 
 /**
  * Display-ready raw values. `fromHidden` / `toHidden`: that side names a company the reader

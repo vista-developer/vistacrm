@@ -1563,7 +1563,7 @@ Last updated: 2026-12-16
 ### ConvertLeadDialog
 
 Files: `client/src/components/leads/ConvertLeadDialog.tsx`
-Last updated: 2026-12-17
+Last updated: 2026-12-19
 
 | Property | Class / primitive |
 | --- | --- |
@@ -1575,7 +1575,7 @@ Last updated: 2026-12-17
 | Feedback | Field errors `role="alert"` with `aria-invalid` and `aria-describedby`; focus goes to the first error in screen order; form error in `Alert variant="destructive"`; success toast "Lead converted"; cancel returns focus to the lead's convert button |
 | Accent | Primary submit button only |
 
-**Pattern notes:** The convert dialog for a lead (plan 11). Suggests existing companies from the duplicate check (company name and email) and existing contacts with the lead's exact email or phone. Server field paths (`newAccount.*`, `newContact.*`, `newDeal.*`) map to the form fields. Converting always creates a deal (developer decision, 2026-12-17), so there is no checkbox. The **Deal** section holds Title (preset from the company or lead name), `DealValueFields` (`idPrefix`, `value`, `errors`, `onChange`, `gridClassName`) and Expected close date (`DatePicker`). A person without DEALS view and create, or without DEALS assign for someone else's lead, gets the refusal dialog "You can't convert this lead" instead of the form. The converted lead's header shows "View deal" (`LeadHeader`). Do not change the field order, because focus follows it.
+**Pattern notes:** The convert dialog for a lead (plan 11). Suggests existing companies from the duplicate check (company name and email) and existing contacts with the lead's exact email or phone. Server field paths (`newAccount.*`, `newContact.*`, `newDeal.*`) map to the form fields. Converting always creates a deal (developer decision, 2026-12-17), so there is no checkbox. The **Deal** section holds Title (preset from the company or lead name), Service or package (`CatalogItemPicker`, feature 18, with its link state from `useDealCatalogLink`), `DealValueFields` (`idPrefix`, `value`, `errors`, `onChange`, `gridClassName`) and Expected close date (`DatePicker`). A person without DEALS view and create, or without DEALS assign for someone else's lead, gets the refusal dialog "You can't convert this lead" instead of the form. The converted lead's header shows "View deal" (`LeadHeader`). Keep the field order, because focus follows it. Feature 18 placed Service or package between Title and the value fields on purpose (plan 18 section 6.7); do not move it below the value fields.
 
 ### ConvertedLeadRecords
 
@@ -1733,7 +1733,7 @@ Last updated: 2026-12-17
 ### DealValueFields
 
 Files: `client/src/components/deals/DealValueFields.tsx`
-Last updated: 2026-12-17
+Last updated: 2026-12-19
 
 | Property | Class / primitive |
 | --- | --- |
@@ -1746,6 +1746,8 @@ Last updated: 2026-12-17
 | Accent | None |
 
 **Pattern notes:** Shared by the deal sheet and the convert dialog. Props: `idPrefix` (ids `<prefix>-amount`, `-currency`, `-billingInterval`), `value`, `errors` (`DealValueErrors`), `disabled`, `keepCurrency`, `onChange(patch)`, `className` (on the wrapper, which is `grid gap-3`, so a parent grid can place it) and `gridClassName` (replaces the three-column row; the convert dialog passes `grid-cols-2 sm:grid-cols-3`). `DealValueState` is `{ amount, currency, billingInterval }`, with the amount as typed decimal text. Currency is `""` until the active currencies load; then the default is filled in, so the caller keeps Save disabled until then. `keepCurrency` keeps a turned-off currency visible on an existing deal. Options come from `useListCurrencyOptionsQuery`, labels from `currencyLabel`. Do not convert `amount` to a number.
+
+Feature 18 (2026-12-19): the field also takes `vatMode`. A `VatModeField` sits beside Value ("VAT added" by default, or "VAT included"), and a `VatSplitLine` shows the server's net, VAT and total under the row. Both are fed by `useVatPreview` in `deal` mode (`previewDealVat`, first line only). The client sends `amount`, `currency`, `billingInterval` and `vatMode`, and never a net, VAT or total. Deals show net and VAT through `DealOverview`, and the amount as typed with its VAT suffix elsewhere.
 
 ### DealContactSelect
 
@@ -2384,6 +2386,194 @@ Last updated: 2026-12-18
 A helper, not a visual pattern.
 
 **Pattern notes:** `describeRule` gives the rule line: "On the day at 8:30 AM", "1 day after, at 8:30 AM", "15 minutes before its time". `describeAudience` gives the muted line, for example "In the app and by email · to the assigned person · one message per person". `formatSendTime` turns "08:30" into "8:30 AM". `MINUTES_BEFORE_VALUES` mirrors the server's `REMINDER_MINUTES_BEFORE`, so change it there too. Change the wording here, not in the components.
+
+### ServiceTable
+
+Files: `client/src/components/catalog/ServiceTable.tsx` (renders the shared `CatalogTable` in `client/src/components/catalog/CatalogTable.tsx`)
+Last updated: 2026-12-19
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | From `CatalogTable`: full width, no frame, no radius; shadcn `Table` with `aria-label` "Services" or "Archived services"; rows `h-11 border-border/60 hover:bg-muted/40`; a dragged row adds `relative z-10 bg-muted shadow-md` |
+| Primary text | Name `block max-w-72 truncate font-medium`, with a `title`; the code after it `text-xs text-muted-foreground` |
+| Secondary text | "Work done" `text-muted-foreground` (`FREQUENCY_LABEL`, hidden below `md`); "In use" `text-muted-foreground` (`md` and up); the prices repeat under the name below `md` |
+| Spacing | Header `h-10`; handle column `w-10 py-0 pe-0`; actions column `w-12`; body cells `py-1.5` |
+| Interactive states | Handle (`icon-sm` ghost, `aria-label="Reorder <name>"`, `touch-none`, `cursor-grab`, `cursor-not-allowed` while reordering is off) only when `actions.edit`. Row menu (`icon-sm` ghost, `aria-label="Actions for <name>"`, `w-52`): Edit, Move up, Move down, Archive. Delete is destructive and shown only with `actions.delete`; otherwise a disabled "Delete" with "In use. Archive it instead". The archived list has no handle; its menu has Unarchive and Delete |
+| Feedback | Prices come from `CatalogPrices`, which shows "Price on request" when there are none |
+| Accent | None |
+
+**Pattern notes:** The Services list on `/settings/services`. The columns are the only part `ServiceTable` owns; drag, keyboard, Move up and Move down, announcements (by name and position) and focus return come from `CatalogTable`, shared with `PackageTable`. Ids are `service-handle-<id>` and `service-actions-<id>`, so focus can return. The menu follows `actions`, never the role. Do not show the `actions` flags as text.
+
+### PackageTable
+
+Files: `client/src/components/catalog/PackageTable.tsx` (renders `CatalogTable`; exports `SeparatePrices` and `PACKAGE_ID_PREFIX`)
+Last updated: 2026-12-19
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | As `ServiceTable` (`CatalogTable`): full width, no frame, no radius, `h-11` rows; aria label "Packages" or "Archived packages" |
+| Primary text | Name `block max-w-72 truncate font-medium`; tagline `block max-w-72 truncate text-xs text-muted-foreground` |
+| Secondary text | "Includes": "N services" with " · M not included" when any, `text-muted-foreground` (`md` and up); "Separately …, excl. VAT" `text-xs text-muted-foreground` under the price (`SeparatePrices`); "In use": "N deals" or empty, `md` and up |
+| Spacing | As `ServiceTable`; the Price cell is a `grid gap-0.5` |
+| Interactive states | As `ServiceTable`: handle only with `actions.edit`; row menu Edit, Move up, Move down, Archive; Delete only with `actions.delete`; archived list gets Unarchive and Delete |
+| Feedback | Prices from `CatalogPrices`; the "Separately" line appears only when the server sent a sum for a period the package has a price for |
+| Accent | None |
+
+**Pattern notes:** The Packages list on `/settings/packages`. `SeparatePrices` shows the server's `separatePrices` (net sums of the included services) and adds nothing itself; it is shared with `PackageFormSheet`. Keep the "excl. VAT" wording, because the sums are net.
+
+### ServiceFormDialog
+
+Files: `client/src/components/catalog/ServiceFormDialog.tsx`
+Last updated: 2026-12-19
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `Dialog` with `ScrollDialogContent` at `sm:max-w-lg`; no surface of its own |
+| Primary text | `DialogTitle` "Add service" or "Edit service"; section heading "Prices" `h3 text-sm font-medium` |
+| Secondary text | `DialogDescription` "Deals and quotations pick from your services."; hints `text-xs text-muted-foreground` ("Used when you add this service…", "Optional. Short code, for example VAT-Q", "Shown on quotations") |
+| Spacing | `FieldGroup`; footer `mt-6`; the "More details" section is a `Collapsible` with `ghost sm` trigger `group/more -ms-2.5` and a chevron that rotates on expand |
+| Interactive states | Name `Input` (`aria-required`; the only required field, marked with a red asterisk). How often: `ChoiceButtons` (One time, Monthly, Quarterly, Yearly). Prices: `CatalogPriceFields`. Code `Input` (`uppercase sm:max-w-48`, max 20). Description `Textarea` (3 rows). Cancel `outline`; Save is disabled until something changed, until the currency is ready, and while saving. The close button is hidden while saving |
+| Feedback | A form error in `Alert variant="destructive"` in `aria-live="polite"`. A stale version shows "This service was just changed." with a `secondary sm` Reload. Field errors are `FieldError role="alert"` with ids; a code or description error opens "More details". Toasts: "Service added", "Service saved" |
+| Accent | Primary Save button only |
+
+**Pattern notes:** Add and edit a service (plan 18 section 6.3). Stays mounted and is driven by `open`; the form is keyed by `session`, and the page uses `useExitableDialog`. Edit sends only changed fields plus `version`; `prices` is sent whole when any price or VAT option changed. A save with nothing changed except `version` closes without calling the server (the server would answer 400). A 409 for the name or code goes to that field. The archive and delete confirmations live in `CatalogConfirmDialogs.tsx`, not here.
+
+### PackageFormSheet
+
+Files: `client/src/components/catalog/PackageFormSheet.tsx`
+Last updated: 2026-12-19
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `Sheet` from the right; `SheetContent` `w-full data-[side=right]:w-full data-[side=right]:sm:max-w-2xl motion-reduce:transition-none motion-reduce:duration-0`; footer `flex-row justify-end border-t`. Same shell as `AccountFormSheet` |
+| Primary text | `SheetTitle` "Add package" or "Edit package"; three section headings `h3 text-base font-semibold`: Details, Prices, What's included |
+| Secondary text | `SheetDescription` ("A package bundles services at one price. Staff can change the price on a deal."); tagline hint `text-xs text-muted-foreground`; "If bought separately: …, excl. VAT" `text-sm text-muted-foreground` (saved packages only) |
+| Spacing | Body `flex-1 overflow-y-auto px-6 pb-6`; stack `flex flex-col gap-8`; each section `grid gap-4` |
+| Interactive states | Name (required, focused on open) and Tagline `Input`s. Services list: Retry (`secondary sm`) when the services query fails and nothing is cached. Cancel `outline`; Save is disabled until changed, until the currency is ready, and while saving |
+| Feedback | Form error in `Alert variant="destructive"` in `aria-live="polite"`; a stale version shows "This package was just changed." with Reload. Field errors `FieldError role="alert"`. Toasts "Package added" and "Package saved" |
+| Accent | Primary Save button only |
+
+**Pattern notes:** Add and edit a package (plan 18 section 6.4). The three sections keep this order: Details, Prices, What's included. The sheet sends `prices` when they changed and `services` whole when any line changed. The client checks "Include at least one service" and the 40-service limit the same way as the server. Keep the sheet mounted and driven by `open` with `session`, as for the service dialog.
+
+### PackageServiceLines
+
+Files: `client/src/components/catalog/PackageServiceLines.tsx` (exports `PackageServiceLines` and the type `PackageLineState`)
+Last updated: 2026-12-19
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None: plain rows in a `ul` divided by `divide-y divide-border/60`, no boxes |
+| Primary text | Service name `truncate text-sm font-medium`; muted when the line is not included |
+| Secondary text | "Archived" `text-xs font-normal text-muted-foreground` after the name; "Shown as not included" `text-xs text-muted-foreground`; empty state "No services yet. Add the services this package includes." `text-sm text-muted-foreground` |
+| Spacing | Row `grid grid-cols-[auto_minmax(0,1fr)_auto] gap-x-2 gap-y-1 py-2`, widening to `md:grid-cols-[auto_minmax(0,14rem)_auto_minmax(0,1fr)_auto]`; the note goes under the name below `md`; the picker is `sm:max-w-md` |
+| Interactive states | Handle (`icon-sm` ghost, `aria-label="Reorder <name>"`, `touch-none`); "Included" `Switch size="sm"` labelled "<name> included"; note `Input h-8` (max 120, placeholder "Optional, for example 'Up to 50 invoices a month'"); row menu with Move up and Move down; Remove (`icon-sm` ghost, "Remove <name>"); "Add a service" `Combobox` over the active services not yet in the package, searched by name and code, each option showing its `CatalogPrices` |
+| Feedback | `role="status"` announcements ("<name> moved to position N", "<name> added", "<name> removed"); an error line `role="alert"` `text-sm text-destructive`; picker placeholder "Loading…" while services load; "No services in the catalog yet." when there are none |
+| Accent | The switch's own on state |
+
+**Pattern notes:** The lines of one package (plan 18 section 6.4). Controlled: the parent holds `lines` and gets the whole next array from `onChange`. Array order is the display order and is sent as is. Pointer drags start after 5 px, and the keyboard path (drag with `KeyboardSensor`, and Move up and Move down in the menu) must stay. Removing a line moves focus to the picker; a menu move moves focus to the row's actions button. A switched-off line stays in the package; it shows as "not included" when packages are compared.
+
+### CatalogPriceFields
+
+Files: `client/src/components/catalog/CatalogPriceFields.tsx`
+Last updated: 2026-12-19
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None; sits inside the service dialog or the package sheet |
+| Primary text | Currency `FieldLabel`; one label per billing period from `PRICE_LABEL` ("Monthly price" and so on) |
+| Secondary text | Hint "Leave empty if you don't sell it this way." `text-xs text-muted-foreground`; the VAT split line (see `VatSplitLine`); "(turned off)" on a stored currency that is no longer active |
+| Spacing | Outer `grid gap-4`; each period `grid gap-1.5`; the amount row `grid gap-2 sm:grid-cols-[minmax(0,14rem)_auto] sm:items-center`; the currency field `sm:max-w-64` |
+| Interactive states | Currency `Select` (shown only when more than one currency is available). Amount: `InputGroup h-9` with the currency code as the prefix, `inputMode="decimal"`, `tabular-nums`, placeholder "Not offered". The `VatModeField` (compact) shows once a row has an amount. `disabled` passes through |
+| Feedback | `FieldError role="alert"` for currency and prices. When the currencies fail to load: "Currencies could not be loaded." `text-destructive` with a `secondary sm` Retry. Split lines dim while a new figure is worked out, and show "VAT could not be worked out" on failure |
+| Accent | None |
+
+**Pattern notes:** The currency and one price per billing period, each with its VAT option (plan 18 section 6.5). Used by `ServiceFormDialog` and `PackageFormSheet`. The currency starts as "" and is filled with the default once it loads, so the caller keeps Save disabled while `currency === ""`. Amounts stay strings and are never turned into numbers. The split under each row comes from `useVatPreview` (the server); a saved row that is unchanged shows its stored split with no request. Do not add a second VAT control here.
+
+### CatalogPrices
+
+Files: `client/src/components/catalog/CatalogPrices.tsx`
+Last updated: 2026-12-19
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None |
+| Primary text | Each price is a `MoneyValue` (inherits) |
+| Secondary text | The "·" separator `text-muted-foreground`; "Price on request" `text-muted-foreground` when there are no prices |
+| Spacing | `inline-flex flex-wrap gap-x-1.5` |
+| Interactive states | None (read only) |
+| Feedback | None |
+| Accent | None |
+
+**Pattern notes:** The read-only price list of a service or package, for example `AED 1,500/m + VAT · AED 4,200/q incl. VAT`. Used by `ServiceTable`, `PackageTable` and the option rows of `PackageServiceLines`. Use `MoneyValue` for a single figure. Do not write a second price formatter.
+
+### VatModeField
+
+Files: `client/src/components/catalog/VatModeField.tsx`
+Last updated: 2026-12-19
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Compact: shadcn `Select` trigger `size="sm"`, `w-full sm:w-36`. Otherwise `ChoiceButtons` |
+| Primary text | "VAT added" or "VAT included" (`VAT_MODE_LABEL`) |
+| Secondary text | None |
+| Spacing | As above |
+| Interactive states | Exactly two options (`VAT_MODES`). Compact: `aria-label="VAT for <label>"`. Buttons: `ChoiceButtons` with `label="VAT for <label>"`. `disabled` passes through |
+| Feedback | The selected option is shown as its text |
+| Accent | The selected choice button (from `ChoiceButtons`) |
+
+**Pattern notes:** Chooses between `ADDED` (the figure is net, VAT goes on top) and `INCLUDED` (the figure is the total, VAT is inside it). The default is "VAT added". Use `compact` inside a price row; the deal value uses it beside the amount. There is no "no VAT" option in 18 (plan 18 section 9). The label names the figure it belongs to, for assistive technology.
+
+### VatSplitLine
+
+Files: `client/src/components/catalog/VatSplitLine.tsx`
+Last updated: 2026-12-19
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None |
+| Primary text | None |
+| Secondary text | `text-xs text-muted-foreground tabular-nums`, one line: "Net AED 476.19 · VAT 5% AED 23.81 · Total AED 500.00" |
+| Spacing | `min-h-4`, so the line keeps its height while empty |
+| Interactive states | None |
+| Feedback | `aria-live="polite"` (off when `live={false}`). While pending, `opacity-60` with `motion-safe:transition-opacity`. "VAT could not be worked out" on failure. Nothing when there is no split and no failure |
+| Accent | None |
+
+**Pattern notes:** The net, VAT and total of a figure, as the server gave them. `formatMoneyExact` and `formatRate` format the strings; nothing is worked out in the browser. Use it under each catalog price and each deal value.
+
+### useVatPreview
+
+Files: `client/src/hooks/useVatPreview.ts`
+Last updated: 2026-12-19
+
+A hook, not a visual pattern. The look is in `CatalogPriceFields`, `DealValueFields` and `VatSplitLine`.
+
+**Pattern notes:** Takes `mode` (`"catalog"` or `"deal"`), `currency` and `lines` (each with `key`, `amount`, `vatMode` and an optional `saved` price). It waits 300 ms after typing, skips empty amounts and amounts that fail `AMOUNT_PATTERN`, and sends at most four lines in catalog mode or the first line in deal mode (`previewCatalogVat` or `previewDealVat`). A saved, unchanged price uses its stored `split` and sends nothing. It keeps the last answer while the next one is worked out. Returns `rate` and `get(key)`, which gives `{ split, pending, failed }`. It never computes a split itself.
+
+### CatalogItemPicker
+
+Files: `client/src/components/catalog/CatalogItemPicker.tsx`
+Last updated: 2026-12-19
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Picking: shadcn `Combobox` over `ComboboxInput`. Chosen: a read-only `InputGroupInput` with a clear `InputGroupButton` (`ghost icon-xs`) |
+| Primary text | The chosen item's name in the read-only input; group labels "Services" and "Packages" (`ComboboxLabel`) |
+| Secondary text | Option code `text-xs text-muted-foreground`; option price `text-xs text-muted-foreground` (`MoneyValue` for the deal's period, else the first price, else "Price on request"); "(archived)" `text-muted-foreground` on a linked archived item; "No results."; "No services in the catalog yet." with an "Add services in Settings" link (only `CATALOG.create`) |
+| Spacing | `Field gap-1.5`; each option stacked `flex min-w-0 flex-col` |
+| Interactive states | Searches the loaded options by name and code (`filter={null}`, the match is local). Disabled while loading or when the catalog is empty. A linked item can only be cleared, not retyped |
+| Feedback | "Loading…" or "Not available" as the placeholder; "Services could not be loaded." with a `secondary sm` Retry; `FieldError role="alert"` for a server message; a `role="status"` note from the link hook |
+| Accent | None |
+
+**Pattern notes:** The "Service or package" field on the deal sheet (`DealFormSheet`) and in the Deal section of `ConvertLeadDialog`. Without `CATALOG.view` it shows only the linked name (archived marked), or nothing. The link state and the fill rules come from `useDealCatalogLink`, not from this component. The chosen item shows its catalog name and cannot be typed over, so a deal never carries its own name for the item. Do not add a free-text name field here.
+
+### useCatalogReorder
+
+Files: `client/src/hooks/useCatalogReorder.ts`
+Last updated: 2026-12-19
+
+A hook, not a visual pattern. The look is in `CatalogTable`.
+
+**Pattern notes:** The reorder logic of the Services and Packages lists, the same as the lead sources list. `usePendingOrder` shows the new order at once. One save at a time (`busy`), and no move while a fetch runs (`reorderDisabled = busy || isFetching`). The whole order is sent through `save(ids)`. On error the pending order is settled as failed and an error toast shows. Focus goes back to the handle after a drag, or to the row's actions button after a menu move, once the frame has rendered. Returns `items`, `busy`, `announcement`, `reorderDisabled`, `onReorder` and `onMove`. Used by `ServicesManagement` and `PackagesManagement`.
 
 ## Planned patterns (register when built)
 

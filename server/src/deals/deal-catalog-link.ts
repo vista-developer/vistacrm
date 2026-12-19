@@ -1,5 +1,6 @@
 import { ForbiddenException } from '@nestjs/common';
 import type { CatalogLink } from '../catalog/catalog-pick';
+import type { AuditCatalogItem } from '../audit/audit.types';
 import { fieldError } from '../common/errors/field-error';
 
 export const MSG_LINK_BOTH = 'Choose a service or a package, not both';
@@ -66,9 +67,28 @@ export function assertCanChangeLink(
   if (changed && !canViewCatalog) throw new ForbiddenException(MSG_NO_CATALOG);
 }
 
-/** The link as the audit log and History keep it: kind and id, never the name. */
-export function linkValue(link: DealLink): string | null {
-  if (link.serviceId !== null) return `SERVICE:${link.serviceId}`;
-  if (link.packageId !== null) return `PACKAGE:${link.packageId}`;
+/**
+ * The link as the audit log and History keep it: kind, id and the name at the
+ * time of the change. `names` maps item ids to names, read inside the deal
+ * transaction through the catalog service.
+ */
+export function linkValue(
+  link: DealLink,
+  names: ReadonlyMap<string, string>,
+): AuditCatalogItem | null {
+  if (link.serviceId !== null) {
+    return {
+      kind: 'SERVICE',
+      id: link.serviceId,
+      name: names.get(link.serviceId) ?? '',
+    };
+  }
+  if (link.packageId !== null) {
+    return {
+      kind: 'PACKAGE',
+      id: link.packageId,
+      name: names.get(link.packageId) ?? '',
+    };
+  }
   return null;
 }

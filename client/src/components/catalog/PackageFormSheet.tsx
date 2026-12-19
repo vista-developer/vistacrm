@@ -235,6 +235,10 @@ function PackageForm({
         if (values.currency !== base.currency) body.currency = values.currency;
         if (pricesChanged) body.prices = rowsToInput(values.rows);
         if (linesChanged) body.services = toLineInput(values.lines);
+        if (Object.keys(body).length === 1) {
+          onClose();
+          return;
+        }
         await updatePackage({ id: item.id, body }).unwrap();
         toast.success("Package saved");
       } else {

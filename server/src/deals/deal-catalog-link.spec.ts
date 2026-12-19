@@ -114,9 +114,21 @@ describe('assertPickable', () => {
 });
 
 describe('linkValue', () => {
-  it('is kind and id, never a name', () => {
-    expect(linkValue({ serviceId: S1, packageId: null })).toBe(`SERVICE:${S1}`);
-    expect(linkValue({ serviceId: null, packageId: P1 })).toBe(`PACKAGE:${P1}`);
-    expect(linkValue(none)).toBeNull();
+  it('is kind, id and name', () => {
+    const names = new Map([
+      [S1, 'Tax filing'],
+      [P1, 'Starter'],
+    ]);
+    expect(linkValue({ serviceId: S1, packageId: null }, names)).toEqual({
+      kind: 'SERVICE',
+      id: S1,
+      name: 'Tax filing',
+    });
+    expect(linkValue({ serviceId: null, packageId: P1 }, names)).toEqual({
+      kind: 'PACKAGE',
+      id: P1,
+      name: 'Starter',
+    });
+    expect(linkValue(none, names)).toBeNull();
   });
 });

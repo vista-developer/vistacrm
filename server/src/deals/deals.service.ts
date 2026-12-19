@@ -982,8 +982,9 @@ export class DealsService implements OwnedRecords, RecordAccess, OnModuleInit {
             hasPermission(user, CATALOG_MODULE, 'view'),
           );
           // After the deal's own lock: the catalog row is locked FOR SHARE.
+          const names = new Map<string, string>();
           if (link.target !== null) {
-            await this.catalog.lockPickable(
+            const picked = await this.catalog.lockPickable(
               tx,
               user.companyId,
               link.target,
@@ -993,10 +994,11 @@ export class DealsService implements OwnedRecords, RecordAccess, OnModuleInit {
                   ? { kind: 'PACKAGE', id: before.packageId }
                   : null,
             );
+            names.set(link.target.id, picked.name);
           }
           data.serviceId = link.next.serviceId;
           data.packageId = link.next.packageId;
-          next.catalogItem = linkValue(link.next);
+          next.catalogItem = linkValue(link.next, names);
           changes.push('catalogItem');
         }
         if (dto.billingInterval !== undefined) {
@@ -1057,6 +1059,20 @@ export class DealsService implements OwnedRecords, RecordAccess, OnModuleInit {
               detail.tags,
             )
           : null;
+        const beforeNames = new Map<string, string>();
+        if (changes.includes('catalogItem')) {
+          const beforeRefs = await this.catalog.refs(
+            user.companyId,
+            {
+              serviceIds: currentLink.serviceId ? [currentLink.serviceId] : [],
+              packageIds: currentLink.packageId ? [currentLink.packageId] : [],
+            },
+            tx,
+          );
+          for (const map of [beforeRefs.services, beforeRefs.packages]) {
+            for (const [itemId, ref] of map) beforeNames.set(itemId, ref.name);
+          }
+        }
         const auditChange = diffFields(
           UPDATE_FIELDS,
           {
@@ -1065,7 +1081,7 @@ export class DealsService implements OwnedRecords, RecordAccess, OnModuleInit {
             currency: before.currency,
             billingInterval: before.billingInterval,
             vatMode: before.vatMode,
-            catalogItem: linkValue(currentLink),
+            catalogItem: linkValue(currentLink, beforeNames),
             expectedCloseDate: dateOnly(before.expectedCloseDate),
             accountId: before.accountId,
             primaryContactId: before.primaryContactId,

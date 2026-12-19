@@ -236,6 +236,10 @@ function ServiceForm({
         if (code !== base.code) body.code = code === "" ? null : code;
         if (description !== base.description.trim())
           body.description = description === "" ? null : description;
+        if (Object.keys(body).length === 1) {
+          onClose();
+          return;
+        }
         await updateService({ id: service.id, body }).unwrap();
         toast.success("Service saved");
       } else {

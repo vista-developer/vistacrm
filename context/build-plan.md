@@ -136,7 +136,7 @@ Implementation order: Database schema → Auth → Roles & permissions → Users
 
 ### 18 Service Catalog & Packages
 - Services, packages, interval prices; settings UI
-- [ ] Done
+- [x] Done (developer decision, 2026-12-19: the developer tested it in the browser and reported it working; no per-item results were reported). Built and committed in `95f1405` (2026-12-18). Validation after the review fixes: server `tsc` 0, lint clean, `npm test` 607 of 607 (59 suites); client `tsc` 0, lint clean, `npm run build` passes; `prisma migrate status` up to date. One invariant-reviewer pass on the commit (2026-12-19): no blockers; 2 should-fix and 4 nits, all fixed; the fixes were not re-reviewed. Not run: `test:db`, e2e, concurrency and the plan 18 section 7 deferred checks (see Open decisions). Plan: `context/plans/18-service-catalog.md`.
 
 ### 19 Quotations
 - Items from catalog/packages, server-side totals, VAT setting, versions, PDF, email send, statuses, expiry reminders

@@ -105,7 +105,9 @@ function who(person: UserRef | null, fallback: string) {
 function display(field: string, value: HistoryValue, hidden?: true) {
   if (hidden)
     return field === "primaryContactId" ? NO_CONTACT_ACCESS : NO_COMPANY_ACCESS;
+  if (field === "catalogItem" && value === null) return "none";
   if (value === null || value === "") return "Empty";
+  if (typeof value === "object" && !Array.isArray(value)) return value.name;
   if (typeof value === "boolean") return value ? "Yes" : "No";
   if (Array.isArray(value)) return value.join(", ") || "Empty";
   if (field === "country") return countryName(value) ?? value;
@@ -118,7 +120,7 @@ function display(field: string, value: HistoryValue, hidden?: true) {
       value
     );
   if (field === "vatMode") return value === "INCLUDED" ? "included" : "added";
-  // Stored as "SERVICE:<id>" or "PACKAGE:<id>", never the name.
+  // Old rows hold "SERVICE:<id>" or "PACKAGE:<id>" (no name); new rows hold an object (above).
   if (field === "catalogItem")
     return value.startsWith("PACKAGE:") ? "a package" : "a service";
   if (field === "lostReason")
