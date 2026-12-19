@@ -140,7 +140,7 @@ Implementation order: Database schema → Auth → Roles & permissions → Users
 
 ### 19 Quotations
 - Items from catalog/packages, server-side totals, VAT setting, versions, PDF, email send, statuses, expiry reminders
-- [ ] Done
+- [x] Done (2026-12-19: validation passed, the rolled-back DB run passed and one invariant-reviewer pass reported no blockers; the developer's manual test is pending). Validation: server `tsc --noEmit` exit 0, lint clean, build passes, `npm test` 1028 of 1028 (76 suites); `npm run test:db -- test/quotations.e2e-spec.ts` 29 of 29; `prisma migrate status` up to date. Client: `tsc` exit 0, lint clean, `npm run build` passes. Reviewer findings were fixed and not re-reviewed. Open should-fix: the Noto Sans font files are not in `server/assets/fonts/` (see `progress-tracker.md` Open decisions). Plan: `context/plans/19-quotations.md`. Records: `progress-tracker.md` (2026-12-19, Feature 19).
 
 ### 20 Proforma Invoices
 - From quotation or deal, own numbering, PDF, send

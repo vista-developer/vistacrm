@@ -2575,13 +2575,387 @@ A hook, not a visual pattern. The look is in `CatalogTable`.
 
 **Pattern notes:** The reorder logic of the Services and Packages lists, the same as the lead sources list. `usePendingOrder` shows the new order at once. One save at a time (`busy`), and no move while a fetch runs (`reorderDisabled = busy || isFetching`). The whole order is sent through `save(ids)`. On error the pending order is settled as failed and an error toast shows. Focus goes back to the handle after a drag, or to the row's actions button after a menu move, once the frame has rendered. Returns `items`, `busy`, `announcement`, `reorderDisabled`, `onReorder` and `onMove`. Used by `ServicesManagement` and `PackagesManagement`.
 
+### DocumentStatusBadge
+
+Files: `client/src/components/quotations/DocumentStatusBadge.tsx` (statuses in `client/src/lib/quotations.ts`: `STATUS_BADGE`, `STATUS_LABEL`)
+Last updated: 2026-12-19
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `Badge`; variant per status: Draft `outline`, Sent `secondary`, Accepted `default`, Rejected `destructive`, Expired `outline`, Replaced `outline`; `w-fit` |
+| Primary text | Badge label from `STATUS_LABEL`: Draft, Sent, Accepted, Rejected, Expired, Replaced |
+| Secondary text | Replaced adds `text-muted-foreground` (`muted` in `STATUS_BADGE`) |
+| Spacing | Icon `data-icon="inline-start"` (Badge spacing) |
+| Interactive states | None; the badge is not a control |
+| Feedback | Label and icon together: Edit02Icon (Draft), Mail01Icon (Sent), CheckmarkCircle02Icon (Accepted), CancelCircleIcon (Rejected), Clock01Icon (Expired), RepeatIcon (Replaced); icons `aria-hidden` |
+| Accent | Colour comes from the badge variant only |
+
+**Pattern notes:** Use for every quotation status. Proformas (feature 20) are meant to reuse it. Takes `status` and `className`. The label, variant and icon for each status live in `lib/quotations.ts`; change them there, not here.
+
+### QuotationTable
+
+Files: `client/src/components/quotations/QuotationTable.tsx`
+Last updated: 2026-12-19
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Scroll region `role="region" aria-label="Quotations table"`, `min-h-0 overflow-auto md:flex-1`; shadcn `Table`; rows `h-12 border-border/60`, hover `bg-muted/40`; no radius (full-bleed inside `QuotationsManagement`) |
+| Primary text | Number is a link, `font-medium whitespace-nowrap tabular-nums`, from `versionLabel` (for example "QT-2026-0001 v2"); deal title `block max-w-64 truncate`, linked only when `deal.canOpen` |
+| Secondary text | Company name `max-w-64 truncate text-xs text-muted-foreground`; "Not sent" `text-muted-foreground`; assigned owner `max-w-40 truncate` |
+| Spacing | Cells `py-0`; edge cells `EDGE_START` and `EDGE_END`; headers `HEAD` |
+| Interactive states | Sortable headers through `SortHead` (plan 19: Number, Valid until, Sent, Created); the number link has an underline on hover |
+| Feedback | Valid until for a SENT quotation within 7 days: muted clock icon (`Clock01Icon`) with "in N days"; an expired one: destructive text with the clock icon. Dates are read in the company time zone through `useInstantDay` |
+| Accent | Status column uses `DocumentStatusBadge`; total uses `MoneyValue` (right-aligned) |
+
+**Pattern notes:** Columns are Number, Status, Deal, Total, Valid until, Sent and Assigned to (plan 19, 6.3). The total is shown as the server gave it, with its billing period; there is no sort by total, because it would mix currencies. Use the same edge and header classes as the other list tables.
+
+### QuotationFilters
+
+Files: `client/src/components/quotations/QuotationFilters.tsx` (exports `QuotationFilterPanel`, `QuotationFilterChips`, `readQuotationFilters`, `countActiveQuotationFilters`, `quotationFilterApiParams`)
+Last updated: 2026-12-19
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Inherits `FilterPanel` (see the `FilterPanel` entry) |
+| Primary text | Inherits from the filter controls |
+| Secondary text | Inherits |
+| Spacing | Inherits `FilterPanel` |
+| Interactive states | Status is `MultiFilterSelect`; Assigned to is `OwnerFilterSelect`; Expiring (any, within 7 days, within 30 days) is a single-choice filter; Versions switches Latest and All (plan 19 6.3) |
+| Feedback | Active filters as chips through `listFilterChips` and `ActiveFilterChips` |
+| Accent | None |
+
+**Pattern notes:** The filter panel and its chips for `/quotations`. The module exports the helpers the page uses to read the URL, build the API query (`quotationFilterApiParams`) and count the active filters (`countActiveQuotationFilters`). Do not write a second owner or status filter.
+
+### QuotationsManagement
+
+Files: `client/src/components/quotations/QuotationsManagement.tsx`
+Last updated: 2026-12-19
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `ListPageLayout` (full-bleed, see its entry) |
+| Primary text | Table rows (inherited from `QuotationTable`) |
+| Secondary text | Empty state `text-sm text-muted-foreground` ("No quotations yet..." or "No quotations match these filters") |
+| Spacing | Toolbar and filter padding `px-4 py-2.5 lg:px-6`; footer `border-t border-border/60 px-4 py-2 lg:px-6` |
+| Interactive states | `ListToolbar` (search "Search number, deal or company", refresh); `FilterPanelTrigger` in the toolbar; `ListPagination` in the footer; no primary action, because quotations start from a deal |
+| Feedback | Loading: `Skeleton h-10` rows with `aria-busy` and `aria-label="Loading quotations"`; error with no data: destructive `Alert` with secondary Retry; a refresh error keeps the stale rows under an alert above the table |
+| Accent | None |
+
+**Pattern notes:** The `/quotations` page body (the route applies `PermissionGate` for `QUOTATIONS view`, plan 19 6.2). It follows the Companies list pattern. Quotations are not created here; use a deal's Quotations tab.
+
+### QuotationDetailView and QuotationReadOnly
+
+Files: `client/src/components/quotations/QuotationDetailView.tsx`, `client/src/components/quotations/QuotationReadOnly.tsx`
+Last updated: 2026-12-19
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Header and main body are `ContentSurface`s (`min-w-0`); the lines table sits inside the body |
+| Primary text | Version label as the `h2`: `text-2xl font-semibold tracking-tight break-words tabular-nums` |
+| Secondary text | Deal and company line `text-sm text-muted-foreground`; field labels `dt text-xs text-muted-foreground` (Total, Valid until, Created by); terms "No terms" muted |
+| Spacing | Header `flex flex-wrap items-start justify-between gap-3`; totals `dl grid gap-4 sm:grid-cols-3`; body `grid gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]` |
+| Interactive states | Download PDF `outline`; a "More actions" menu (`outline` icon button, `DropdownMenuContent w-52`) with Mark as sent, Accept, Reject, Revise and a destructive Delete draft; every item follows the server's `actions` |
+| Feedback | "Sending…" `Badge variant="secondary"` while a send lease is active; an info notice for an older version with a link to the latest; a `role="status"` line; read-only lines table with included and not-included marks (Tick02Icon and Cancel01Icon, `size-3`) |
+| Accent | Status through `DocumentStatusBadge` |
+
+**Pattern notes:** One page per quotation at `/quotations/[id]`. `QuotationDetailView` shows `QuotationEditor` for a draft the reader may edit, and `QuotationReadOnly` otherwise. `QuotationReadOnly` adds a Status list (Created by, Sent, Accepted or Rejected, Expired, Replaced). All actions come from `useQuotationActions`, which the deal's tab also uses. Do not add a second action set.
+
+### QuotationEditor
+
+Files: `client/src/components/quotations/QuotationEditor.tsx` (uses `LineItemsTable`, `QuotationTotals`, `AddServiceCombobox`, `PackagePickerDialog`)
+Last updated: 2026-12-19
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Inside the page's `ContentSurface`; the footer sits on `bg-card` with `border-t border-border/60` |
+| Primary text | Section headings `h3 text-sm font-medium` (Details, Lines, Terms) |
+| Secondary text | "Up to 50 lines" `text-sm text-muted-foreground`; hints in each field |
+| Spacing | Form `grid min-w-0 gap-8`; Details `grid gap-4 sm:grid-cols-2 lg:grid-cols-4`; Terms and totals `grid gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]`; Terms `Textarea min-h-32` |
+| Interactive states | Currency (`OptionSelect`), Billing period (`ChoiceButtons`: One time, Monthly, Quarterly, Yearly), Valid until (`DatePicker`, not before today), Attention (`Input`); Add service, Add package and Add custom line `outline`, the two catalog buttons only inside `PermissionGate module="CATALOG" action="view"`; footer Discard changes (outline, only when dirty) and Save draft; on phones the footer is sticky above the bottom navigation (`max-md:sticky max-md:bottom-[4.5rem]`) |
+| Feedback | Save error in `role="alert"`; a conflict (412) shows "This quotation was just changed" with Reload (plan 19 6.4); leaving with unsaved changes opens `UnsavedChangesDialog` (roles) through `useUnsavedChangesGuard`; a screen-reader `role="status"` line |
+| Accent | Primary Save button |
+
+**Pattern notes:** Only for a DRAFT the reader may edit. Lines are reordered by drag (dnd-kit) and by Move up and Move down in the row menu. Totals come only from `useQuotationTotals` (server figures); the form never adds up money. Client departure from plan 19 6.4 (recorded 2026-12-19): the editor uses plain React state, not react-hook-form and zod. Browser Back is not guarded for unsaved changes.
+
+### LineItemsTable
+
+Files: `client/src/components/quotations/LineItemsTable.tsx`
+Last updated: 2026-12-19
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Below `md`: a `ul` of stacked line blocks (`grid gap-3`); from `md`: shadcn `Table` with rows `border-border/60` |
+| Primary text | Linked line name `text-sm font-medium break-words` (text only); custom line name is an `Input` labelled "Name of <line>" |
+| Secondary text | "Service" or "Package" label `text-xs font-normal text-muted-foreground`; included list `text-xs text-muted-foreground`; price hint `text-xs text-muted-foreground`; net and VAT under the total `text-xs whitespace-nowrap text-muted-foreground tabular-nums` |
+| Spacing | Column widths: handle `w-10`, Qty `w-24`, Unit price `w-44`, VAT `w-40`, Discount `w-36`, Total `w-44 text-end`, menu `w-12`; mobile blocks `grid grid-cols-2 gap-3` with a `border-t border-border/60 pt-3` total row |
+| Interactive states | Drag handle `Button variant="ghost" size="icon-sm"` with `aria-label="Reorder <line>"`; row menu (`ghost`, "Actions for <line>", `DropdownMenuContent w-44`): Move up, Move down, Remove (destructive); Qty `Input w-20 tabular-nums` labelled "Quantity for <line>"; "Add description" is a `link` button (`h-auto w-fit p-0 text-xs`) that opens a `Textarea` |
+| Feedback | Field errors `role="alert" text-xs text-destructive`; "Not worked out yet" is screen-reader text when a line has no server figure |
+| Accent | None |
+
+**Pattern notes:** The line grid of the quotation editor. Drag, keyboard and the menu all reorder lines; the menu is the keyboard path with no drag. Linked lines (service or package) cannot be renamed; their name comes from the catalog copy. Amounts shown are the server's figures passed in from `QuotationEditor`.
+
+### QuotationTotals
+
+Files: `client/src/components/quotations/QuotationTotals.tsx`
+Last updated: 2026-12-19
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None; `grid gap-2 text-sm` |
+| Primary text | Total `dd text-2xl font-semibold tabular-nums`, with its label "Total" `font-medium` |
+| Secondary text | Subtotal, Discounts and VAT labels `dt text-muted-foreground`; billing period note `text-end text-xs text-muted-foreground`; status notes `text-xs text-muted-foreground` |
+| Spacing | Rows `flex items-baseline justify-between gap-6`; total row `border-t border-border/60 pt-2` |
+| Interactive states | None |
+| Feedback | `aria-label="Totals"` and `aria-live="polite"`; a status line when the preview fails (saving stays allowed; plan 19 6.4); the Discounts row only when the component decides it applies |
+| Accent | None |
+
+**Pattern notes:** Shows the figures from `useQuotationTotals` and nothing else. Pass the server figures in; do not compute them here. On phones it sits under the lines, on desktop beside them.
+
+### useQuotationTotals
+
+Files: `client/src/hooks/useQuotationTotals.ts`
+Last updated: 2026-12-19
+
+A hook, not a visual pattern; the look is in `QuotationTotals` and `LineItemsTable`.
+
+**Pattern notes:** Calls `POST /quotations/preview-totals` for the lines being edited. It waits 300 ms after the last change (`useDebouncedValue`), asks only when every line is fit to ask about, and keeps the last figures while the next are worked out. It returns `totals`, `line(key)`, `pending`, `failed` and `incomplete`. The saved quotation's own totals are shown while nothing has changed. It never adds up money itself.
+
+### AddServiceCombobox
+
+Files: `client/src/components/quotations/AddServiceCombobox.tsx`
+Last updated: 2026-12-19
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `Combobox` (`components/ui/combobox`); wrapper `grid gap-1.5` |
+| Primary text | Service name `truncate` in each option |
+| Secondary text | Service code `ms-2 text-xs text-muted-foreground`; the price for the quotation's billing period `text-xs text-muted-foreground` (`MoneyValue`) |
+| Spacing | Option stacked in `flex min-w-0 flex-col` |
+| Interactive states | Search by name and code over `catalogOptions().services` (plan 19 6.4) |
+| Feedback | Error in `role="alert"` `text-xs text-destructive` with a `link` button (`h-auto p-0 text-xs`) |
+| Accent | None |
+
+**Pattern notes:** Picks a catalog service for a new line. The fill rule is the editor's: the price for the billing period in the quotation's currency, or an empty price with the hint "No catalog price for this period. Enter the price". Shown only inside `PermissionGate module="CATALOG" action="view"`.
+
+### PackagePickerDialog
+
+Files: `client/src/components/quotations/PackagePickerDialog.tsx`
+Last updated: 2026-12-19
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `ScrollDialogContent` with `sm:max-w-5xl` |
+| Primary text | Inherits from `PackageComparison` |
+| Secondary text | Inherits |
+| Spacing | Loading grid `grid gap-4 md:grid-cols-2 xl:grid-cols-3` |
+| Interactive states | Each package's "Add to quotation" button (in `PackageCard`) |
+| Feedback | Loading: `Skeleton h-64` cards with `aria-label="Loading packages"`; error: destructive `Alert` with secondary Retry |
+| Accent | None |
+
+**Pattern notes:** The Add package dialog in the quotation editor. It shows `PackageComparison` and adds the chosen package as a line with its contents copied. Picking a package needs `CATALOG view`, as with services.
+
+### PackageComparison
+
+Files: `client/src/components/quotations/PackageComparison.tsx`
+Last updated: 2026-12-19
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None; grid of cards |
+| Primary text | Inherits from `PackageCard` |
+| Secondary text | Empty state `text-sm text-muted-foreground`; link to Settings > Packages `underline underline-offset-4 hover:text-foreground` |
+| Spacing | Grid `gap-4 md:grid-cols-2 xl:grid-cols-3` |
+| Interactive states | Inherits from `PackageCard` |
+| Feedback | "No packages yet" when the catalog has none |
+| Accent | None |
+
+**Pattern notes:** One card per active package, in catalog order. Use it inside `PackagePickerDialog`, not on its own. The Settings link is shown only to people with `CATALOG create` (plan 19 6.4).
+
+### PackageCard
+
+Files: `client/src/components/quotations/PackageCard.tsx`
+Last updated: 2026-12-19
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `Card size="sm" className="h-full"` |
+| Primary text | `CardTitle className="text-base"` with the package name |
+| Secondary text | Package description `text-sm text-muted-foreground`; not-included services `text-muted-foreground`; service notes `block text-xs text-muted-foreground` |
+| Spacing | `CardContent className="flex-1"`; included list `grid gap-1.5 text-sm`; icons `mt-0.5 size-4 shrink-0` |
+| Interactive states | "Add to quotation" `Button variant="outline" className="w-full"` |
+| Feedback | Included services show Tick02Icon and not-included services Cancel01Icon, each with screen-reader text; list has `aria-label="What <name> includes"` |
+| Accent | None |
+
+**Pattern notes:** Price is `MoneyValue` for the current billing period, or "Price on request" muted when the package has none. The contents come from the catalog options; once added, the line keeps its own copy.
+
+### SendQuotationDialog
+
+Files: `client/src/components/quotations/SendQuotationDialog.tsx`
+Last updated: 2026-12-19
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `ScrollDialogContent` with `sm:max-w-xl`; close button hidden while sending |
+| Primary text | Dialog title; contact names `font-medium` |
+| Secondary text | Contact email `text-xs break-all text-muted-foreground`; hints `text-xs text-muted-foreground`; "Send me a copy (<sender email>)" in a `Label font-normal` |
+| Spacing | Form `grid gap-5`; recipients `FieldSet` with `ul grid gap-2`; attachment row `flex items-center gap-2 rounded-xl bg-muted/60 px-3 py-2 text-sm` |
+| Interactive states | Contacts as checkboxes (up to 5); Subject `Input`; Message `Textarea min-h-40`; Send me a copy `Checkbox`; footer Cancel (outline) and solid Send |
+| Feedback | Field errors `role="alert" text-sm text-destructive`; send errors in an `aria-live="polite"` region as a destructive `Alert` (the dialog stays open); loading `Skeleton` rows with `aria-label="Loading send options"`; when email is not set up, an info `Alert` with Download PDF (outline) in place of Send |
+| Accent | None |
+
+**Pattern notes:** Recipients are only contacts of the company the sender may see (no typed addresses); with none, the dialog says so. Replies go to the sender. The PDF is shown as a fixed row, not removable.
+
+### MarkSentDialog
+
+Files: `client/src/components/quotations/MarkSentDialog.tsx`
+Last updated: 2026-12-19
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `AlertDialog` |
+| Primary text | Title "Mark <version> as sent?" |
+| Secondary text | Description: use this when you sent the PDF yourself; the quotation can't be changed afterwards |
+| Spacing | Default `AlertDialogHeader` and `AlertDialogFooter` |
+| Interactive states | Cancel (outline) and solid "Mark as sent" |
+| Feedback | Errors in an `aria-live="polite"` region as a destructive `Alert`, with a secondary Retry; the errors stay inside the dialog |
+| Accent | None |
+
+**Pattern notes:** Confirms that a draft was sent by hand (`sentByEmail = false`), with no email and no activity written. Use an `AlertDialog` for a yes or no, as here.
+
+### DecideQuotationDialog
+
+Files: `client/src/components/quotations/DecideQuotationDialog.tsx`
+Last updated: 2026-12-19
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `Dialog`; form `grid gap-5` |
+| Primary text | Title "Mark as accepted?" or "Mark as rejected?" |
+| Secondary text | Accept: the deal moves to Awaiting Payment and the other versions can no longer be accepted; "Optional." `text-xs text-muted-foreground` under the note |
+| Spacing | `grid gap-1.5` for the note field |
+| Interactive states | Note `Textarea` (reject only, optional, "What did the client say?"); Cancel (outline); confirm: Accept is the default (solid) button, Reject is `destructive` |
+| Feedback | Field error `role="alert" text-sm text-destructive`; errors in an `aria-live="polite"` region as a destructive `Alert` with a secondary Retry |
+| Accent | Destructive confirm for Reject only |
+
+**Pattern notes:** One dialog for both answers (`mode` Accept or Reject). Accepting cannot be undone in feature 19. The version label is read by screen readers through `sr-only` text.
+
+### DeleteQuotationDialog
+
+Files: `client/src/components/quotations/DeleteQuotationDialog.tsx`
+Last updated: 2026-12-19
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `AlertDialog` |
+| Primary text | Title "Delete this draft?" |
+| Secondary text | "This can't be undone. The number is not reused." |
+| Spacing | Default `AlertDialogHeader` and `AlertDialogFooter` |
+| Interactive states | Cancel and destructive Delete |
+| Feedback | Errors in an `aria-live="polite"` region as a destructive `Alert` |
+| Accent | Destructive confirm button |
+
+**Pattern notes:** Only for a DRAFT. The server deletes drafts only; the button shows for the reader through `actions.delete`. Its number is never reused (gaps are allowed).
+
+### DealQuotationsTab
+
+Files: `client/src/components/quotations/DealQuotationsTab.tsx`
+Last updated: 2026-12-19
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | One `ContentSurface` (the Quotations tab of the deal page, plan 19 6.5); empty state `rounded-xl bg-muted/40 p-6` |
+| Primary text | Version link `font-medium whitespace-nowrap tabular-nums` |
+| Secondary text | Empty text "No quotation yet." `text-sm text-muted-foreground`; reason text (closed deal, archived deal) `text-sm text-muted-foreground`; "Not sent" muted |
+| Spacing | Table `aria-label="Quotations of <deal title>"`; rows `h-12`; Valid until and Sent hidden below `sm` |
+| Interactive states | Desktop: Send, Revise and Download PDF as `outline` buttons (`max-md:hidden`); phones: one ghost icon menu "Actions for <version>" (`DropdownMenuContent w-44`) |
+| Feedback | Loading: `Skeleton h-11` rows with `aria-label="Loading quotations"`; error: destructive `Alert` with secondary Retry |
+| Accent | Status through `DocumentStatusBadge`; total through `MoneyValue` (`text-end`) |
+
+**Pattern notes:** The Quotations tab on a deal (between Overview and Activity). It lists every version, newest first, and uses `useQuotationActions`, the same as the quotation page. Shown only with `QUOTATIONS view`. When the deal has no quotation, the reader sees the create button only with `canCreate`; otherwise the reason is written out.
+
+### QuotationSettingsForm
+
+Files: `client/src/components/settings/quotations/QuotationSettingsForm.tsx` (page body: `QuotationSettingsManagement.tsx`)
+Last updated: 2026-12-19
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Form `flex max-w-4xl flex-col gap-4` inside the page's `ContentSurface` |
+| Primary text | Inherits from the `SettingRow` labels |
+| Secondary text | Hints `text-sm text-muted-foreground`; "Next number: <number>" `text-sm text-muted-foreground` with the number `tabular-nums` |
+| Spacing | Rows in `divide-y` through `SettingRow`; fields `grid max-w-xs gap-1.5` (number and prefix) or `grid gap-1.5` (texts) |
+| Interactive states | Number prefix `Input` (upper case, `uppercase`); Valid for (`Input` number, "days"); Default terms `Textarea min-h-32`; Email subject `Input`; Email message `Textarea min-h-40`; Save row `flex flex-wrap justify-end gap-2` with an outline and a solid button |
+| Feedback | Field errors `role="alert" text-sm text-destructive`; a 409 shows "These settings were just changed" in a destructive `Alert` with a secondary Reload button |
+| Accent | None |
+
+**Pattern notes:** Settings > Quotations (needs `QUOTATIONS configure`). Each setting is one `SettingRow` (name and hint on the left, control on the right). Placeholders for the email text are listed in the hint: `{number}`, `{company}`, `{name}`, `{validUntil}`, `{sender}`. The page's loading state is `Skeleton` rows with an `aria-label`.
+
+### CompanySettingsForm
+
+Files: `client/src/components/settings/company/CompanySettingsForm.tsx` (page body: `CompanySettingsManagement.tsx`)
+Last updated: 2026-12-19
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Form `flex flex-col gap-4` inside the page's `ContentSurface`; sections `divide-y` |
+| Primary text | Inherits from `SettingRow` labels |
+| Secondary text | Hints `text-xs text-muted-foreground` (the address limit, the VAT note "Used for new quotations and deal values. Sent quotations keep the rate they were sent with."); "Printed on quotations." muted |
+| Spacing | Fields `grid max-w-xl gap-4` and `grid max-w-xs gap-1.5` (VAT rate, `tabular-nums`) |
+| Interactive states | Legal name, address (up to 4 lines: inputs labelled "Address line N", ghost remove buttons labelled "Remove address line N", an outline "add" button), TRN, Phone (`PhoneInput`), Email, Website, VAT rate; save row `flex flex-wrap justify-end gap-2` |
+| Feedback | Field errors `role="alert" text-sm text-destructive`, with `aria-describedby` on the address fieldset; a 409 shows a destructive `Alert` with a secondary Reload button |
+| Accent | None |
+
+**Pattern notes:** Settings > Company (`SETTINGS configure`, Super Admin by default). It holds the firm's details printed on quotations and the VAT rate. The logo is a separate row above it (`CompanyLogoField`) that saves on its own. The VAT rate is read at each draft save; sent quotations keep their rate.
+
+### CompanyLogoField
+
+Files: `client/src/components/settings/company/CompanyLogoField.tsx`
+Last updated: 2026-12-19
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `SettingRow` "Logo"; preview box `flex h-16 w-40 items-center justify-center rounded-md border bg-muted/40`; the image is `object-contain` |
+| Primary text | Setting name from `SettingRow` |
+| Secondary text | "No logo" `text-sm text-muted-foreground`; hint "PNG or JPEG, up to 1 MB" (`text-xs text-muted-foreground`) |
+| Spacing | Preview and actions `grid gap-3`; buttons `flex flex-wrap items-center gap-2` |
+| Interactive states | Upload logo, or Replace when a logo exists (outline, over a visually hidden `input type="file" accept="image/png,image/jpeg"`); Remove (ghost, `text-destructive`) opens an `AlertDialog`; while uploading the buttons are disabled |
+| Feedback | `Progress` with `ProgressLabel` and `ProgressValue` while uploading; errors in `role="alert" text-sm text-destructive`; the preview's failure message with a secondary Retry; loading `Skeleton h-16 w-40` with `aria-label="Loading logo"`; the server decides on type and size, and the client checks them only for a quick message |
+| Accent | Destructive confirm in the remove dialog |
+
+**Pattern notes:** The logo for quotation PDFs (plan 19 5.12). Saves on its own, not with the form's Save. Removing a logo leaves sent quotations with theirs. The preview image has `alt="Company logo"`.
+
+### useInstantDay
+
+Files: `client/src/hooks/useInstantDay.ts`
+Last updated: 2026-12-19
+
+A hook, not a visual pattern.
+
+**Pattern notes:** Returns a function that formats an instant (ISO text) as a calendar day ("17 Dec 2026") in the company's time zone. Used by the quotation list, the deal tab and the read-only page. Use it for every date that comes from the server as an instant; plain dates (YYYY-MM-DD) are already calendar days.
+
+### useUnsavedChangesGuard
+
+Files: `client/src/hooks/useUnsavedChangesGuard.ts`
+Last updated: 2026-12-19
+
+A hook, not a visual pattern; the dialog is `UnsavedChangesDialog` (see its entry).
+
+**Pattern notes:** While `dirty` is true, closing the tab asks the browser to confirm, and an in-app link click is held back. It returns `open`, `keepEditing` and `discard` for `UnsavedChangesDialog`. The browser Back button is not held back (a known gap, recorded 2026-12-19). UX only; nothing here protects data.
+
+### useQuotationActions
+
+Files: `client/src/components/quotations/useQuotationActions.tsx` (a hook in the component folder, not in `client/src/hooks/`)
+Last updated: 2026-12-19
+
+A hook, not a visual pattern.
+
+**Pattern notes:** The one set of actions for a quotation: Send, Mark as sent, Accept, Reject and Delete (each opens its dialog through `useExitableDialog`), Revise and Download PDF. It returns the handlers, `revising` and `downloading`, and `dialogs`, which the page renders once. Used by `QuotationDetailView` and `DealQuotationsTab`. Buttons follow the quotation's `actions` from the server.
+
 ## Planned patterns (register when built)
 
 - `StatusBadge` — maps lead/deal/task state to `status-*` tokens
 - `QuickLogDialog` — log call / meeting / note + optional follow-up task
 - `KpiCard`, `FunnelChart`, `ForecastChart`
-- `PackageCard` / `PackageComparison` — included/not-included service lists per interval
-- `QuotationEditor`, `LineItemsTable`, `DocumentStatusBadge`
 - `OnboardingWizard` — billing mode, interval, services
 - `BillingCycleTable`, `RecordPaymentDialog`, `AttachTaxInvoiceDialog`
 - `ServiceCycleBoard`

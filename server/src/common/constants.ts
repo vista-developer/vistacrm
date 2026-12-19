@@ -246,3 +246,25 @@ export const CATALOG_PACKAGES_MAX = 30;
 export const PACKAGE_SERVICES_MAX = 40;
 /** One price per billing period. */
 export const CATALOG_PRICES_MAX = 4;
+
+/** Quotations (plan 19, 5.11). */
+export const QUOTATION_ITEMS_MAX = 50;
+export const QUOTATION_ITEM_NAME_MAX = 200;
+export const QUOTATION_ITEM_DESCRIPTION_MAX = 1000;
+export const QUOTATION_TERMS_MAX = 5000;
+export const QUOTATION_SEND_TO_MAX = 5;
+export const QUOTATION_EMAIL_SUBJECT_MAX = 200;
+export const QUOTATION_EMAIL_MESSAGE_MAX = 5000;
+export const QUOTATION_SEND_LEASE_MS = 300_000;
+export const QUOTATION_EXPIRY_INTERVAL_MS = 3_600_000;
+export const QUOTATION_EXPIRY_FIRST_RUN_MS = 30_000;
+export const QUOTATION_EXPIRY_BATCH = 200;
+export const QUOTATION_LIST_MAX_LIMIT = 100;
+export const QUOTATION_ATTENTION_MAX = 120;
+export const QUOTATION_DECISION_NOTE_MAX = 1000;
+/** Whole and fractional digits of a line quantity. */
+export const QUANTITY_PATTERN = /^(?!0+(\.0+)?$)\d{1,8}(\.\d{1,2})?$/;
+export const COMPANY_LOGO_MAX_BYTES = 1 * 1024 * 1024;
+export const COMPANY_LOGO_MAX_PIXELS = 4000;
+/** The logo is fitted into this box at the top of the PDF, in points. */
+export const PDF_LOGO_BOX = { width: 160, height: 60 } as const;

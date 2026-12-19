@@ -6,15 +6,66 @@ import type {
   ReminderTiming,
 } from "@/types";
 
-export const REMINDER_SUBJECTS: ReminderSubject[] = ["FOLLOW_UP_DUE"];
+export const REMINDER_SUBJECTS: ReminderSubject[] = [
+  "FOLLOW_UP_DUE",
+  "QUOTATION_EXPIRY",
+  "QUOTATION_NO_RESPONSE",
+];
 
 export const REMINDER_SUBJECT_LABEL: Record<ReminderSubject, string> = {
   FOLLOW_UP_DUE: "Follow-ups",
+  QUOTATION_EXPIRY: "Quotations about to expire",
+  QUOTATION_NO_RESPONSE: "Quotations with no answer",
 };
 
 export const REMINDER_SUBJECT_HINT: Record<ReminderSubject, string> = {
   FOLLOW_UP_DUE:
     "Reminders about follow-ups that are still open. Done or cancelled ones are never reminded.",
+  QUOTATION_EXPIRY: "Counted from the valid-until date",
+  QUOTATION_NO_RESPONSE: "Counted from the day it was sent",
+};
+
+/**
+ * What differs between kinds of reminder, for the dialog. The server checks the same rules; these
+ * only keep the dialog from offering a choice it would refuse. Follow-ups can have their own time
+ * ("minutes before"); quotations are counted in days only, and no-answer reminders start one day
+ * after sending.
+ */
+export const REMINDER_SUBJECT_FACTS: Record<
+  ReminderSubject,
+  {
+    hasOwnTime: boolean;
+    /** The smallest day offset (null: no limit). */
+    minOffsetDays: number | null;
+    /** The offset a new reminder starts with. */
+    defaultOffsetDays: number;
+    /** The role of the person the thing belongs to. */
+    primaryRole: ReminderRecipientRole;
+    /** Shown in the empty state: "Nobody is reminded about ...". */
+    noun: string;
+  }
+> = {
+  FOLLOW_UP_DUE: {
+    hasOwnTime: true,
+    minOffsetDays: null,
+    defaultOffsetDays: 0,
+    primaryRole: "ASSIGNEE",
+    noun: "follow-ups",
+  },
+  QUOTATION_EXPIRY: {
+    hasOwnTime: false,
+    minOffsetDays: null,
+    defaultOffsetDays: -2,
+    primaryRole: "OWNER",
+    noun: "quotations about to expire",
+  },
+  QUOTATION_NO_RESPONSE: {
+    hasOwnTime: false,
+    minOffsetDays: 1,
+    defaultOffsetDays: 3,
+    primaryRole: "OWNER",
+    noun: "quotations with no answer",
+  },
 };
 
 export const REMINDER_TIMING_LABEL: Record<ReminderTiming, string> = {
@@ -29,6 +80,7 @@ export const REMINDER_CHANNEL_LABEL: Record<ReminderChannel, string> = {
 
 export const REMINDER_ROLE_LABEL: Record<ReminderRecipientRole, string> = {
   ASSIGNEE: "The assigned person",
+  OWNER: "The person the deal is assigned to",
   REPORTING_MANAGER: "Their manager",
 };
 
@@ -95,14 +147,16 @@ export function describeAudience(
   const email = rule.channels.includes("EMAIL");
   const how =
     app && email ? "In the app and by email" : email ? "By email" : "In the app";
-  const person = rule.recipientRoles.includes("ASSIGNEE");
+  const owner = rule.recipientRoles.includes("OWNER");
+  const person = owner || rule.recipientRoles.includes("ASSIGNEE");
   const manager = rule.recipientRoles.includes("REPORTING_MANAGER");
+  const who = owner ? "the deal owner" : "the assigned person";
   const to =
     person && manager
-      ? "to the assigned person and their manager"
+      ? `to ${who} and their manager`
       : manager
         ? "to their manager"
-        : "to the assigned person";
+        : `to ${who}`;
   return [how, to, rule.grouped ? "one message per person" : null]
     .filter(Boolean)
     .join(" · ");

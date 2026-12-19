@@ -53,6 +53,7 @@ import { TagsService } from '../tags/tags.service';
 import type {
   AccountRef,
   ContactDetail,
+  ContactEmailOption,
   ContactDuplicateMatch,
   ContactDuplicateReason,
   ContactDuplicates,
@@ -140,6 +141,9 @@ const SORT_MAP: Record<ContactSort, Prisma.ContactOrderByWithRelationInput[]> =
 function fullName(firstName: string, lastName: string | null): string {
   return lastName ? `${firstName} ${lastName}` : firstName;
 }
+
+/** Most contacts the send dialog lists. */
+const EMAIL_OPTIONS_MAX = 50;
 
 @Injectable()
 export class ContactsService implements OwnedRecords, RecordAccess {
@@ -259,6 +263,75 @@ export class ContactsService implements OwnedRecords, RecordAccess {
         AND "companyId" = ${user.companyId}::uuid ${scope} ${lock}`;
     if (!found) throw new NotFoundException(MSG_NOT_FOUND);
     return found;
+  }
+
+  // --- for documents (quotations, plan 19, 5.8) --------------------------------
+
+  /**
+   * Contacts of the company (account) the reader may see, not archived, with
+   * an email: primary first, then billing, then by name; at most 50. Without
+   * CONTACTS view the list is empty.
+   */
+  async emailOptions(
+    user: AuthUser,
+    accountId: string,
+  ): Promise<ContactEmailOption[]> {
+    if (!hasPermission(user, MODULE, 'view')) return [];
+    try {
+      const rows = await this.prisma.contact.findMany({
+        where: {
+          ...this.scopeWhere(user),
+          accountId,
+          archivedAt: null,
+          email: { not: null },
+        },
+        orderBy: [
+          { isPrimary: 'desc' },
+          { isBillingContact: 'desc' },
+          { firstName: 'asc' },
+          { lastName: 'asc' },
+          { id: 'asc' },
+        ],
+        take: EMAIL_OPTIONS_MAX,
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          isPrimary: true,
+          isBillingContact: true,
+        },
+      });
+      return rows.flatMap((row) =>
+        row.email === null
+          ? []
+          : [
+              {
+                id: row.id,
+                name: fullName(row.firstName, row.lastName),
+                email: row.email,
+                isPrimary: row.isPrimary,
+                isBillingContact: row.isBillingContact,
+              },
+            ],
+      );
+    } catch (error) {
+      throw this.fail('emailOptions', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  /** The name of a contact the reader may see; null otherwise (never reveals a hidden one). */
+  async visibleName(user: AuthUser, id: string): Promise<string | null> {
+    if (!hasPermission(user, MODULE, 'view')) return null;
+    try {
+      const row = await this.prisma.contact.findFirst({
+        where: { id, ...this.scopeWhere(user) },
+        select: { firstName: true, lastName: true },
+      });
+      return row === null ? null : fullName(row.firstName, row.lastName);
+    } catch (error) {
+      throw this.fail('visibleName', error, MSG_LOAD_FAILED);
+    }
   }
 
   // --- RecordAccess (activities hang on contacts through this) ---------------

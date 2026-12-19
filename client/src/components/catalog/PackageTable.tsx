@@ -96,10 +96,17 @@ const COLUMNS: CatalogColumn<ServicePackageItem>[] = [
     key: "usage",
     header: "In use",
     className: "text-muted-foreground max-md:hidden",
-    cell: (item) =>
-      item.usage.deals > 0
-        ? `${item.usage.deals} ${item.usage.deals === 1 ? "deal" : "deals"}`
-        : "",
+    cell: (item) => {
+      const { deals, quotations } = item.usage;
+      return [
+        deals > 0 ? `${deals} ${deals === 1 ? "deal" : "deals"}` : "",
+        quotations > 0
+          ? `${quotations} ${quotations === 1 ? "quotation" : "quotations"}`
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    },
   },
 ];
 

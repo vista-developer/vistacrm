@@ -938,3 +938,151 @@ describe('catalog audit (plan 18)', () => {
     expect(JSON.stringify(rows[0])).not.toContain('vatRate');
   });
 });
+
+describe('quotation actions in audit (plan 19, 5.10)', () => {
+  const QUOTATION_ACTIONS = [
+    'quotation.created',
+    'quotation.updated',
+    'quotation.deleted',
+    'quotation.sent',
+    'quotation.accepted',
+    'quotation.rejected',
+    'quotation.expired',
+    'quotation.superseded',
+  ] as const satisfies readonly AuditAction[];
+
+  it('maps every quotation action to the QUOTATION entity', () => {
+    for (const action of QUOTATION_ACTIONS) {
+      expect(ACTION_ENTITY[action]).toBe('QUOTATION');
+      expect(action).toMatch(/^[a-z]+\.[a-z_]+$/);
+    }
+  });
+
+  it('lists the allowed fields of the actions that carry a payload', () => {
+    expect(AUDIT_FIELD_ALLOW_LIST['quotation.sent']).toEqual(
+      expect.arrayContaining([
+        'byEmail',
+        'contactIds',
+        'resend',
+        'total',
+        'vatRate',
+      ]),
+    );
+    expect(AUDIT_FIELD_ALLOW_LIST['quotation.accepted']).toEqual(['note']);
+    expect(AUDIT_FIELD_ALLOW_LIST['quotation.rejected']).toEqual(['note']);
+    for (const action of [
+      'quotation.created',
+      'quotation.updated',
+      'quotation.deleted',
+    ] as const) {
+      expect(AUDIT_FIELD_ALLOW_LIST[action]).toEqual(
+        expect.arrayContaining([
+          'number',
+          'version',
+          'currency',
+          'billingInterval',
+          'validUntil',
+          'attentionName',
+          'terms',
+          'lines',
+          'total',
+        ]),
+      );
+    }
+  });
+
+  it('never allows addresses, deal titles, message text or storage keys', () => {
+    const forbidden = [
+      'email',
+      'emails',
+      'subject',
+      'message',
+      'dealTitle',
+      'storageKey',
+      'pdfStorageKey',
+      'fileName',
+      'name',
+    ];
+    for (const action of QUOTATION_ACTIONS) {
+      const fields = AUDIT_FIELD_ALLOW_LIST[action] ?? [];
+      for (const key of forbidden) expect(fields).not.toContain(key);
+    }
+  });
+
+  it('writes expired and superseded rows with no payload and no actor for expiry', () => {
+    const rows = buildAuditRows({ id: null, companyId: 'tenant' }, [
+      { action: 'quotation.expired', entityId: 'q1' },
+    ]);
+    expect(rows).toEqual([
+      {
+        actorId: null,
+        companyId: 'tenant',
+        entity: 'QUOTATION',
+        entityId: 'q1',
+        action: 'quotation.expired',
+      },
+    ]);
+  });
+
+  it('drops unlisted keys from a sent payload (no addresses, no text)', () => {
+    const [row] = buildAuditRows({ id: 'u', companyId: 'tenant' }, [
+      {
+        action: 'quotation.sent',
+        entityId: 'q1',
+        after: {
+          byEmail: true,
+          contactIds: ['c1'],
+          resend: false,
+          total: '525.00',
+          vatRate: '5.00',
+          to: 'client@example.test',
+          message: 'Dear client',
+        },
+      } as unknown as Parameters<typeof buildAuditRows>[1][number],
+    ]);
+    expect(row?.after).toEqual({
+      byEmail: true,
+      contactIds: ['c1'],
+      resend: false,
+      total: '525.00',
+      vatRate: '5.00',
+    });
+  });
+
+  it('keeps the new setting fields and drops the storage key of a logo', () => {
+    const fields = AUDIT_FIELD_ALLOW_LIST['setting.updated'] ?? [];
+    for (const key of [
+      'prefix',
+      'validityDays',
+      'terms',
+      'emailSubject',
+      'emailMessage',
+      'legalName',
+      'addressLines',
+      'trn',
+      'phone',
+      'email',
+      'website',
+      'vatRate',
+      'logo',
+    ]) {
+      expect(fields).toContain(key);
+    }
+    const logo = {
+      contentType: 'image/png',
+      byteSize: 10,
+      width: 1,
+      height: 1,
+    };
+    const [row] = buildAuditRows({ id: 'u', companyId: 'tenant' }, [
+      {
+        action: 'setting.updated',
+        entityId: 's',
+        before: { logo: null },
+        after: { logo, storageKey: 'branding/x', originalName: 'a.png' },
+      } as unknown as Parameters<typeof buildAuditRows>[1][number],
+    ]);
+    expect(row?.after).toEqual({ logo });
+    expect(row?.before).toEqual({ logo: null });
+  });
+});

@@ -9,6 +9,7 @@ import { seedDevCatalog } from './seed/seed-dev-catalog';
 import { seedDevDeals } from './seed/seed-dev-deals';
 import { seedDevFollowUps } from './seed/seed-dev-follow-ups';
 import { seedDevLeads } from './seed/seed-dev-leads';
+import { seedDevQuotations } from './seed/seed-dev-quotations';
 
 async function main(): Promise<void> {
   // 1. Validate env before touching the DB.
@@ -88,6 +89,12 @@ async function main(): Promise<void> {
       f.skipped
         ? '  dev follow-ups: skipped (production, no open lead, or follow-ups exist)'
         : `  dev follow-ups: ${f.followUpsCreated} created`,
+    );
+    const q = await seedDevQuotations(prisma, s.adminEmail);
+    console.log(
+      q.skipped
+        ? '  dev quotations: skipped (production, no sample deal, or it has a quotation)'
+        : `  dev quotations: ${q.quotationsCreated} created`,
     );
   } finally {
     await prisma.$disconnect();

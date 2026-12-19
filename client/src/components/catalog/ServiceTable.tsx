@@ -12,9 +12,11 @@ export const SERVICE_ID_PREFIX = "service";
 
 function usageText(service: ServiceItem): string {
   const parts: string[] = [];
-  const { packages, deals } = service.usage;
+  const { packages, deals, quotations } = service.usage;
   if (packages > 0) parts.push(`${packages} ${packages === 1 ? "package" : "packages"}`);
   if (deals > 0) parts.push(`${deals} ${deals === 1 ? "deal" : "deals"}`);
+  if (quotations > 0)
+    parts.push(`${quotations} ${quotations === 1 ? "quotation" : "quotations"}`);
   return parts.join(" · ");
 }
 

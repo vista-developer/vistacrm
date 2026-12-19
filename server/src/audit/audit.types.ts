@@ -13,7 +13,15 @@ export type AuditCatalogItem = {
   id: string;
   name: string;
 };
-export type FieldValue = string | boolean | string[] | AuditCatalogItem | null;
+/** The logo as an audit row shows it: never the storage key or the file name. */
+export type AuditLogoValue = {
+  contentType: string;
+  byteSize: number;
+  width: number;
+  height: number;
+};
+export type FieldValue =
+  string | boolean | string[] | AuditCatalogItem | AuditLogoValue | null;
 export type FieldMap = Record<string, FieldValue>;
 
 /** Role matrix entry as stored in a payload (flags and scope only). */
@@ -86,6 +94,31 @@ export type ServicePackageValues = {
   tagline: string | null;
   prices: CatalogPriceValues[];
   lines: PackageLineValues[];
+};
+
+/** One quotation line in a payload (plan 19, 5.10): catalog id and figures as typed. */
+export type QuotationLineValues = {
+  kind: string;
+  catalogId: string | null;
+  name: string;
+  quantity: string;
+  unitPrice: string;
+  vatMode: string;
+  discount: string;
+};
+
+/** A quotation version in a payload. No contact names, emails or deal titles. */
+export type QuotationValues = {
+  number: string;
+  version: number;
+  currency: string;
+  billingInterval: string;
+  validUntil: string;
+  attentionName: string | null;
+  terms: string | null;
+  lines: QuotationLineValues[];
+  total: string;
+  revisedFromId: string | null;
 };
 
 /** Ids and the type only: an activity's text and subject never enter an audit row. */
@@ -231,6 +264,40 @@ export type AuditPayloads = FileAuditPayloads & {
   'servicepackage.archived': Record<never, never>;
   'servicepackage.unarchived': Record<never, never>;
   'servicepackage.deleted': { before: ServicePackageValues };
+  /** Quotations (plan 19, 5.10): ids, codes and figures only. */
+  'quotation.created': {
+    after: Pick<
+      QuotationValues,
+      | 'number'
+      | 'version'
+      | 'currency'
+      | 'billingInterval'
+      | 'validUntil'
+      | 'total'
+      | 'lines'
+      | 'revisedFromId'
+    >;
+  };
+  'quotation.updated': {
+    before: Partial<QuotationValues>;
+    after: Partial<QuotationValues>;
+  };
+  'quotation.deleted': {
+    before: Pick<QuotationValues, 'number' | 'version' | 'total'>;
+  };
+  'quotation.sent': {
+    after: {
+      byEmail: boolean;
+      contactIds: string[];
+      resend: boolean;
+      total: string;
+      vatRate: string;
+    };
+  };
+  'quotation.accepted': { after: { note: string | null } };
+  'quotation.rejected': { after: { note: string | null } };
+  'quotation.expired': Record<never, never>;
+  'quotation.superseded': Record<never, never>;
   /** No longer written (plan 14); stored rows still show, as a note. */
   'lead.note_edited': { after: { noteId: string; authorId: string } };
   'lead.note_deleted': { before: { noteId: string; authorId: string } };
@@ -362,6 +429,14 @@ export const ACTION_ENTITY: Record<AuditAction, AuditEntity> = {
   'servicepackage.archived': AuditEntity.SERVICE_PACKAGE,
   'servicepackage.unarchived': AuditEntity.SERVICE_PACKAGE,
   'servicepackage.deleted': AuditEntity.SERVICE_PACKAGE,
+  'quotation.created': AuditEntity.QUOTATION,
+  'quotation.updated': AuditEntity.QUOTATION,
+  'quotation.deleted': AuditEntity.QUOTATION,
+  'quotation.sent': AuditEntity.QUOTATION,
+  'quotation.accepted': AuditEntity.QUOTATION,
+  'quotation.rejected': AuditEntity.QUOTATION,
+  'quotation.expired': AuditEntity.QUOTATION,
+  'quotation.superseded': AuditEntity.QUOTATION,
   'lead.note_edited': AuditEntity.LEAD,
   'lead.note_deleted': AuditEntity.LEAD,
   'lead.activity_edited': AuditEntity.LEAD,
@@ -425,6 +500,19 @@ const REMINDER_RULE_FIELDS: readonly string[] = [
   'recipientRoles',
   'grouped',
   'isActive',
+];
+
+const QUOTATION_FIELDS: readonly string[] = [
+  'number',
+  'version',
+  'currency',
+  'billingInterval',
+  'validUntil',
+  'attentionName',
+  'terms',
+  'lines',
+  'total',
+  'revisedFromId',
 ];
 
 const SERVICE_FIELDS: readonly string[] = [
@@ -512,6 +600,20 @@ export const AUDIT_FIELD_ALLOW_LIST: Partial<
     'followUpStartStatuses',
     'followUpDaysOff',
     'followUpSteps',
+    // Quotations and company settings (plan 19, 5.10).
+    'prefix',
+    'validityDays',
+    'terms',
+    'emailSubject',
+    'emailMessage',
+    'legalName',
+    'addressLines',
+    'trn',
+    'phone',
+    'email',
+    'website',
+    'vatRate',
+    'logo',
   ],
   'followup.updated': ['type', 'dueAt', 'allDay'],
   'service.created': SERVICE_FIELDS,
@@ -520,6 +622,12 @@ export const AUDIT_FIELD_ALLOW_LIST: Partial<
   'servicepackage.created': SERVICE_PACKAGE_FIELDS,
   'servicepackage.updated': SERVICE_PACKAGE_FIELDS,
   'servicepackage.deleted': SERVICE_PACKAGE_FIELDS,
+  'quotation.created': QUOTATION_FIELDS,
+  'quotation.updated': QUOTATION_FIELDS,
+  'quotation.deleted': QUOTATION_FIELDS,
+  'quotation.sent': ['byEmail', 'contactIds', 'resend', 'total', 'vatRate'],
+  'quotation.accepted': ['note'],
+  'quotation.rejected': ['note'],
   'reminderrule.created': REMINDER_RULE_FIELDS,
   'reminderrule.updated': REMINDER_RULE_FIELDS,
   'reminderrule.deleted': REMINDER_RULE_FIELDS,

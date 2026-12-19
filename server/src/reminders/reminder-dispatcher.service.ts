@@ -233,6 +233,7 @@ export class ReminderDispatcherService
           ruleVersion: true,
           subject: true,
           followUpId: true,
+          quotationId: true,
           recipientId: true,
           channel: true,
           fireAt: true,
@@ -241,9 +242,9 @@ export class ReminderDispatcherService
           attempts: true,
         },
       });
-      return rows.map(({ followUpId, ...row }): TakenEvent => ({
+      return rows.map(({ followUpId, quotationId, ...row }): TakenEvent => ({
         ...row,
-        subjectId: subjectIdOf(row.subject, { followUpId }),
+        subjectId: subjectIdOf(row.subject, { followUpId, quotationId }),
       }));
     }, DEFAULT_TX_OPTIONS);
   }

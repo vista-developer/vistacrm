@@ -15,6 +15,7 @@ import { BCRYPT_ROUNDS } from '../../src/common/constants';
 import { MailService } from '../../src/mail/mail.service';
 import type { MailMessage } from '../../src/mail/mail.types';
 import { PrismaService } from '../../src/prisma/prisma.service';
+import { STORAGE_PROVIDER } from '../../src/storage/storage.types';
 import { assertInTx, mkCompany, mkRole, mkUser, Tx, uid } from './db';
 
 export const TEST_PASSWORD = 'Test-Pass-123!';
@@ -97,6 +98,8 @@ export class FakeMail {
 export type TestAppOptions = {
   /** Replaces the default recording fake. */
   mail?: FakeMail;
+  /** Replaces the file store (default: the real one under STORAGE_PATH). */
+  storage?: object;
   /** Extra test-only controllers added to the app. */
   controllers?: Type<unknown>[];
 };
@@ -113,15 +116,20 @@ export async function createTestApp(
 ): Promise<TestApp> {
   txStats.rollbacks = 0;
   const fakeMail = options.mail ?? new FakeMail();
-  const moduleRef = await Test.createTestingModule({
+  let builder = Test.createTestingModule({
     imports: [AppModule],
     controllers: options.controllers ?? [],
   })
     .overrideProvider(PrismaService)
     .useValue(txBound(tx))
     .overrideProvider(MailService)
-    .useValue(fakeMail)
-    .compile();
+    .useValue(fakeMail);
+  if (options.storage) {
+    builder = builder
+      .overrideProvider(STORAGE_PROVIDER)
+      .useValue(options.storage);
+  }
+  const moduleRef = await builder.compile();
   const app = moduleRef.createNestApplication<TestApp>();
   configureApp(app);
   await app.init();

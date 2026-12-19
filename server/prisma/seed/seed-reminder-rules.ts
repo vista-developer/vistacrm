@@ -45,8 +45,38 @@ export const DEFAULT_FOLLOW_UP_REMINDER_RULES = [
 ] as const;
 
 /**
+ * The default quotation reminders (plan 19, 5.7). Same two rows migration 20261219090200 inserts for
+ * existing companies. Day rules only: no own time, so DAY_AT_TIME at 08:30.
+ */
+export const DEFAULT_QUOTATION_REMINDER_RULES = [
+  {
+    subject: 'QUOTATION_EXPIRY',
+    timing: 'DAY_AT_TIME',
+    offsetDays: -2,
+    sendTime: '08:30',
+    minutesBefore: null,
+    channels: ['IN_APP', 'EMAIL'],
+    recipientRoles: ['OWNER'],
+    grouped: true,
+    isActive: true,
+  },
+  {
+    subject: 'QUOTATION_NO_RESPONSE',
+    timing: 'DAY_AT_TIME',
+    offsetDays: 3,
+    sendTime: '08:30',
+    minutesBefore: null,
+    channels: ['IN_APP', 'EMAIL'],
+    recipientRoles: ['OWNER'],
+    grouped: true,
+    isActive: true,
+  },
+] as const;
+
+/**
  * Runs inside the caller transaction, for a company the seed has just created only. An existing
- * company already got these from the migration, and a default an admin deleted must stay deleted.
+ * company already got these from the migrations, and a default an admin deleted must stay deleted.
+ * Each subject is seeded only when it has no rule yet.
  */
 export async function seedReminderRules(
   tx: Pick<PrismaClient, 'reminderRule'>,
@@ -54,21 +84,49 @@ export async function seedReminderRules(
   companyCreated: boolean,
 ): Promise<{ created: number }> {
   if (!companyCreated) return { created: 0 };
-  const existing = await tx.reminderRule.count({ where: { companyId } });
-  if (existing > 0) return { created: 0 };
-  const result = await tx.reminderRule.createMany({
-    data: DEFAULT_FOLLOW_UP_REMINDER_RULES.map((r) => ({
-      companyId,
-      subject: 'FOLLOW_UP_DUE' as const,
-      timing: r.timing,
-      offsetDays: r.offsetDays,
-      sendTime: r.sendTime,
-      minutesBefore: r.minutesBefore,
-      channels: [...r.channels],
-      recipientRoles: [...r.recipientRoles],
-      grouped: r.grouped,
-      isActive: r.isActive,
-    })),
+  let created = 0;
+
+  const followUps = await tx.reminderRule.count({
+    where: { companyId, subject: 'FOLLOW_UP_DUE' },
   });
-  return { created: result.count };
+  if (followUps === 0) {
+    const result = await tx.reminderRule.createMany({
+      data: DEFAULT_FOLLOW_UP_REMINDER_RULES.map((r) => ({
+        companyId,
+        subject: 'FOLLOW_UP_DUE' as const,
+        timing: r.timing,
+        offsetDays: r.offsetDays,
+        sendTime: r.sendTime,
+        minutesBefore: r.minutesBefore,
+        channels: [...r.channels],
+        recipientRoles: [...r.recipientRoles],
+        grouped: r.grouped,
+        isActive: r.isActive,
+      })),
+    });
+    created += result.count;
+  }
+
+  for (const r of DEFAULT_QUOTATION_REMINDER_RULES) {
+    const existing = await tx.reminderRule.count({
+      where: { companyId, subject: r.subject },
+    });
+    if (existing > 0) continue;
+    await tx.reminderRule.create({
+      data: {
+        companyId,
+        subject: r.subject,
+        timing: r.timing,
+        offsetDays: r.offsetDays,
+        sendTime: r.sendTime,
+        minutesBefore: r.minutesBefore,
+        channels: [...r.channels],
+        recipientRoles: [...r.recipientRoles],
+        grouped: r.grouped,
+        isActive: r.isActive,
+      },
+    });
+    created += 1;
+  }
+  return { created };
 }

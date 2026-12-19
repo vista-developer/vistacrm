@@ -406,3 +406,73 @@ describe('ReminderRulesService', () => {
     ).rejects.toThrow('Reminder not found');
   });
 });
+
+describe('assertRuleFields for the quotation subjects', () => {
+  const EXPIRY = {
+    hasOwnTime: false,
+    recipientRoles: ['OWNER', 'REPORTING_MANAGER'],
+  } as const;
+  const NO_RESPONSE = { ...EXPIRY, minOffsetDays: 1 } as const;
+
+  it('allows days before the valid-until day for expiry', () => {
+    expect(
+      fieldOf(() =>
+        assertRuleFields(
+          day({ offsetDays: -2, recipientRoles: ['OWNER'] }),
+          {},
+          EXPIRY,
+        ),
+      ),
+    ).toBeUndefined();
+  });
+
+  it('refuses a time-based rule on a subject without its own time', () => {
+    expect(
+      fieldOf(() =>
+        assertRuleFields(before({ recipientRoles: ['OWNER'] }), {}, EXPIRY),
+      ),
+    ).toBeDefined();
+  });
+
+  it('needs 1 day or more after sending for no response', () => {
+    expect(
+      fieldOf(() =>
+        assertRuleFields(
+          day({ offsetDays: 0, recipientRoles: ['OWNER'] }),
+          {},
+          NO_RESPONSE,
+        ),
+      ),
+    ).toBe('offsetDays');
+    expect(
+      fieldOf(() =>
+        assertRuleFields(
+          day({ offsetDays: -1, recipientRoles: ['OWNER'] }),
+          {},
+          NO_RESPONSE,
+        ),
+      ),
+    ).toBe('offsetDays');
+    expect(
+      fieldOf(() =>
+        assertRuleFields(
+          day({ offsetDays: 1, recipientRoles: ['OWNER'] }),
+          {},
+          NO_RESPONSE,
+        ),
+      ),
+    ).toBeUndefined();
+  });
+
+  it('refuses a role the subject does not offer', () => {
+    expect(
+      fieldOf(() =>
+        assertRuleFields(
+          day({ recipientRoles: ['ASSIGNEE'] }),
+          {},
+          NO_RESPONSE,
+        ),
+      ),
+    ).toBeDefined();
+  });
+});

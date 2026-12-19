@@ -125,4 +125,22 @@ describe('MailService', () => {
     expect(line).not.toContain('person@');
     expect(line).not.toContain('SECRET-BODY');
   });
+
+  it('logs the domain of each recipient, never a second address', async () => {
+    sendMail.mockRejectedValue(new Error('550 failed'));
+    const logged = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+    await expect(
+      new MailService(config()).send({
+        ...message,
+        to: 'first@one.test, second@two.test',
+      }),
+    ).rejects.toThrow();
+    const line = String(logged.mock.calls[0][0]);
+    expect(line).toContain('one.test');
+    expect(line).toContain('two.test');
+    expect(line).not.toContain('second');
+    expect(line).not.toContain('first');
+  });
 });

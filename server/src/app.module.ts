@@ -15,6 +15,7 @@ import { CatalogModule } from './catalog/catalog.module';
 import { ConversionModule } from './conversion/conversion.module';
 import { DealsModule } from './deals/deals.module';
 import { FollowUpsModule } from './follow-ups/follow-ups.module';
+import { QuotationsModule } from './quotations/quotations.module';
 import { LeadsModule } from './leads/leads.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { RemindersModule } from './reminders/reminders.module';
@@ -46,6 +47,7 @@ import { UsersModule } from './users/users.module';
     ActivitiesModule,
     AttachmentsModule,
     FollowUpsModule,
+    QuotationsModule,
     OwnershipModule,
     NotificationsModule,
     RemindersModule,

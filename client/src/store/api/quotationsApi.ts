@@ -1,0 +1,257 @@
+import { fileResponseHandler } from "@/lib/file-response";
+import { baseApi } from "@/store/api/baseApi";
+import type {
+  DealQuotations,
+  DecideQuotationRequest,
+  ListQuotationsParams,
+  Paginated,
+  PreviewQuotationTotalsRequest,
+  QuotationDetail,
+  QuotationListItem,
+  QuotationSendOptions,
+  QuotationSettings,
+  QuotationTotals,
+  SaveQuotationSettingsRequest,
+  SendQuotationRequest,
+  UpdateQuotationRequest,
+} from "@/types";
+
+const LIST = { type: "Quotation", id: "LIST" } as const;
+const QUOTATIONS_SETTING = { type: "Setting", id: "QUOTATIONS" } as const;
+
+const dealTag = (dealId: string) =>
+  ({ type: "Quotation", id: `DEAL-${dealId}` }) as const;
+
+/** The quotation lines are counted on the catalog lists ("on 2 quotations"). */
+const CATALOG_USAGE = [
+  { type: "Service", id: "LIST" } as const,
+  { type: "ServicePackage", id: "LIST" } as const,
+];
+
+/** Every write that changes what a quotation holds. */
+function afterChange(id: string, dealId: string) {
+  return [
+    { type: "Quotation" as const, id },
+    LIST,
+    dealTag(dealId),
+    ...CATALOG_USAGE,
+  ];
+}
+
+/** The deal's timeline and the bell, which a send writes to. */
+function afterSend(id: string, dealId: string) {
+  return [
+    { type: "Quotation" as const, id },
+    { type: "Quotation" as const, id: `SEND-${id}` },
+    LIST,
+    dealTag(dealId),
+    { type: "Activity" as const, id: `DEALS:${dealId}` },
+    "Notification" as const,
+  ];
+}
+
+const ifMatch = (updatedAt: string) => ({ "If-Match": `"${updatedAt}"` });
+
+export const quotationsApi = baseApi.injectEndpoints({
+  endpoints: (builder) => ({
+    listQuotations: builder.query<
+      Paginated<QuotationListItem>,
+      ListQuotationsParams | void
+    >({
+      query: (params) => ({ url: "/quotations", params: params ?? undefined }),
+      providesTags: (result) => [
+        LIST,
+        ...(result?.items.map(({ id }) => ({
+          type: "Quotation" as const,
+          id,
+        })) ?? []),
+      ],
+    }),
+    listDealQuotations: builder.query<DealQuotations, string>({
+      query: (dealId) => `/deals/${dealId}/quotations`,
+      providesTags: (result, _error, dealId) => [
+        dealTag(dealId),
+        ...(result?.items.map(({ id }) => ({
+          type: "Quotation" as const,
+          id,
+        })) ?? []),
+      ],
+    }),
+    getQuotation: builder.query<QuotationDetail, string>({
+      query: (id) => `/quotations/${id}`,
+      providesTags: (_result, _error, id) => [{ type: "Quotation", id }],
+    }),
+    /** Worked out by the server; nothing is stored. The editor never does this maths itself. */
+    previewQuotationTotals: builder.query<
+      QuotationTotals,
+      PreviewQuotationTotalsRequest
+    >({
+      query: (body) => ({
+        url: "/quotations/preview-totals",
+        method: "POST",
+        body,
+      }),
+      keepUnusedDataFor: 30,
+    }),
+    quotationSendOptions: builder.query<QuotationSendOptions, string>({
+      query: (id) => `/quotations/${id}/send-options`,
+      providesTags: (_result, _error, id) => [
+        { type: "Quotation", id: `SEND-${id}` },
+      ],
+    }),
+    createQuotation: builder.mutation<QuotationDetail, string>({
+      query: (dealId) => ({
+        url: `/deals/${dealId}/quotations`,
+        method: "POST",
+        body: {},
+      }),
+      invalidatesTags: (_result, _error, dealId) => [
+        LIST,
+        dealTag(dealId),
+        QUOTATIONS_SETTING,
+        ...CATALOG_USAGE,
+      ],
+    }),
+    updateQuotation: builder.mutation<
+      QuotationDetail,
+      {
+        id: string;
+        dealId: string;
+        /** The `updatedAt` last read (If-Match). */
+        updatedAt: string;
+        body: UpdateQuotationRequest;
+      }
+    >({
+      query: ({ id, updatedAt, body }) => ({
+        url: `/quotations/${id}`,
+        method: "PATCH",
+        headers: ifMatch(updatedAt),
+        body,
+      }),
+      invalidatesTags: (_result, error, { id, dealId }) =>
+        error ? [] : afterChange(id, dealId),
+    }),
+    deleteQuotation: builder.mutation<
+      { id: string },
+      { id: string; dealId: string }
+    >({
+      query: ({ id }) => ({
+        url: `/quotations/${id}`,
+        method: "DELETE",
+        body: {},
+      }),
+      invalidatesTags: (_result, _error, { id, dealId }) =>
+        afterChange(id, dealId),
+    }),
+    reviseQuotation: builder.mutation<
+      QuotationDetail,
+      { id: string; dealId: string }
+    >({
+      query: ({ id }) => ({
+        url: `/quotations/${id}/revise`,
+        method: "POST",
+        body: {},
+      }),
+      invalidatesTags: (_result, _error, { id, dealId }) =>
+        afterChange(id, dealId),
+    }),
+    sendQuotation: builder.mutation<
+      QuotationDetail,
+      {
+        id: string;
+        dealId: string;
+        updatedAt: string;
+        body: SendQuotationRequest;
+      }
+    >({
+      query: ({ id, updatedAt, body }) => ({
+        url: `/quotations/${id}/send`,
+        method: "POST",
+        headers: ifMatch(updatedAt),
+        body,
+      }),
+      invalidatesTags: (_result, error, { id, dealId }) =>
+        error ? [{ type: "Quotation" as const, id }] : afterSend(id, dealId),
+    }),
+    markQuotationSent: builder.mutation<
+      QuotationDetail,
+      { id: string; dealId: string; updatedAt: string }
+    >({
+      query: ({ id, updatedAt }) => ({
+        url: `/quotations/${id}/mark-sent`,
+        method: "POST",
+        headers: ifMatch(updatedAt),
+        body: {},
+      }),
+      invalidatesTags: (_result, error, { id, dealId }) =>
+        error ? [{ type: "Quotation" as const, id }] : afterSend(id, dealId),
+    }),
+    /** Accept moves the deal to Awaiting Payment, so the deal reads refresh too. */
+    decideQuotation: builder.mutation<
+      QuotationDetail,
+      { id: string; dealId: string } & DecideQuotationRequest
+    >({
+      query: ({ id, status, note }) => ({
+        url: `/quotations/${id}/status`,
+        method: "PATCH",
+        body: { status, ...(note ? { note } : {}) },
+      }),
+      invalidatesTags: (_result, error, { id, dealId }) =>
+        error
+          ? []
+          : [
+              { type: "Quotation" as const, id },
+              LIST,
+              dealTag(dealId),
+              { type: "Deal" as const, id: dealId },
+              { type: "Deal" as const, id: "LIST" },
+              { type: "DealStageHistory" as const, id: dealId },
+              { type: "Activity" as const, id: `DEALS:${dealId}` },
+              "Dashboard" as const,
+            ],
+    }),
+    /**
+     * A mutation so nothing is cached: it returns an object URL for the PDF. Start it with
+     * `initiate(arg, { track: false })` and revoke the URL when done.
+     */
+    openQuotationPdf: builder.mutation<string, string>({
+      query: (id) => ({
+        url: `/quotations/${id}/pdf`,
+        method: "GET",
+        responseHandler: fileResponseHandler,
+        cache: "no-store",
+      }),
+    }),
+
+    /** Needs QUOTATIONS configure. */
+    getQuotationSettings: builder.query<QuotationSettings, void>({
+      query: () => "/settings/quotations",
+      providesTags: [QUOTATIONS_SETTING],
+    }),
+    saveQuotationSettings: builder.mutation<
+      QuotationSettings,
+      SaveQuotationSettingsRequest
+    >({
+      query: (body) => ({ url: "/settings/quotations", method: "PUT", body }),
+      // Only on success: after a 409 the edits stay on screen until the admin presses Reload.
+      invalidatesTags: (_result, error) => (error ? [] : [QUOTATIONS_SETTING]),
+    }),
+  }),
+});
+
+export const {
+  useListQuotationsQuery,
+  useListDealQuotationsQuery,
+  useGetQuotationQuery,
+  usePreviewQuotationTotalsQuery,
+  useQuotationSendOptionsQuery,
+  useCreateQuotationMutation,
+  useUpdateQuotationMutation,
+  useDeleteQuotationMutation,
+  useReviseQuotationMutation,
+  useSendQuotationMutation,
+  useMarkQuotationSentMutation,
+  useDecideQuotationMutation,
+  useGetQuotationSettingsQuery,
+  useSaveQuotationSettingsMutation,
+} = quotationsApi;

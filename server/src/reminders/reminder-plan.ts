@@ -32,10 +32,16 @@ const MAX_SKIP = 7;
 export function subjectLink(
   subject: ReminderSubject,
   id: string,
-): Pick<Prisma.ReminderEventUncheckedCreateInput, 'followUpId'> {
+): Pick<
+  Prisma.ReminderEventUncheckedCreateInput,
+  'followUpId' | 'quotationId'
+> {
   switch (subject) {
     case 'FOLLOW_UP_DUE':
       return { followUpId: id };
+    case 'QUOTATION_EXPIRY':
+    case 'QUOTATION_NO_RESPONSE':
+      return { quotationId: id };
     default: {
       const unreachable: never = subject;
       return unreachable;
@@ -50,6 +56,9 @@ export function subjectWhere(
   switch (subject) {
     case 'FOLLOW_UP_DUE':
       return { subject, followUpId: id };
+    case 'QUOTATION_EXPIRY':
+    case 'QUOTATION_NO_RESPONSE':
+      return { subject, quotationId: id };
     default: {
       const unreachable: never = subject;
       return unreachable;
@@ -60,11 +69,14 @@ export function subjectWhere(
 /** The subject id an event row points at, or null for a row with no link. */
 export function subjectIdOf(
   subject: ReminderSubject,
-  row: { followUpId: string | null },
+  row: { followUpId: string | null; quotationId: string | null },
 ): string | null {
   switch (subject) {
     case 'FOLLOW_UP_DUE':
       return row.followUpId;
+    case 'QUOTATION_EXPIRY':
+    case 'QUOTATION_NO_RESPONSE':
+      return row.quotationId;
     default: {
       const unreachable: never = subject;
       return unreachable;
@@ -78,6 +90,10 @@ export function notificationKindFor(
   switch (subject) {
     case 'FOLLOW_UP_DUE':
       return 'FOLLOW_UP_DUE';
+    case 'QUOTATION_EXPIRY':
+      return 'QUOTATION_EXPIRY';
+    case 'QUOTATION_NO_RESPONSE':
+      return 'QUOTATION_NO_RESPONSE';
     default: {
       const unreachable: never = subject;
       return unreachable;

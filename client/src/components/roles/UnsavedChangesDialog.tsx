@@ -15,10 +15,13 @@ export function UnsavedChangesDialog({
   open,
   onKeepEditing,
   onDiscard,
+  description = "Your changes to this role have not been saved.",
 }: {
   open: boolean;
   onKeepEditing: () => void;
   onDiscard: () => void;
+  /** What is lost; defaults to the role editor wording. */
+  description?: string;
 }) {
   return (
     <AlertDialog
@@ -30,9 +33,7 @@ export function UnsavedChangesDialog({
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
-          <AlertDialogDescription>
-            Your changes to this role have not been saved.
-          </AlertDialogDescription>
+          <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Keep editing</AlertDialogCancel>

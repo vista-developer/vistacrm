@@ -30,9 +30,20 @@ export class MailService {
         subject: message.subject,
         text: message.text,
         html: message.html,
+        ...(message.attachments === undefined
+          ? {}
+          : { attachments: message.attachments }),
+        ...(message.replyTo === undefined ? {} : { replyTo: message.replyTo }),
+        ...(message.bcc === undefined ? {} : { bcc: message.bcc }),
       });
     } catch (error) {
-      const domain = message.to.split('@')[1] ?? 'unknown';
+      const domain = [
+        ...new Set(
+          message.to
+            .split(',')
+            .map((address) => address.trim().split('@')[1] ?? 'unknown'),
+        ),
+      ].join(', ');
       this.logger.error(
         `[mail:send] ${describeMailError(error)} (recipient domain: ${domain})`,
       );

@@ -35,7 +35,12 @@ export const PERMISSION_MODULE_META: Record<PermissionModule, ModuleMeta> = {
     group: "Sales",
   },
   DEALS: { label: "Deals", description: "Sales opportunities and pipeline", group: "Sales" },
-  QUOTATIONS: { label: "Quotations", description: "Quotes sent to prospects", group: "Sales" },
+  QUOTATIONS: {
+    label: "Quotations",
+    description:
+      "Quotations on deals. Scope follows the deal's owner. Send emails them; Configure sets numbering, validity and default texts.",
+    group: "Sales",
+  },
   PROFORMAS: { label: "Proformas", description: "Proforma invoices", group: "Sales" },
   BILLING: {
     label: "Billing",

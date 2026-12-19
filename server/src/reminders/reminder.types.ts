@@ -89,6 +89,8 @@ export interface ReminderResolver {
   readonly subject: ReminderSubject;
   readonly recipientRoles: readonly ReminderRecipientRole[];
   readonly hasOwnTime: boolean;
+  /** The smallest `offsetDays` a rule may have (no-response: 1 day after sending). */
+  readonly minOffsetDays?: number;
   /** Ids changed at or after `since`, ordered by id, for the change feed. */
   changedSince(
     since: Date,

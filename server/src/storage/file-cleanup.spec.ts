@@ -2,6 +2,7 @@ import { FILE_CLEANUP_MAX_BACKOFF_HOURS } from '../common/constants';
 import { FileCleanupService, nextRunAfter } from './file-cleanup.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { StorageProvider } from './storage.types';
+import { StoredContentRegistry } from './stored-content.registry';
 
 const HOUR = 60 * 60 * 1000;
 
@@ -18,14 +19,17 @@ function fakeStorage(removed: string[], failWith?: Error): StorageProvider {
   };
 }
 
-function fakePrisma(usedBy: Record<string, string>, rows: string[]) {
+function fakeRegistry(usedBy: Record<string, string>): StoredContentRegistry {
+  const registry = new StoredContentRegistry();
+  registry.register({
+    key: 'attachments',
+    isUsed: (key) => Promise.resolve(usedBy[key] !== undefined),
+  });
+  return registry;
+}
+
+function fakePrisma(rows: string[]) {
   return {
-    attachment: {
-      findFirst: ({ where }: { where: { storageKey: string } }) =>
-        Promise.resolve(
-          usedBy[where.storageKey] ? { id: usedBy[where.storageKey] } : null,
-        ),
-    },
     fileCleanup: {
       deleteMany: ({ where }: { where: { storageKey: string } }) => {
         const index = rows.indexOf(where.storageKey);
@@ -62,8 +66,9 @@ describe('FileCleanupService.remove', () => {
     const removed: string[] = [];
     const rows = ['a/b.pdf'];
     const service = new FileCleanupService(
-      fakePrisma({}, rows),
+      fakePrisma(rows),
       fakeStorage(removed),
+      fakeRegistry({}),
     );
     await expect(service.remove('a/b.pdf')).resolves.toBe('removed');
     expect(removed).toEqual(['a/b.pdf']);
@@ -75,8 +80,9 @@ describe('FileCleanupService.remove', () => {
     const removed: string[] = [];
     const rows = ['gone.pdf'];
     const service = new FileCleanupService(
-      fakePrisma({}, rows),
+      fakePrisma(rows),
       fakeStorage(removed),
+      fakeRegistry({}),
     );
     await expect(service.remove('gone.pdf')).resolves.toBe('removed');
     expect(rows).toEqual([]);
@@ -86,8 +92,9 @@ describe('FileCleanupService.remove', () => {
     const removed: string[] = [];
     const rows = ['used.pdf'];
     const service = new FileCleanupService(
-      fakePrisma({ 'used.pdf': 'attachment-1' }, rows),
+      fakePrisma(rows),
       fakeStorage(removed),
+      fakeRegistry({ 'used.pdf': 'attachment-1' }),
     );
     await expect(service.remove('used.pdf')).resolves.toBe('kept');
     expect(removed).toEqual([]);
@@ -97,15 +104,20 @@ describe('FileCleanupService.remove', () => {
   it('leaves the row for the next run when the content cannot be removed', async () => {
     const rows = ['stuck.pdf'];
     const service = new FileCleanupService(
-      fakePrisma({}, rows),
+      fakePrisma(rows),
       fakeStorage([], new Error('disk error with attachments/secret/key.pdf')),
+      fakeRegistry({}),
     );
     await expect(service.remove('stuck.pdf')).resolves.toBe('failed');
     expect(rows).toEqual(['stuck.pdf']);
   });
 
   it('does not start a timer in a test run', () => {
-    const service = new FileCleanupService(fakePrisma({}, []), fakeStorage([]));
+    const service = new FileCleanupService(
+      fakePrisma([]),
+      fakeStorage([]),
+      fakeRegistry({}),
+    );
     service.onModuleInit();
     service.onModuleDestroy();
     // Jest would report an open handle, and the process would not exit.

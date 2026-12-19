@@ -1,3 +1,4 @@
+import { fileResponseHandler } from "@/lib/file-response";
 import { UPLOAD_PROGRESS_HEADER } from "@/lib/upload-fetch";
 import { baseApi } from "@/store/api/baseApi";
 import type { Paginated, RecordFile, ReassignEntity } from "@/types";
@@ -14,18 +15,6 @@ export type ListFilesArg = FileTarget & { page: number; limit: number };
 
 const base = ({ entity, id }: FileTarget) =>
   `/${ENTITY_PATH[entity]}/${id}/attachments`;
-
-/**
- * A file answer is not the `{ success, data }` envelope, so it is read here: a good answer
- * becomes an object URL (a string, never a Blob, so the store holds nothing heavy) and an error
- * keeps its JSON envelope. The caller revokes the URL.
- */
-async function fileResponseHandler(response: Response): Promise<unknown> {
-  if (response.ok) {
-    return { success: true, data: URL.createObjectURL(await response.blob()) };
-  }
-  return response.json();
-}
 
 /**
  * One file shows on several records (a deal's file is also on its company), so every write

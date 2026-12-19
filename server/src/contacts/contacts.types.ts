@@ -53,3 +53,12 @@ export type ContactDuplicates = {
   /** Out-of-scope matches: one total, no names and no reasons. */
   hiddenCount: number;
 };
+
+/** A contact a document may be emailed to (plan 19, 5.8): has an email, not archived. */
+export type ContactEmailOption = {
+  id: string;
+  name: string;
+  email: string;
+  isPrimary: boolean;
+  isBillingContact: boolean;
+};

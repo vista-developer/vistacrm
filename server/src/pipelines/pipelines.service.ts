@@ -152,6 +152,28 @@ export class PipelinesService {
   }
 
   /**
+   * The stage an accepted quotation moves a deal to: the pipeline's
+   * AWAITING_PAYMENT stage, found by its system key (never by name) and locked
+   * FOR SHARE. Null when the pipeline has none or it was removed.
+   */
+  async lockAwaitingPaymentStage(
+    tx: Pick<Prisma.TransactionClient, '$queryRaw'>,
+    companyId: string,
+    pipelineId: string,
+  ): Promise<LockedStage | null> {
+    const [row] = await tx.$queryRaw<LockedStage[]>`
+      SELECT "id"::text AS "id", "name", "type"::text AS "type",
+        "systemKey"::text AS "systemKey", "pipelineId"::text AS "pipelineId",
+        "archivedAt"
+      FROM "PipelineStage"
+      WHERE "companyId" = ${companyId}::uuid AND "pipelineId" = ${pipelineId}::uuid
+        AND "systemKey" = 'AWAITING_PAYMENT'::"PipelineStageKey"
+        AND "archivedAt" IS NULL
+      FOR SHARE`;
+    return row ?? null;
+  }
+
+  /**
    * Stage rows of one pipeline locked FOR SHARE in id order. Removed stages
    * are returned too (the caller checks `archivedAt` on the locked row), so a
    * stage removed a moment ago is seen as removed, not as missing.

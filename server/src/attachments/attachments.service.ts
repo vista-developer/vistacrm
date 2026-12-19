@@ -8,6 +8,7 @@ import {
   Logger,
   NotFoundException,
   PayloadTooLargeException,
+  type OnModuleInit,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { AccountsService } from '../accounts/accounts.service';
@@ -47,6 +48,8 @@ import { Prisma } from '../generated/prisma/client';
 import { LeadsService } from '../leads/leads.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { FileCleanupService } from '../storage/file-cleanup.service';
+import { settleFailedUpload as settleUpload } from '../storage/settle-upload';
+import { StoredContentRegistry } from '../storage/stored-content.registry';
 import {
   STORAGE_PROVIDER,
   StorageFileMissingError,
@@ -210,7 +213,7 @@ function fullName(firstName: string, lastName: string | null): string {
  * enters an audit row, a log or an error.
  */
 @Injectable()
-export class AttachmentsService {
+export class AttachmentsService implements OnModuleInit {
   private readonly logger = new Logger(AttachmentsService.name);
 
   constructor(
@@ -222,7 +225,20 @@ export class AttachmentsService {
     @Inject(ContactsService) private readonly contacts: ContactsService,
     @Inject(DealsService) private readonly deals: DealsService,
     @Inject(STORAGE_PROVIDER) private readonly storage: StorageProvider,
+    private readonly stored: StoredContentRegistry,
   ) {}
+
+  /** The clean-up job keeps any content a file row still uses (plan 19, 5.1). */
+  onModuleInit(): void {
+    this.stored.register({
+      key: 'attachments',
+      isUsed: async (storageKey) =>
+        (await this.prisma.attachment.findFirst({
+          where: { storageKey },
+          select: { id: true },
+        })) !== null,
+    });
+  }
 
   // --- conversion (called by ConversionService inside its transaction) --------
 
@@ -609,22 +625,22 @@ export class AttachmentsService {
     attachmentId: string,
     storageKey: string,
   ): Promise<RecordFile | null> {
-    try {
-      if (await this.cleanup.claim(storageKey)) {
-        await this.cleanup.remove(storageKey);
-        return null;
-      }
-      const row = await this.prisma.attachment.findFirst({
-        where: { id: attachmentId, companyId: user.companyId },
-        select: ATTACHMENT_SELECT,
-      });
-      return row === null ? null : this.toRecordFile(user, row);
-    } catch (error) {
-      this.logger.error(
-        `[attachments:upload] could not settle the upload attachment=${attachmentId}: ${describeSafe(error)}`,
-      );
-      return null;
-    }
+    return settleUpload(
+      this.cleanup,
+      storageKey,
+      async () => {
+        const row = await this.prisma.attachment.findFirst({
+          where: { id: attachmentId, companyId: user.companyId },
+          select: ATTACHMENT_SELECT,
+        });
+        return row === null ? null : this.toRecordFile(user, row);
+      },
+      (error) => {
+        this.logger.error(
+          `[attachments:upload] could not settle the upload attachment=${attachmentId}: ${describeSafe(error)}`,
+        );
+      },
+    );
   }
 
   /** Gives the exact 409 of a read-only record (archived or converted) without a write. */

@@ -20,6 +20,7 @@ import {
 import type { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { STORAGE_PROVIDER, type StorageProvider } from './storage.types';
+import { StoredContentRegistry } from './stored-content.registry';
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -64,6 +65,7 @@ export class FileCleanupService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly prisma: PrismaService,
     @Inject(STORAGE_PROVIDER) private readonly storage: StorageProvider,
+    private readonly stored: StoredContentRegistry,
   ) {}
 
   onModuleInit(): void {
@@ -144,23 +146,22 @@ export class FileCleanupService implements OnModuleInit, OnModuleDestroy {
    * removed. A key a record row still uses keeps its content.
    */
   async remove(storageKey: string): Promise<CleanupOutcome> {
-    try {
-      const used = await this.prisma.attachment.findFirst({
-        where: { storageKey },
-        select: { id: true },
-      });
-      if (used !== null) {
-        this.logger.error(
-          `[storage:cleanup] content kept, a file row uses it attachment=${used.id}`,
-        );
-        await this.dropRow(storageKey);
-        return 'kept';
-      }
-    } catch (error) {
+    // Storage never reads a record table: every owner of stored content
+    // registered a check. A check that failed counts as a doubt, so the
+    // content stays for the next run.
+    const use = await this.stored.use(storageKey);
+    if (use.failed.length > 0) {
       this.logger.error(
-        `[storage:cleanup] could not check the file row: ${describeError(error)}`,
+        `[storage:cleanup] could not check the file owners: ${use.failed.join(',')}`,
       );
       return 'failed';
+    }
+    if (use.used) {
+      this.logger.error(
+        '[storage:cleanup] content kept, a record still uses it',
+      );
+      await this.dropRow(storageKey);
+      return 'kept';
     }
     try {
       await this.storage.delete(storageKey);

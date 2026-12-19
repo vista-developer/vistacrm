@@ -27,6 +27,7 @@ import {
   MINUTE_OPTIONS,
   REMINDER_CHANNEL_LABEL,
   REMINDER_ROLE_LABEL,
+  REMINDER_SUBJECT_FACTS,
   REMINDER_SUBJECT_LABEL,
   REMINDER_TIMING_LABEL,
   describeOffset,
@@ -45,8 +46,6 @@ import type {
   ReminderTiming,
   UpdateReminderRuleRequest,
 } from "@/types";
-
-const SUBJECT: ReminderSubject = "FOLLOW_UP_DUE";
 
 const TIMING_OPTIONS = (["DAY_AT_TIME", "BEFORE_TIME"] as const).map((value) => ({
   value,
@@ -68,11 +67,15 @@ type Values = {
 type FieldKey = "day" | "time" | "minutes" | "to" | "how" | "grouped";
 type Errors = Partial<Record<FieldKey, string>>;
 
-function startValues(rule: ReminderRuleItem | null): Values {
+function startValues(
+  rule: ReminderRuleItem | null,
+  subject: ReminderSubject,
+): Values {
+  const facts = REMINDER_SUBJECT_FACTS[subject];
   if (!rule) {
     return {
       timing: "DAY_AT_TIME",
-      offset: "0",
+      offset: String(facts.defaultOffsetDays),
       time: DEFAULT_SEND_TIME,
       minutes: String(DEFAULT_MINUTES_BEFORE),
       person: true,
@@ -87,7 +90,7 @@ function startValues(rule: ReminderRuleItem | null): Values {
     offset: String(rule.offsetDays ?? 0),
     time: rule.sendTime ?? DEFAULT_SEND_TIME,
     minutes: String(rule.minutesBefore ?? DEFAULT_MINUTES_BEFORE),
-    person: rule.recipientRoles.includes("ASSIGNEE"),
+    person: rule.recipientRoles.includes(facts.primaryRole),
     manager: rule.recipientRoles.includes("REPORTING_MANAGER"),
     inApp: rule.channels.includes("IN_APP"),
     email: rule.channels.includes("EMAIL"),
@@ -95,9 +98,12 @@ function startValues(rule: ReminderRuleItem | null): Values {
   };
 }
 
-function rolesOf(values: Values): ReminderRecipientRole[] {
+function rolesOf(
+  values: Values,
+  subject: ReminderSubject,
+): ReminderRecipientRole[] {
   return [
-    ...(values.person ? ["ASSIGNEE" as const] : []),
+    ...(values.person ? [REMINDER_SUBJECT_FACTS[subject].primaryRole] : []),
     ...(values.manager ? ["REPORTING_MANAGER" as const] : []),
   ];
 }
@@ -126,6 +132,7 @@ function timingFields(values: Values) {
 
 /** Only what differs from `rule`; changing the timing sends all the fields of the new one. */
 function changesFor(rule: ReminderRuleItem, values: Values) {
+  const subject = rule.subject;
   const changes: Omit<UpdateReminderRuleRequest, "id" | "version"> = {};
   const fields = timingFields(values);
   if (values.timing !== rule.timing) {
@@ -138,8 +145,8 @@ function changesFor(rule: ReminderRuleItem, values: Values) {
   } else if (fields.minutesBefore !== rule.minutesBefore) {
     changes.minutesBefore = fields.minutesBefore;
   }
-  if (!sameSet(rolesOf(values), rule.recipientRoles)) {
-    changes.recipientRoles = rolesOf(values);
+  if (!sameSet(rolesOf(values, subject), rule.recipientRoles)) {
+    changes.recipientRoles = rolesOf(values, subject);
   }
   if (!sameSet(channelsOf(values), rule.channels)) {
     changes.channels = channelsOf(values);
@@ -168,19 +175,22 @@ const SERVER_FIELD: Record<string, FieldKey> = {
 
 function ReminderForm({
   rule,
+  subject,
   onClose,
   onReload,
   onBusyChange,
 }: {
   rule: ReminderRuleItem | null;
+  subject: ReminderSubject;
   onClose: () => void;
   onReload: () => void;
   onBusyChange: (busy: boolean) => void;
 }) {
   const uid = useId();
+  const facts = REMINDER_SUBJECT_FACTS[subject];
   const [create] = useCreateReminderRuleMutation();
   const [update] = useUpdateReminderRuleMutation();
-  const [values, setValues] = useState<Values>(() => startValues(rule));
+  const [values, setValues] = useState<Values>(() => startValues(rule, subject));
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<{ message: string; stale: boolean } | null>(null);
   const [pending, setPending] = useState(false);
@@ -189,10 +199,13 @@ function ReminderForm({
   const dirty = rule ? Object.keys(changesFor(rule, values)).length > 0 : true;
 
   // A rule from the server can have a day or minutes the lists do not: show it as an extra option.
-  const dayOptions = DAY_OPTIONS.some((o) => o.value === values.offset)
-    ? DAY_OPTIONS
+  const allowedDays = DAY_OPTIONS.filter(
+    (o) => facts.minOffsetDays === null || Number(o.value) >= facts.minOffsetDays,
+  );
+  const dayOptions = allowedDays.some((o) => o.value === values.offset)
+    ? allowedDays
     : [
-        ...DAY_OPTIONS,
+        ...allowedDays,
         { value: values.offset, label: describeOffset(Number(values.offset)) },
       ].sort((a, b) => Number(a.value) - Number(b.value));
   const minuteOptions = MINUTE_OPTIONS.some((o) => o.value === values.minutes)
@@ -245,11 +258,11 @@ function ReminderForm({
         toast.success("Reminder saved");
       } else {
         const body: CreateReminderRuleRequest = {
-          subject: SUBJECT,
+          subject,
           timing: values.timing,
           ...timingFields(values),
           channels: channelsOf(values),
-          recipientRoles: rolesOf(values),
+          recipientRoles: rolesOf(values, subject),
         };
         await create(body).unwrap();
         toast.success("Reminder added");
@@ -294,28 +307,32 @@ function ReminderForm({
     errors[key]
       ? { "aria-invalid": true as const, "aria-describedby": `${uid}-${key}-error` }
       : {};
-  const before = values.timing === "BEFORE_TIME";
+  const before = facts.hasOwnTime && values.timing === "BEFORE_TIME";
 
   return (
     <form onSubmit={submit} className="grid gap-5" noValidate>
-      <FieldSet className="min-w-0 gap-1.5">
-        <FieldLegend variant="label" className="mb-2">
-          When
-        </FieldLegend>
-        <ChoiceButtons
-          label="When"
-          options={TIMING_OPTIONS}
-          value={values.timing}
-          disabled={pending}
-          firstFieldMarker
-          onChange={(timing) => change({ timing }, ["day", "time", "minutes", "grouped"])}
-        />
-        {before ? (
-          <p className="text-sm text-muted-foreground">
-            Only for follow-ups with a time.
-          </p>
-        ) : null}
-      </FieldSet>
+      {facts.hasOwnTime ? (
+        <FieldSet className="min-w-0 gap-1.5">
+          <FieldLegend variant="label" className="mb-2">
+            When
+          </FieldLegend>
+          <ChoiceButtons
+            label="When"
+            options={TIMING_OPTIONS}
+            value={values.timing}
+            disabled={pending}
+            firstFieldMarker
+            onChange={(timing) =>
+              change({ timing }, ["day", "time", "minutes", "grouped"])
+            }
+          />
+          {before ? (
+            <p className="text-sm text-muted-foreground">
+              Only for follow-ups with a time.
+            </p>
+          ) : null}
+        </FieldSet>
+      ) : null}
 
       {before ? (
         <div className="grid min-w-0 content-start gap-1.5">
@@ -366,7 +383,7 @@ function ReminderForm({
         <div className="flex flex-wrap gap-x-8 gap-y-3">
           {(
             [
-              ["person", "ASSIGNEE"],
+              ["person", facts.primaryRole],
               ["manager", "REPORTING_MANAGER"],
             ] as const
           ).map(([key, role]) => (
@@ -487,14 +504,15 @@ export function ReminderRuleDialog({
 }: {
   open: boolean;
   session: number;
-  /** `{ rule: null }` adds a reminder. Keep it set until `onExited`. */
-  value: { rule: ReminderRuleItem | null } | null;
+  /** `{ rule: null, subject }` adds a reminder of that kind. Keep it set until `onExited`. */
+  value: { rule: ReminderRuleItem | null; subject: ReminderSubject } | null;
   onClose: () => void;
   onExited: () => void;
   onReload: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const rule = value?.rule ?? null;
+  const subject = value?.subject ?? "FOLLOW_UP_DUE";
   return (
     <Dialog
       open={open}
@@ -513,12 +531,13 @@ export function ReminderRuleDialog({
       >
         <DialogHeader>
           <DialogTitle>{rule ? "Edit reminder" : "Add reminder"}</DialogTitle>
-          <DialogDescription>{REMINDER_SUBJECT_LABEL[SUBJECT]}</DialogDescription>
+          <DialogDescription>{REMINDER_SUBJECT_LABEL[subject]}</DialogDescription>
         </DialogHeader>
         {value ? (
           <ReminderForm
             key={session}
             rule={rule}
+            subject={subject}
             onClose={onClose}
             onReload={onReload}
             onBusyChange={setBusy}

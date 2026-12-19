@@ -43,6 +43,9 @@ These are inconsistencies in `context/`. Until the docs are fixed, follow this t
 | db-schema `Deal` has no VAT fields or catalog link; VAT exists only on quotation lines | Plan 18: `vatMode` on catalog prices and deals; `Deal.vatRate`, `netAmount`, `vatAmount`, `serviceId?`, `packageId?`; forecasts sum `netAmount` (developer decision, 2026-12-18) |
 | build-plan: the VAT setting comes with feature 19 | The `VAT` key and its 5.00 default come with feature 18; 19 adds the screen (developer decision, 2026-12-18) |
 | db-schema / project-overview catalog shape (`Service.code` required, `isActive`, package prices monthly/quarterly/yearly only, no price currency or VAT option, `/settings/services` holds both) | Plan 18 section 9 amendment table: optional `code`, `archivedAt`, any `BillingInterval`, `currency` and `vatMode` on every price, `/settings/services` and `/settings/packages` (developer decision, 2026-12-18) |
+| Quotation statuses are five; quotations have an owner like other owned records | Plan 19: sixth status `SUPERSEDED` (shown as Replaced); quotations follow their deal's owner, no `ownerId` (developer decision, 2026-12-19) |
+| Accepting a quotation moves the deal through a `quotation.accepted` event listener (feature 21) | Plan 19: `DealsService.moveToAwaitingPayment` inside the accept transaction (developer decision, 2026-12-19) |
+| db-schema `COMPANY_BRANDING` has no shape; architecture storage table has no logo | Plan 19 5.12: `COMPANY_BRANDING.logo`, PNG or JPEG up to 1 MB, stored under `branding/{companyId}/logo/`, `SETTINGS.configure`, Super Admin only by default (developer decision, 2026-12-19) |
 
 ## Commands
 

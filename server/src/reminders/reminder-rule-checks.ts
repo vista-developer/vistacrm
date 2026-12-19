@@ -16,6 +16,8 @@ export const MSG_NO_OWN_TIME = 'This subject has no time of its own';
 export const MSG_ROLE_UNSUPPORTED = "This reminder can't go to that person";
 export const MSG_NOT_GROUPED = 'Only a reminder on a set day can be grouped';
 export const MSG_SUBJECT_UNAVAILABLE = 'This kind of reminder is not available';
+export const MSG_OFFSET_TOO_SMALL = (min: number): string =>
+  `Choose ${min} day${min === 1 ? '' : 's'} or more after sending`;
 
 export type RuleFields = {
   timing: ReminderTiming;
@@ -40,6 +42,7 @@ export type SentFields = Partial<{
 const CHANNEL_ORDER: readonly ReminderChannel[] = ['IN_APP', 'EMAIL'];
 const ROLE_ORDER: readonly ReminderRecipientRole[] = [
   'ASSIGNEE',
+  'OWNER',
   'REPORTING_MANAGER',
 ];
 
@@ -66,6 +69,8 @@ export function assertRuleFields(
   supports: {
     hasOwnTime: boolean;
     recipientRoles: readonly ReminderRecipientRole[];
+    /** The smallest `offsetDays` a day rule may have, when the subject sets one. */
+    minOffsetDays?: number | undefined;
   },
 ): void {
   switch (rule.timing) {
@@ -77,6 +82,15 @@ export function assertRuleFields(
         throw fieldError('offsetDays', MSG_REQUIRED);
       }
       if (rule.sendTime === null) throw fieldError('sendTime', MSG_REQUIRED);
+      if (
+        supports.minOffsetDays !== undefined &&
+        rule.offsetDays < supports.minOffsetDays
+      ) {
+        throw fieldError(
+          'offsetDays',
+          MSG_OFFSET_TOO_SMALL(supports.minOffsetDays),
+        );
+      }
       break;
     case 'BEFORE_TIME':
       if (sent.offsetDays !== undefined) {

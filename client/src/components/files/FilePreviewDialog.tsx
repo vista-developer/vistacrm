@@ -2,10 +2,12 @@
 
 import { useState } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Download01Icon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon, Download01Icon } from "@hugeicons/core-free-icons";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -22,13 +24,17 @@ export function FilePreviewDialog({
   onClose,
   onDownload,
 }: {
-  preview: { file: RecordFile; url: string } | null;
+  preview: {
+    file: Pick<RecordFile, "fileName" | "contentType">;
+    url: string;
+  } | null;
   onClose: () => void;
   onDownload: () => void;
 }) {
   // Kept until the dialog has gone, so it does not turn blank while closing.
   const [shown, setShown] = useState(preview);
   if (preview && preview !== shown) setShown(preview);
+  const isPdf = shown?.file.contentType === "application/pdf";
   return (
     <Dialog
       open={preview !== null}
@@ -36,12 +42,20 @@ export function FilePreviewDialog({
         if (!open) onClose();
       }}
     >
-      <DialogContent className="gap-4 p-4 sm:max-w-3xl sm:p-6">
+      <DialogContent
+        showCloseButton={false}
+        className={cn(
+          "gap-0 overflow-hidden p-0",
+          isPdf
+            ? "flex h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-none flex-col sm:max-w-none md:max-w-4xl"
+            : "sm:max-w-3xl",
+        )}
+      >
         {shown && (
           <>
-            <DialogHeader className="pe-8">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <DialogTitle className="min-w-0 wrap-anywhere">
+            <DialogHeader className="shrink-0 px-4 py-3">
+              <div className="flex items-center gap-2">
+                <DialogTitle className="min-w-0 flex-1 truncate">
                   {shown.file.fileName}
                 </DialogTitle>
                 <Button
@@ -56,16 +70,28 @@ export function FilePreviewDialog({
                   />
                   Download
                 </Button>
+                <DialogClose
+                  render={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Close"
+                    />
+                  }
+                >
+                  <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} />
+                </DialogClose>
               </div>
               <DialogDescription className="sr-only">
                 File preview
               </DialogDescription>
             </DialogHeader>
-            {shown.file.contentType === "application/pdf" ? (
+            {isPdf ? (
               <iframe
                 title={shown.file.fileName}
-                src={shown.url}
-                className="h-[70dvh] w-full rounded-lg"
+                src={`${shown.url}#view=FitH`}
+                className="min-h-0 w-full flex-1"
               />
             ) : (
               // The authenticated object URL exists only in this browser until the dialog closes.
@@ -73,7 +99,7 @@ export function FilePreviewDialog({
               <img
                 src={shown.url}
                 alt={shown.file.fileName}
-                className="mx-auto max-h-[70dvh] max-w-full object-contain"
+                className="mx-auto max-h-[70dvh] max-w-full object-contain p-4 pt-0 sm:p-6 sm:pt-0"
               />
             )}
           </>

@@ -30,7 +30,7 @@ export type ServiceItem = {
   archivedAt: string | null;
   version: number;
   updatedAt: string;
-  usage: { packages: number; deals: number };
+  usage: { packages: number; deals: number; quotations: number };
   actions: { edit: boolean; archive: boolean; delete: boolean };
 };
 
@@ -60,7 +60,7 @@ export type ServicePackageItem = {
   archivedAt: string | null;
   version: number;
   updatedAt: string;
-  usage: { deals: number };
+  usage: { deals: number; quotations: number };
   actions: { edit: boolean; archive: boolean; delete: boolean };
 };
 
@@ -72,6 +72,10 @@ export type CatalogOption = {
   defaultFrequency: BillingInterval | null;
   currency: string;
   prices: CatalogPrice[];
+  /** Services: the default text of a quotation line. Packages: null. */
+  description: string | null;
+  /** Packages: what the package contains, in package order, archived services included. Services: null. */
+  lines: { name: string; included: boolean; note: string | null }[] | null;
 };
 
 export type CatalogOptions = {
@@ -88,4 +92,17 @@ export type CatalogRef = { kind: CatalogKind; name: string; archived: boolean };
 export type CatalogRefs = {
   services: Map<string, CatalogRef>;
   packages: Map<string, CatalogRef>;
+};
+
+/** What a quotation line copies from a catalog item when it is added (plan 19, 4.4). */
+export type CatalogSnapshot = {
+  name: string;
+  description: string | null;
+  /** Packages only. */
+  includes: { name: string; included: boolean; note: string | null }[] | null;
+};
+
+export type CatalogSnapshots = {
+  services: Map<string, CatalogSnapshot>;
+  packages: Map<string, CatalogSnapshot>;
 };

@@ -64,6 +64,7 @@ import type {
   CatalogOptions,
   CatalogPrice,
   CatalogRefs,
+  CatalogSnapshots,
   PackageLine,
   ServiceItem,
   ServicePackageItem,
@@ -276,6 +277,8 @@ export class CatalogService {
           defaultFrequency: row.defaultFrequency,
           currency: this.currencyOf(row.prices, ctx),
           prices: this.toPrices(toStoredPrices(row.prices), ctx),
+          description: row.description,
+          lines: null,
         })),
         packages: packages.map((row): CatalogOption => ({
           kind: 'PACKAGE',
@@ -285,6 +288,12 @@ export class CatalogService {
           defaultFrequency: null,
           currency: this.currencyOf(row.prices, ctx),
           prices: this.toPrices(toStoredPrices(row.prices), ctx),
+          description: null,
+          lines: row.services.map((line) => ({
+            name: line.service.name,
+            included: line.included,
+            note: line.note,
+          })),
         })),
       };
     } catch (error) {
@@ -368,6 +377,66 @@ export class CatalogService {
     assertPickable(row ?? null, target, current);
     // assertPickable throws on a missing row, so it exists here.
     return { name: row?.name ?? '' };
+  }
+
+  /**
+   * Inside the quotation transaction, after `lockPickable`: the name,
+   * description and package contents a new quotation line copies (plan 19,
+   * 4.4). One query per kind, filtered on the company. Quotations never read
+   * catalog tables.
+   */
+  async snapshot(
+    tx: Pick<Db, 'service' | 'servicePackage'>,
+    companyId: string,
+    links: { serviceIds: readonly string[]; packageIds: readonly string[] },
+  ): Promise<CatalogSnapshots> {
+    const [services, packages] = await Promise.all([
+      links.serviceIds.length === 0
+        ? []
+        : tx.service.findMany({
+            where: { companyId, id: { in: [...links.serviceIds] } },
+            select: { id: true, name: true, description: true },
+          }),
+      links.packageIds.length === 0
+        ? []
+        : tx.servicePackage.findMany({
+            where: { companyId, id: { in: [...links.packageIds] } },
+            select: {
+              id: true,
+              name: true,
+              services: {
+                orderBy: { position: 'asc' },
+                select: {
+                  included: true,
+                  note: true,
+                  service: { select: { name: true } },
+                },
+              },
+            },
+          }),
+    ]);
+    return {
+      services: new Map(
+        services.map((row) => [
+          row.id,
+          { name: row.name, description: row.description, includes: null },
+        ]),
+      ),
+      packages: new Map(
+        packages.map((row) => [
+          row.id,
+          {
+            name: row.name,
+            description: null,
+            includes: row.services.map((line) => ({
+              name: line.service.name,
+              included: line.included,
+              note: line.note,
+            })),
+          },
+        ]),
+      ),
+    };
   }
 
   /** Pure preview for the price form: reads no catalog row, writes nothing. */
@@ -1119,6 +1188,12 @@ export class CatalogService {
         `This ${kind === 'SERVICE' ? 'service' : 'package'} is on ${plural(deals, 'deal')}. Archive it instead`,
       );
     }
+    const quotations = this.usageOf(result, 'quotations', kind, id);
+    if (quotations > 0) {
+      throw new ConflictException(
+        `This ${kind === 'SERVICE' ? 'service' : 'package'} is on ${plural(quotations, 'quotation')}. Archive it instead`,
+      );
+    }
     if (this.otherUses(result, kind, id) > 0) {
       throw new ConflictException(MSG_IN_USE);
     }
@@ -1137,7 +1212,7 @@ export class CatalogService {
     );
   }
 
-  /** Uses by every registered counter except deals (quotations, client services, rules later). */
+  /** Uses by every registered counter except deals and quotations, which have their own words (client services, rules later). */
   private otherUses(
     result: CatalogUsageResult,
     kind: CatalogKind,
@@ -1145,7 +1220,9 @@ export class CatalogService {
   ): number {
     let total = 0;
     for (const key of result.keys()) {
-      if (key !== 'deals') total += this.usageOf(result, key, kind, id);
+      if (key !== 'deals' && key !== 'quotations') {
+        total += this.usageOf(result, key, kind, id);
+      }
     }
     return total;
   }
@@ -1463,6 +1540,7 @@ export class CatalogService {
     return rows.map((row): ServiceItem => {
       const packages = lines.get(row.id) ?? 0;
       const deals = this.usageOf(counted, 'deals', 'SERVICE', row.id);
+      const quotations = this.usageOf(counted, 'quotations', 'SERVICE', row.id);
       const elsewhere = this.otherUses(counted, 'SERVICE', row.id);
       return {
         id: row.id,
@@ -1475,8 +1553,11 @@ export class CatalogService {
         archivedAt: row.archivedAt?.toISOString() ?? null,
         version: row.version,
         updatedAt: row.updatedAt.toISOString(),
-        usage: { packages, deals },
-        actions: catalogActions(user, packages + deals + elsewhere),
+        usage: { packages, deals, quotations },
+        actions: catalogActions(
+          user,
+          packages + deals + quotations + elsewhere,
+        ),
       };
     });
   }
@@ -1498,6 +1579,7 @@ export class CatalogService {
     return rows.map((row): ServicePackageItem => {
       const currency = this.currencyOf(row.prices, ctx);
       const deals = this.usageOf(counted, 'deals', 'PACKAGE', row.id);
+      const quotations = this.usageOf(counted, 'quotations', 'PACKAGE', row.id);
       const elsewhere = this.otherUses(counted, 'PACKAGE', row.id);
       const services: PackageLine[] = row.services.map((line) => ({
         serviceId: line.serviceId,
@@ -1525,8 +1607,8 @@ export class CatalogService {
         archivedAt: row.archivedAt?.toISOString() ?? null,
         version: row.version,
         updatedAt: row.updatedAt.toISOString(),
-        usage: { deals },
-        actions: catalogActions(user, deals + elsewhere),
+        usage: { deals, quotations },
+        actions: catalogActions(user, deals + quotations + elsewhere),
       };
     });
   }

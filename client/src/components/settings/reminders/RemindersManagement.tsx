@@ -15,6 +15,7 @@ import { useExitableDialog } from "@/hooks/useExitableDialog";
 import { usePermission } from "@/hooks/usePermission";
 import { isApiError } from "@/lib/api-error";
 import {
+  REMINDER_SUBJECT_FACTS,
   REMINDER_SUBJECTS,
   REMINDER_SUBJECT_HINT,
   REMINDER_SUBJECT_LABEL,
@@ -23,7 +24,7 @@ import {
   useListReminderRulesQuery,
   useUpdateReminderRuleMutation,
 } from "@/store/api/remindersApi";
-import type { ReminderRuleItem } from "@/types";
+import type { ReminderRuleItem, ReminderSubject } from "@/types";
 
 /** Settings > Reminders: one row per kind of reminder, with its reminders listed on the right. */
 export function RemindersManagement() {
@@ -33,7 +34,10 @@ export function RemindersManagement() {
     useListReminderRulesQuery({});
   const [update] = useUpdateReminderRuleMutation();
   const [busyIds, setBusyIds] = useState<string[]>([]);
-  const formDialog = useExitableDialog<{ rule: ReminderRuleItem | null }>();
+  const formDialog = useExitableDialog<{
+    rule: ReminderRuleItem | null;
+    subject: ReminderSubject;
+  }>();
   const deleteDialog = useExitableDialog<ReminderRuleItem>();
   const { hide: hideForm } = formDialog;
   const { hide: hideDelete } = deleteDialog;
@@ -68,12 +72,13 @@ export function RemindersManagement() {
     }
   }
 
-  const addButton = canConfigure ? (
+  const addButton = (subject: ReminderSubject) =>
+    canConfigure ? (
     <Button
       type="button"
       variant="outline"
       size="sm"
-      onClick={() => formDialog.show({ rule: null })}
+      onClick={() => formDialog.show({ rule: null, subject })}
     >
       <HugeiconsIcon icon={Add01Icon} strokeWidth={2} data-icon="inline-start" />
       Add reminder
@@ -139,7 +144,7 @@ export function RemindersManagement() {
                 >
                   {own.length === 0 ? (
                     <p className="mb-3 text-sm text-muted-foreground">
-                      No reminders. Nobody is reminded about follow-ups.
+                      No reminders. Nobody is reminded about {REMINDER_SUBJECT_FACTS[subject].noun}.
                     </p>
                   ) : (
                     <ul className="mb-3 divide-y divide-border/60">
@@ -149,13 +154,15 @@ export function RemindersManagement() {
                           rule={rule}
                           busy={busyIds.includes(rule.id)}
                           onToggle={(item, isActive) => void toggle(item, isActive)}
-                          onEdit={(item) => formDialog.show({ rule: item })}
+                          onEdit={(item) =>
+                            formDialog.show({ rule: item, subject: item.subject })
+                          }
                           onDelete={(item) => deleteDialog.show(item)}
                         />
                       ))}
                     </ul>
                   )}
-                  {addButton}
+                  {addButton(subject)}
                   {!canConfigure && own.length > 0 ? (
                     <p className="text-sm text-muted-foreground">
                       You can see these reminders. Ask an admin to change them.

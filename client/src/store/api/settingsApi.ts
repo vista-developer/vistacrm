@@ -1,12 +1,20 @@
+import { fileResponseHandler } from "@/lib/file-response";
+import { UPLOAD_PROGRESS_HEADER } from "@/lib/upload-fetch";
 import { baseApi } from "@/store/api/baseApi";
 import type {
+  CompanySettings,
   CurrencyOptions,
   CurrencySettings,
   FollowUpPlanSettings,
+  SaveCompanySettingsRequest,
 } from "@/types";
 
 const CURRENCY = { type: "Setting", id: "CURRENCY" } as const;
 const FOLLOW_UP_PLAN = { type: "Setting", id: "FOLLOW_UP_PLAN" } as const;
+const COMPANY = { type: "Setting", id: "COMPANY" } as const;
+/** The VAT tag refreshes the catalog options and the deal and quotation forms that show the rate. */
+const VAT = { type: "Setting", id: "VAT" } as const;
+const LOGO = { type: "Setting", id: "LOGO" } as const;
 
 export const settingsApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
@@ -58,6 +66,64 @@ export const settingsApi = baseApi.injectEndpoints({
       invalidatesTags: (_result, error) =>
         error ? [] : [FOLLOW_UP_PLAN, "FollowUp"],
     }),
+    /** Needs SETTINGS configure. */
+    getCompanySettings: builder.query<CompanySettings, void>({
+      query: () => "/settings/company",
+      providesTags: [COMPANY],
+    }),
+    saveCompanySettings: builder.mutation<
+      CompanySettings,
+      SaveCompanySettingsRequest
+    >({
+      query: (body) => ({ url: "/settings/company", method: "PUT", body }),
+      // Only on success: after a 409 the edits stay on screen until the admin presses Reload.
+      invalidatesTags: (_result, error) => (error ? [] : [COMPANY, VAT]),
+    }),
+    /**
+     * The body is a FormData with one part, "file". Start it with
+     * `initiate(arg, { track: false })`: a File is not serializable. `progressKey` comes from
+     * `registerUploadProgress`.
+     */
+    uploadCompanyLogo: builder.mutation<
+      CompanySettings,
+      { file: File; progressKey?: string }
+    >({
+      query: ({ file, progressKey }) => {
+        const body = new FormData();
+        body.append("file", file);
+        return {
+          url: "/settings/company/logo",
+          method: "PUT",
+          body,
+          headers: progressKey
+            ? { [UPLOAD_PROGRESS_HEADER]: progressKey }
+            : undefined,
+        };
+      },
+      invalidatesTags: (_result, error) => (error ? [] : [COMPANY, LOGO]),
+    }),
+    removeCompanyLogo: builder.mutation<CompanySettings, void>({
+      query: () => ({
+        url: "/settings/company/logo",
+        method: "DELETE",
+        body: {},
+      }),
+      invalidatesTags: (_result, error) => (error ? [] : [COMPANY, LOGO]),
+    }),
+    /**
+     * The logo as an object URL. `uploadedAt` is only the cache key, so a replaced logo is
+     * fetched again; the component revokes the URL when it changes or goes away.
+     */
+    companyLogo: builder.query<string, string>({
+      query: () => ({
+        url: "/settings/company/logo",
+        method: "GET",
+        responseHandler: fileResponseHandler,
+        cache: "no-store",
+      }),
+      providesTags: [LOGO],
+      keepUnusedDataFor: 0,
+    }),
   }),
 });
 
@@ -69,4 +135,8 @@ export const {
   useTurnOffCurrencyMutation,
   useGetFollowUpPlanQuery,
   useSaveFollowUpPlanMutation,
+  useGetCompanySettingsQuery,
+  useSaveCompanySettingsMutation,
+  useRemoveCompanyLogoMutation,
+  useCompanyLogoQuery,
 } = settingsApi;

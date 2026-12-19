@@ -1,0 +1,248 @@
+"use client";
+
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { FilePreviewDialog } from "@/components/files/FilePreviewDialog";
+import { DecideQuotationDialog, type DecideMode } from "@/components/quotations/DecideQuotationDialog";
+import { DeleteQuotationDialog } from "@/components/quotations/DeleteQuotationDialog";
+import { MarkSentDialog } from "@/components/quotations/MarkSentDialog";
+import { SendQuotationDialog } from "@/components/quotations/SendQuotationDialog";
+import { useExitableDialog } from "@/hooks/useExitableDialog";
+import { isApiError } from "@/lib/api-error";
+import { clickDownload, downloadObjectUrl } from "@/lib/download";
+import { pdfFileName } from "@/lib/quotations";
+import { useAppDispatch } from "@/store";
+import {
+  quotationsApi,
+  useReviseQuotationMutation,
+} from "@/store/api/quotationsApi";
+import type { QuotationDetail } from "@/types";
+
+export type QuotationActions = {
+  send: (quotation: QuotationDetail) => void;
+  markSent: (quotation: QuotationDetail) => void;
+  accept: (quotation: QuotationDetail) => void;
+  reject: (quotation: QuotationDetail) => void;
+  remove: (quotation: QuotationDetail) => void;
+  revise: (quotation: QuotationDetail) => Promise<void>;
+  download: (quotation: QuotationDetail) => Promise<void>;
+  /** Opens the PDF in an in-app preview dialog, without downloading it. */
+  view: (quotation: QuotationDetail) => Promise<void>;
+  revising: boolean;
+  downloading: boolean;
+  viewing: boolean;
+  /** The four dialogs; render them once, anywhere in the page. */
+  dialogs: ReactNode;
+};
+
+/**
+ * What a person can do with one quotation: Send, Mark as sent, Accept, Reject, Delete (each a
+ * dialog), Revise and Download PDF. The page and the deal's Quotations tab share it, so both
+ * behave the same. Buttons follow the quotation's `actions` from the server.
+ */
+export function useQuotationActions({
+  onReload,
+  onDeleted,
+}: {
+  onReload: () => void;
+  onDeleted: (quotation: QuotationDetail) => void;
+}): QuotationActions {
+  const router = useRouter();
+  const dispatch = useAppDispatch();
+  const [reviseMutation] = useReviseQuotationMutation();
+  const sendDialog = useExitableDialog<QuotationDetail>();
+  const markSentDialog = useExitableDialog<QuotationDetail>();
+  const decideDialog = useExitableDialog<{
+    quotation: QuotationDetail;
+    mode: DecideMode;
+  }>();
+  const deleteDialog = useExitableDialog<QuotationDetail>();
+  const [revising, setRevising] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [viewing, setViewing] = useState(false);
+  const [preview, setPreview] = useState<{
+    file: { fileName: string; contentType: string };
+    url: string;
+  } | null>(null);
+  const busy = useRef(false);
+  const { hide: hideSend } = sendDialog;
+  const { hide: hideMarkSent } = markSentDialog;
+  const { hide: hideDecide } = decideDialog;
+  const { hide: hideDelete } = deleteDialog;
+
+  // The page can stay mounted but hidden; close any dialog when it is hidden.
+  useEffect(
+    () => () => {
+      hideSend();
+      hideMarkSent();
+      hideDecide();
+      hideDelete();
+    },
+    [hideSend, hideMarkSent, hideDecide, hideDelete],
+  );
+
+  async function download(quotation: QuotationDetail) {
+    if (busy.current) return;
+    busy.current = true;
+    setDownloading(true);
+    try {
+      const url = await dispatch(
+        quotationsApi.endpoints.openQuotationPdf.initiate(quotation.id, {
+          track: false,
+        }),
+      ).unwrap();
+      downloadObjectUrl(url, pdfFileName(quotation.number, quotation.version));
+    } catch (failure) {
+      toast.error(
+        isApiError(failure)
+          ? failure.message
+          : "The PDF could not be downloaded. Try again.",
+      );
+    } finally {
+      busy.current = false;
+      setDownloading(false);
+    }
+  }
+
+  function closePreview() {
+    setPreview((current) => {
+      if (current) URL.revokeObjectURL(current.url);
+      return null;
+    });
+  }
+
+  // Revoke the object URL when the page goes away with the preview still open.
+  const previewRef = useRef<string | null>(null);
+  useEffect(() => {
+    previewRef.current = preview?.url ?? null;
+  }, [preview]);
+  useEffect(
+    () => () => {
+      if (previewRef.current) URL.revokeObjectURL(previewRef.current);
+    },
+    [],
+  );
+
+  async function view(quotation: QuotationDetail) {
+    if (busy.current) return;
+    busy.current = true;
+    setViewing(true);
+    try {
+      const url = await dispatch(
+        quotationsApi.endpoints.openQuotationPdf.initiate(quotation.id, {
+          track: false,
+        }),
+      ).unwrap();
+      setPreview((current) => {
+        if (current) URL.revokeObjectURL(current.url);
+        return {
+          file: {
+            fileName: pdfFileName(quotation.number, quotation.version),
+            contentType: "application/pdf",
+          },
+          url,
+        };
+      });
+    } catch (failure) {
+      toast.error(
+        isApiError(failure)
+          ? failure.message
+          : "The PDF could not be opened. Try again.",
+      );
+    } finally {
+      busy.current = false;
+      setViewing(false);
+    }
+  }
+
+  async function revise(quotation: QuotationDetail) {
+    if (busy.current) return;
+    busy.current = true;
+    setRevising(true);
+    try {
+      const created = await reviseMutation({
+        id: quotation.id,
+        dealId: quotation.deal.id,
+      }).unwrap();
+      toast.success(`Version ${created.version} created`);
+      router.push(`/quotations/${created.id}`);
+    } catch (failure) {
+      toast.error(
+        isApiError(failure)
+          ? failure.message
+          : "Could not create a new version. Try again.",
+      );
+    } finally {
+      busy.current = false;
+      setRevising(false);
+    }
+  }
+
+  const dialogs = (
+    <>
+      <SendQuotationDialog
+        open={sendDialog.open}
+        session={sendDialog.session}
+        quotation={sendDialog.value}
+        onClose={sendDialog.hide}
+        onExited={sendDialog.clear}
+        onReload={onReload}
+        onDownload={() => {
+          if (sendDialog.value) void download(sendDialog.value);
+        }}
+        onMarkSent={() => {
+          const current = sendDialog.value;
+          sendDialog.hide();
+          if (current) markSentDialog.show(current);
+        }}
+      />
+      <MarkSentDialog
+        open={markSentDialog.open}
+        session={markSentDialog.session}
+        quotation={markSentDialog.value}
+        onClose={markSentDialog.hide}
+        onExited={markSentDialog.clear}
+        onReload={onReload}
+      />
+      <DecideQuotationDialog
+        open={decideDialog.open}
+        session={decideDialog.session}
+        value={decideDialog.value}
+        onClose={decideDialog.hide}
+        onExited={decideDialog.clear}
+        onReload={onReload}
+      />
+      <DeleteQuotationDialog
+        open={deleteDialog.open}
+        session={deleteDialog.session}
+        quotation={deleteDialog.value}
+        onClose={deleteDialog.hide}
+        onExited={deleteDialog.clear}
+        onDeleted={onDeleted}
+      />
+      <FilePreviewDialog
+        preview={preview}
+        onClose={closePreview}
+        onDownload={() => {
+          if (preview) clickDownload(preview.url, preview.file.fileName);
+        }}
+      />
+    </>
+  );
+
+  return {
+    send: (quotation) => sendDialog.show(quotation),
+    markSent: (quotation) => markSentDialog.show(quotation),
+    accept: (quotation) => decideDialog.show({ quotation, mode: "ACCEPTED" }),
+    reject: (quotation) => decideDialog.show({ quotation, mode: "REJECTED" }),
+    remove: (quotation) => deleteDialog.show(quotation),
+    revise,
+    download,
+    view,
+    revising,
+    downloading,
+    viewing,
+    dialogs,
+  };
+}

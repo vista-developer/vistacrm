@@ -8,6 +8,7 @@ import { DealFormSheet } from "@/components/deals/DealFormSheet";
 import { DealHeader } from "@/components/deals/DealHeader";
 import { DealOverview } from "@/components/deals/DealOverview";
 import { LoseDealDialog } from "@/components/deals/LoseDealDialog";
+import { DealQuotationsTab } from "@/components/quotations/DealQuotationsTab";
 import { ContentSurface } from "@/components/layout/ContentSurface";
 import { ReassignDialog } from "@/components/ownership/ReassignDialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -17,6 +18,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useExitableDialog } from "@/hooks/useExitableDialog";
 import { useRecordFiles, type RecordFiles } from "@/hooks/useRecordFiles";
 import { useMoveDealStage } from "@/hooks/useMoveDealStage";
+import { usePermission } from "@/hooks/usePermission";
 import { useUnarchiveDeal } from "@/hooks/useUnarchiveDeal";
 import { isApiError } from "@/lib/api-error";
 import { useListReturnUrl } from "@/lib/list-return";
@@ -25,11 +27,18 @@ import { useGetDealQuery } from "@/store/api/dealsApi";
 import { useListStageOptionsQuery } from "@/store/api/pipelinesApi";
 import type { DealDetail, StageRef } from "@/types";
 
-type Tab = "overview" | "activity";
+type Tab = "overview" | "quotations" | "activity";
+
+function toTab(value: unknown): Tab {
+  return value === "activity" || value === "quotations" ? value : "overview";
+}
 
 export function DealDetailView({ id }: { id: string }) {
   const back = useListReturnUrl("/deals");
   const [tab, setTab] = useState<Tab>("overview");
+  const canSeeQuotations = usePermission("QUOTATIONS", "view");
+  // A reader without access (or a stale tab) falls back to Overview.
+  const shownTab: Tab = tab === "quotations" && !canSeeQuotations ? "overview" : tab;
   const {
     currentData: deal,
     error,
@@ -48,10 +57,8 @@ export function DealDetailView({ id }: { id: string }) {
 
   return (
     <Tabs
-      value={tab}
-      onValueChange={(value) =>
-        setTab(value === "activity" ? "activity" : "overview")
-      }
+      value={shownTab}
+      onValueChange={(value) => setTab(toTab(value))}
       className="min-w-0 gap-3"
     >
       <div className="flex items-center justify-between gap-3">
@@ -61,6 +68,11 @@ export function DealDetailView({ id }: { id: string }) {
             <TabsTrigger value="overview" className="px-3">
               Overview
             </TabsTrigger>
+            {canSeeQuotations ? (
+              <TabsTrigger value="quotations" className="px-3">
+                Quotations
+              </TabsTrigger>
+            ) : null}
             <TabsTrigger value="activity" className="px-3">
               Activity
             </TabsTrigger>
@@ -119,10 +131,17 @@ export function DealDetailView({ id }: { id: string }) {
             </Alert>
           ) : null}
           <TabsContent value="overview" keepMounted>
-            <Activity mode={tab === "overview" ? "visible" : "hidden"}>
+            <Activity mode={shownTab === "overview" ? "visible" : "hidden"}>
               <DealWorkspace key={deal.id} deal={deal} files={files} />
             </Activity>
           </TabsContent>
+          {canSeeQuotations ? (
+            <TabsContent value="quotations" className="min-w-0">
+              <ContentSurface>
+                <DealQuotationsTab key={deal.id} deal={deal} />
+              </ContentSurface>
+            </TabsContent>
+          ) : null}
           <TabsContent value="activity" className="min-w-0">
             <ContentSurface>
               <RecordActivity

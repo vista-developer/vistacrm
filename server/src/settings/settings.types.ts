@@ -14,3 +14,51 @@ export type FollowUpPlanSettings = FollowUpPlanSetting & {
   /** Null until the first save. Sent back on save to detect another editor. */
   updatedAt: string | null;
 };
+
+/** The QUOTATIONS setting as the settings page reads it (plan 19, 4.3), before the number preview. */
+export type QuotationSettingsRead = {
+  prefix: string;
+  validityDays: number;
+  terms: string | null;
+  emailSubject: string;
+  emailMessage: string;
+  /** Null until the first save. */
+  updatedAt: string | null;
+};
+
+/** The logo as the API shows it: never the storage key. */
+export type LogoInfo = {
+  contentType: 'image/png' | 'image/jpeg';
+  byteSize: number;
+  width: number;
+  height: number;
+  uploadedAt: string;
+};
+
+/** Mirrored in client/src/types/index.ts. */
+export type CompanySettings = {
+  legalName: string;
+  addressLines: string[];
+  trn: string | null;
+  phone: string | null;
+  email: string | null;
+  website: string | null;
+  vatRate: string;
+  logo: LogoInfo | null;
+  /** The later of the profile and VAT stamps; null until the first save. */
+  updatedAt: string | null;
+};
+
+/** The part of a multer file the logo upload reads. */
+export type UploadedLogoFile = {
+  buffer: Buffer;
+  originalname: string;
+  size: number;
+};
+
+/** What the logo preview route streams. */
+export type LogoDownload = {
+  stream: import('node:stream').Readable;
+  contentType: string;
+  size: number;
+};

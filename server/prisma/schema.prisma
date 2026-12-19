@@ -79,6 +79,9 @@ model Company {
   servicePackages      ServicePackage[]
   servicePackagePrices ServicePackagePrice[]
   packageServices      PackageService[]
+  quotations           Quotation[]
+  quotationItems       QuotationItem[]
+  numberSequences      NumberSequence[]
 }
 
 model CompanyRole {
@@ -173,6 +176,9 @@ model User {
   notifications          Notification[]       @relation("NotificationUser")
   createdServices        Service[]            @relation("ServiceCreator")
   createdServicePackages ServicePackage[]     @relation("ServicePackageCreator")
+  createdQuotations      Quotation[]          @relation("QuotationCreator")
+  sentQuotations         Quotation[]          @relation("QuotationSender")
+  decidedQuotations      Quotation[]          @relation("QuotationDecider")
 
   @@index([companyId, isActive])
   @@index([companyRoleId])
@@ -406,6 +412,7 @@ enum AuditEntity {
   REMINDER_RULE
   SERVICE
   SERVICE_PACKAGE
+  QUOTATION
 }
 
 // Sources that code must be able to find whatever they are renamed to.
@@ -755,6 +762,7 @@ model Deal {
   activities     Activity[]
   followUps      FollowUp[]
   attachments    Attachment[]
+  quotations     Quotation[]
 
   @@index([companyId, ownerId])
   @@index([companyId, archivedAt])
@@ -895,6 +903,8 @@ model FileCleanup {
 
 enum ReminderSubject {
   FOLLOW_UP_DUE
+  QUOTATION_EXPIRY
+  QUOTATION_NO_RESPONSE
 }
 
 enum ReminderTiming {
@@ -910,6 +920,8 @@ enum ReminderChannel {
 enum ReminderRecipientRole {
   ASSIGNEE
   REPORTING_MANAGER
+  // The deal owner, for quotation subjects.
+  OWNER
 }
 
 enum ReminderEventStatus {
@@ -932,6 +944,8 @@ enum ReminderSkipReason {
 
 enum NotificationKind {
   FOLLOW_UP_DUE
+  QUOTATION_EXPIRY
+  QUOTATION_NO_RESPONSE
 }
 
 // CHECK constraints (timing fields, non-empty lists, versions) are raw SQL in the migration.
@@ -978,6 +992,7 @@ model ReminderEvent {
   subject       ReminderSubject
   // Typed subject links, exactly one (CHECK).
   followUpId    String?             @db.Uuid
+  quotationId   String?             @db.Uuid
   recipientId   String              @db.Uuid
   channel       ReminderChannel
   fireAt        DateTime            @db.Timestamptz(3)
@@ -998,9 +1013,12 @@ model ReminderEvent {
   company   Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
   rule      ReminderRule? @relation(fields: [ruleId], references: [id], onDelete: SetNull)
   followUp  FollowUp?     @relation(fields: [followUpId], references: [id], onDelete: Cascade)
+  // Only drafts are ever deleted, and a draft has no reminders; Cascade is a safety net.
+  quotation Quotation?    @relation(fields: [quotationId], references: [id], onDelete: Cascade)
   recipient User          @relation("ReminderRecipient", fields: [recipientId], references: [id], onDelete: Restrict)
 
   @@index([followUpId, status])
+  @@index([quotationId, status])
   @@index([ruleId, status])
   @@index([recipientId, createdAt])
   @@index([groupKey])
@@ -1059,11 +1077,12 @@ model Service {
   createdAt        DateTime        @default(now()) @db.Timestamptz(3)
   updatedAt        DateTime        @updatedAt @db.Timestamptz(3)
 
-  company   Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  createdBy User?            @relation("ServiceCreator", fields: [createdById], references: [id], onDelete: SetNull)
-  prices    ServicePrice[]
-  packages  PackageService[]
-  deals     Deal[]
+  company        Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  createdBy      User?            @relation("ServiceCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  prices         ServicePrice[]
+  packages       PackageService[]
+  deals          Deal[]
+  quotationItems QuotationItem[]
 
   @@unique([companyId, normalizedName])
   @@index([companyId, archivedAt, position])
@@ -1106,11 +1125,12 @@ model ServicePackage {
   createdAt      DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt      DateTime  @updatedAt @db.Timestamptz(3)
 
-  company   Company               @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  createdBy User?                 @relation("ServicePackageCreator", fields: [createdById], references: [id], onDelete: SetNull)
-  prices    ServicePackagePrice[]
-  services  PackageService[]
-  deals     Deal[]
+  company        Company               @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  createdBy      User?                 @relation("ServicePackageCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  prices         ServicePackagePrice[]
+  services       PackageService[]
+  deals          Deal[]
+  quotationItems QuotationItem[]
 
   @@unique([companyId, normalizedName])
   @@index([companyId, archivedAt, position])
@@ -1156,5 +1176,139 @@ model PackageService {
 
   @@unique([packageId, serviceId])
   @@index([serviceId])
+  @@index([companyId])
+}
+
+enum QuotationStatus {
+  DRAFT
+  SENT
+  ACCEPTED
+  REJECTED
+  EXPIRED
+  // A SENT version replaced by a newer sent version.
+  SUPERSEDED
+}
+
+enum DocumentType {
+  QUOTATION
+  // PROFORMA comes with feature 20
+}
+
+// One running counter per company, document type and period ("2026"). Never derived from row counts.
+// CHECKs (nextValue >= 1, period shape) are raw SQL in the migration.
+model NumberSequence {
+  id        String       @id @default(uuid()) @db.Uuid
+  companyId String       @db.Uuid
+  type      DocumentType
+  // The year in company time ("2026"); "" for a counter that never resets.
+  period    String
+  // The number the next document gets.
+  nextValue Int          @default(1)
+  updatedAt DateTime     @updatedAt @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, type, period])
+}
+
+// One version of the one quotation series of a deal. Content is frozen once status leaves DRAFT
+// (trigger "Quotation_frozen"). CHECKs, partial unique indexes (one ACCEPTED, one DRAFT per deal)
+// and the triggers are raw SQL in the migration. No ownerId: scope follows the deal's owner.
+model Quotation {
+  id              String          @id @default(uuid()) @db.Uuid
+  companyId       String          @db.Uuid
+  dealId          String          @db.Uuid
+  // "QT-2026-0001": shared by every version of the series; allocated with version 1.
+  number          String
+  version         Int
+  status          QuotationStatus @default(DRAFT)
+  currency        String          @db.Char(3)
+  billingInterval BillingInterval
+  validUntil      DateTime        @db.Date
+  // "Attention: <name>", prefilled from the deal's primary contact; a copy, no FK.
+  attentionName   String?
+  terms           String?
+  // The VAT rate used by every line (percent). Refreshed on every draft save, frozen when sent.
+  vatRate         Decimal         @db.Decimal(5, 2)
+  // Server totals: sums of the lines. total = subtotal + vatAmount (CHECK).
+  subtotal        Decimal         @db.Decimal(14, 2)
+  discountTotal   Decimal         @db.Decimal(14, 2)
+  vatAmount       Decimal         @db.Decimal(14, 2)
+  total           Decimal         @db.Decimal(14, 2)
+  // The version this one was revised from; null on version 1.
+  revisedFromId   String?         @unique @db.Uuid
+  createdById     String          @db.Uuid
+  // Send lease: set while the PDF is rendered and the email goes out.
+  sendStartedAt   DateTime?       @db.Timestamptz(3)
+  sentAt          DateTime?       @db.Timestamptz(3)
+  sentById        String?         @db.Uuid
+  // false: marked as sent by hand (no email from the app).
+  sentByEmail     Boolean?
+  // The stored PDF of the sent version. Null while DRAFT.
+  pdfStorageKey   String?         @unique
+  // ACCEPTED or REJECTED
+  decidedAt       DateTime?       @db.Timestamptz(3)
+  decidedById     String?         @db.Uuid
+  decisionNote    String?
+  expiredAt       DateTime?       @db.Timestamptz(3)
+  supersededAt    DateTime?       @db.Timestamptz(3)
+  createdAt       DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime        @updatedAt @db.Timestamptz(3)
+
+  company        Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  deal           Deal            @relation(fields: [dealId], references: [id], onDelete: Restrict)
+  revisedFrom    Quotation?      @relation("QuotationRevision", fields: [revisedFromId], references: [id], onDelete: Restrict)
+  revisedTo      Quotation?      @relation("QuotationRevision")
+  createdBy      User            @relation("QuotationCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  sentBy         User?           @relation("QuotationSender", fields: [sentById], references: [id], onDelete: Restrict)
+  decidedBy      User?           @relation("QuotationDecider", fields: [decidedById], references: [id], onDelete: Restrict)
+  items          QuotationItem[]
+  reminderEvents ReminderEvent[]
+
+  @@unique([dealId, version])
+  @@unique([companyId, number, version])
+  @@index([companyId, status, validUntil])
+  @@index([companyId, createdAt])
+  // Reminder change feed.
+  @@index([updatedAt])
+  @@index([createdById])
+  @@index([sentById])
+  @@index([decidedById])
+}
+
+model QuotationItem {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @db.Uuid
+  quotationId String   @db.Uuid
+  position    Int
+  // At most one (CHECK). Restrict: a quoted item cannot be deleted from the catalog.
+  serviceId   String?  @db.Uuid
+  packageId   String?  @db.Uuid
+  // Copied from the catalog when the line is added and never changed for a linked line; typed for a custom line.
+  name        String
+  description String?
+  // Packages only: copy of the package's lines when added, [{ name, included, note }], for the PDF.
+  includes    Json?
+  quantity    Decimal  @db.Decimal(10, 2)
+  // As typed: net when vatMode = ADDED, the total when INCLUDED.
+  unitPrice   Decimal  @db.Decimal(14, 2)
+  vatMode     VatMode
+  // Amount off the line, on the same basis as unitPrice.
+  discount    Decimal  @default(0) @db.Decimal(14, 2)
+  // Equals Quotation.vatRate (service rule); kept per line for later per-line rates.
+  vatRate     Decimal  @db.Decimal(5, 2)
+  netAmount   Decimal  @db.Decimal(14, 2)
+  vatAmount   Decimal  @db.Decimal(14, 2)
+  totalAmount Decimal  @db.Decimal(14, 2)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  company   Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  quotation Quotation       @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  service   Service?        @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  package   ServicePackage? @relation(fields: [packageId], references: [id], onDelete: Restrict)
+
+  @@unique([quotationId, position])
+  @@index([serviceId])
+  @@index([packageId])
   @@index([companyId])
 }

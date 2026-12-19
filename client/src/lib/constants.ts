@@ -134,3 +134,17 @@ export function industryLabel(value: string | null): string | null {
 export const FOLLOW_UP_TITLE_MAX_LENGTH = 200;
 export const FOLLOW_UP_STEPS_MAX = 15;
 export const FOLLOW_UP_STEP_DAY_MAX = 90;
+
+// Mirrors server constants (feature 19).
+export const QUOTATION_ITEMS_MAX = 50;
+export const QUOTATION_ITEM_NAME_MAX_LENGTH = 200;
+export const QUOTATION_ITEM_DESCRIPTION_MAX_LENGTH = 1000;
+export const QUOTATION_TERMS_MAX_LENGTH = 5000;
+export const QUOTATION_ATTENTION_MAX_LENGTH = 120;
+export const QUOTATION_SEND_TO_MAX = 5;
+export const QUOTATION_EMAIL_SUBJECT_MAX_LENGTH = 200;
+export const QUOTATION_EMAIL_MESSAGE_MAX_LENGTH = 5000;
+export const QUOTATION_DECISION_NOTE_MAX_LENGTH = 1000;
+export const COMPANY_LOGO_MAX_BYTES = 1 * 1024 * 1024;
+export const COMPANY_ADDRESS_LINES_MAX = 4;
+export const COMPANY_ADDRESS_LINE_MAX_LENGTH = 120;

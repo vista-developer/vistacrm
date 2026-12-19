@@ -36,6 +36,38 @@ Newest entries first. Each entry: date, what changed, validation performed (test
 - Validation: tests run, typecheck/lint/build results, manual checks. State explicitly what was NOT verified.
 ```
 
+## 2026-12-19 - Feature 19: Quotations
+
+- Built quotations on deals: a Quotations tab on each deal, the editor (catalog services and packages, plus custom lines, with line discounts), totals worked out only by the server, versions (revise; an older sent version becomes Replaced), a PDF (A4, DRAFT mark on drafts), email send with the PDF attached, Mark as sent, accept and reject, an hourly expiry job, and two reminder subjects (expiry and no answer). Routes: `/quotations` and `/quotations/[id]`, Settings > Quotations (`/settings/quotations`) and Settings > Company (`/settings/company`, with the VAT rate and the logo). Migrations `20261219090000_add_quotations`, `20261219090100_add_quotation_reminder_enums`, `20261219090200_add_quotation_reminders` and `20261219100000_tighten_quotation_freeze`. Server: `server/src/quotations/` (module, controller, service, DTOs, the totals, status and number helpers, expiry job, reminder resolvers), `server/src/pdf/` (`PdfService`, shared with proformas later), the settings, deals, contacts, mail, storage and reminders changes, and the dev seed (one draft quotation, numbered through the service code). Client: `client/src/components/quotations/`, `client/src/components/settings/quotations/`, `client/src/components/settings/company/`, `client/src/hooks/useQuotationTotals.ts`, `useInstantDay.ts`, `useUnsavedChangesGuard.ts`, `client/src/store/api/quotationsApi.ts`, and the `lib/` and type changes. The full file list was not supplied; this list is partial.
+- Decisions (developer, 2026-12-19):
+  - Numbering is `QT-2026-0001`. The prefix is editable, the counter resets each year, and the number is given when the quotation is created.
+  - The PDF has a text header plus a logo uploaded on Settings > Company. The logo is PNG or JPEG, up to 1 MB.
+  - Accepting a quotation moves the deal to Awaiting Payment in the same transaction, through `DealsService`.
+  - One billing period per quotation.
+  - Plan departures accepted: a sixth status, `SUPERSEDED` (shown as Replaced); quotations follow their deal's owner.
+  - Changing the logo and the VAT rate needs `SETTINGS.configure`, which is Super Admin only by default.
+  - These are recorded in the `CLAUDE.md` Known conflicts table.
+- Build fixes made during the build:
+  - A zero quantity returned 500. It now returns 400.
+  - `/settings/quotations` used SETTINGS configure. It now uses QUOTATIONS configure, so Admin can use it.
+  - A 403 on resend was seen once in an early DB run and not reproduced. The likely cause is a PATCH re-adding a catalog line without `CATALOG.view`. A unit test now covers keeping existing catalog lines.
+  - The server `npm test` script now runs jest with `node --experimental-vm-modules`, because pdfkit's dependencies are ESM-only.
+- Review (one invariant-reviewer pass): no blockers; 3 should-fix and 6 nits. Fixed: the mail log leaked a second recipient's local part; a send retry after a failed send always got 412 (the client now invalidates the quotation on error, the dialogs read the live `updatedAt`, and send step A updates lines in place so line ids survive); the stray JSDoc; draft PDF downloads were not logged; the resend status re-check; the controller style; the trigger gap (sent lines can no longer move to a draft, and creator, company, revisedFrom and decision fields are frozen); the seed now uses `allocateNumberValue`, `quotationTotals`, the VAT setting and `validityDays` in company time. These fixes were not re-reviewed. Left open as a should-fix for the developer: the Noto Sans font files (see Open decisions).
+- Validation:
+  - Server: `tsc --noEmit` exit 0; lint clean; build passes; `npm test` 1028 of 1028 (76 suites); all on the final run of 2026-12-19.
+  - `npm run test:db -- test/quotations.e2e-spec.ts`: 29 of 29.
+  - `prisma migrate status`: up to date.
+  - Client: `tsc` exit 0; lint clean; `npm run build` passes.
+  - The built server booted and the new routes returned 401 without a login. This check ran before the review fixes.
+  - Manual: none yet. The developer's manual test is pending; no per-item results are claimed.
+  - NOT verified: a manual or browser test; a real SMTP send; frontend tests (the plan asked for none); concurrent creates; the undo-conversion refusal for a deal with a quotation; the catalog delete refusal "on N quotations"; the seed's catalog-line branch (not exercised); the roles DB suite after the `test/helpers/app.ts` change (not re-run); the review fixes (not re-reviewed); the plan 19 section 7 guard and scope list (deferred to the combined test pass by the plan).
+- Known departures from the plan (as built, recorded 2026-12-19):
+  - The quotation editor uses plain React state, not react-hook-form and zod.
+  - The reminder subject labels and hints are hard-coded in `client/src/lib/reminders.ts`; they match the server.
+  - Browser Back is not guarded for unsaved changes in the editor. Clicks on in-app links are.
+  - `MailMessage.to` joins multiple recipients with commas.
+- Status: `[x]` in `build-plan.md`, with the developer's manual test pending.
+
 ## 2026-12-19 - Feature 18: Service Catalog & Packages
 
 - Built the service catalog and packages: Settings > Services and Settings > Packages (dense lists, drag to reorder, an Archived section under each), VAT added or included on every catalog price and on every deal, and an optional "Service or package" link on a deal (also in the lead convert dialog). Committed in `95f1405` (2026-12-18). Server: `server/src/catalog/` (service, controller, DTOs, `catalog-prices.ts`, usage registry), `server/src/common/vat.ts` and `vat.spec.ts`, `server/src/common/money.ts`, `server/src/settings/vat.ts`, `server/src/deals/` (`deals.service.ts`, `deal-catalog-link.ts`), `server/prisma/seed/catalog.ts` and `server/prisma/seed/catalog.spec.ts`. Client: `client/src/components/catalog/` (ServiceTable, PackageTable, ServiceFormDialog, PackageFormSheet, PackageServiceLines, CatalogPriceFields, CatalogPrices, VatModeField, VatSplitLine, CatalogItemPicker, CatalogTable, the two management pages), `client/src/hooks/` (useVatPreview, useCatalogReorder, useDealCatalogLink), `client/src/store/api/catalogApi.ts`, `client/src/components/deals/` (DealValueFields, DealFormSheet, DealOverview), `client/src/components/leads/ConvertLeadDialog.tsx`. The full file list was not supplied; this list is partial. Migration names were not supplied; the schema follows plan 18 section 3.
@@ -449,7 +481,7 @@ Newest entries first. Each entry: date, what changed, validation performed (test
 - Feature 16 (Attachments) is marked done on the developer's decision (2026-12-17): the developer was given the manual test list and replied "commit". One invariant-reviewer pass with no blockers; 4 should-fix, all fixed. No per-item manual results were reported. Its `test:db`, e2e, concurrency and real-client checks are not run (see Open decisions).
 - Feature 17 (Reminder Engine Core) is marked done on the developer's test ("it is working", 2026-12-18). One invariant-reviewer pass with no blockers; a second `CLIENT_URL` provider is left open. Its `test:db`, e2e, concurrency and real SMTP checks are not run (see Open decisions).
 - Feature 18 (Service Catalog & Packages) is marked done on the developer's test (2026-12-19: working, no per-item results). One invariant-reviewer pass on the commit with no blockers; 2 should-fix and 4 nits, all fixed (not re-reviewed). Its `test:db`, e2e and concurrency checks are not run (see Open decisions).
-- Next: 19 Quotations.
+- Feature 19 done (pending the developer's manual test); Next: 20 Proforma Invoices.
 
 ## Open decisions
 
@@ -457,7 +489,9 @@ Newest entries first. Each entry: date, what changed, validation performed (test
 - Phone default country. (Answered and removed from this list: default currency is AED, from the `CURRENCY` setting, feature 13 plan section 9 Q5, 2026-12-16.)
 - Whether a public lead-intake endpoint (web form) is in v1
 - Exact UAE VAT/tax-invoice rules for invoice timing and content (confirm with the firm's accountants)
-- Which quotation/proforma/invoice template layout and numbering formats to use
+- Which proforma and invoice template layout and numbering formats to use (quotation layout and numbering were decided in feature 19)
+- Feature 19 quotation template sign-off with the firm's accountants (PDF layout, default terms, numbering), before the first real quotation goes out
+- Feature 19 font files (should-fix, open): add `NotoSans-Regular.ttf`, `NotoSans-Bold.ttf` and `OFL.txt` to `server/assets/fonts/`, and make the build copy them to `dist`. Until then PDFs use Helvetica, and characters outside Latin-1 ("–", "’", "€", Arabic) print as "?"
 - Feature 16 go-live list, before the first real client document goes in: (1) `STORAGE_PATH` is a private folder on an encrypted disk; (2) that folder is backed up daily, after the database backup; (3) the proxy in front of the server accepts 11 MB uploads; (4) one server only, because a second server would not see the folder.
 - Feature 16 additions to the combined test pass (before real data goes in): the deferred list in plan 16 section 7 (every attachment route per built-in role and scope; other-tenant and wrong-record ids; the `Attachment_one_home` check; response headers; the races in section 5.5; the clean-up job with two servers; an upload of exactly 10 MB); the plan 16 section 7 unit specs not confirmed above; `test:db` and e2e for attachments; real concurrency; a real client against a real server; a real PDF in preview; a real phone camera, HEIC and iPhone download. The scripted run covered a lost commit answer, a full disk and the 100-file limit, but not as automated tests.
 - Feature 17 go-live, before the first reminder email goes out: `SMTP_*` must be set. Without it, emails are skipped and the in-app message still arrives. Only one server runs the reminder job, as for the file clean-up job. Two servers are not tested.
@@ -494,3 +528,4 @@ Newest entries first. Each entry: date, what changed, validation performed (test
 - Feature 15 open items: after a lead goes back to New with the plan switched off, its one remaining step can wrongly count as a finished plan (fix before the combined pass); a 24rem column stays empty for a reader with neither TASKS nor ACTIVITIES view; the outcome buttons are disabled only while saving; the hidden "Added by" column is not in the plan.
 - Feature 15 additions to the combined test pass (before real data goes in): the deferred list in plan 15 section 7 (every follow-up route per built-in role and scope; other-tenant ids; the database checks, including `FollowUp_one_open_step`; starting a plan without `TASKS.create`; hidden records in responses and search; late finishing on a real clock; races for status against status, finish, archive, convert, undo, reassign and handover); `test:db` and e2e; `seed-dev-follow-ups.ts` on a clean DB; and the plan 15 section 7 unit specs.
 - Feature 18 additions to the combined test pass (before real data goes in): the deferred list in plan 18 section 7 (every catalog and deal-link route per built-in role and a custom role, including a custom role with `DEALS.edit` and no `CATALOG.view` changing a link; other-tenant ids on every route; the database checks, including the VAT split CHECK, `Deal_one_catalog_item` and the partial unique index on service codes; the races in plan 18 section 5.5; volume at 200 services); `test:db` and e2e for catalog and deal VAT; a spec for the new `deal.updated` catalog-link audit path; a spec for the no-op 400 "Change at least one field" on a service or package; the rolled-back dev DB run in plan 18 section 7; `seed/catalog.ts` on a clean DB.
+- Feature 19 additions to the combined test pass (before real data goes in): the guard and scope list in plan 19 section 7 (every quotation and settings route per built-in role and a custom role; other-tenant ids; a deal reassigned with quotations; the reminder recipients without access); a manual or browser test with per-item results (not yet run); a real SMTP send; `test:db` and e2e beyond the 29 quotation e2e tests (undo conversion refused for a deal with a quotation; catalog delete refused "on N quotations"); concurrent creates and send against revise or accept; the seed's catalog-line branch on a clean DB; the roles DB suite after the `test/helpers/app.ts` change; the 403 on resend seen once in an early run (not reproduced); a re-review of the post-review fixes.

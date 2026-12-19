@@ -2,6 +2,7 @@ import type { AccountRef } from '../accounts/accounts.types';
 import type {
   BillingInterval,
   DealLostReason,
+  PipelineStageType,
   VatMode,
 } from '../generated/prisma/client';
 import type { StageRef } from '../pipelines/pipelines.types';
@@ -82,4 +83,28 @@ export type DealStageMove = {
   to: StageRef;
   by: UserRef;
   at: string;
+};
+
+/**
+ * What a quotation needs from its deal, read under the deal's lock (plan 19,
+ * 5.8). The deal is locked FOR NO KEY UPDATE, so two quotation writes on one
+ * deal run one after the other.
+ */
+export type QuotationDealFacts = {
+  id: string;
+  title: string;
+  ownerId: string;
+  ownerName: string;
+  accountId: string;
+  accountName: string;
+  stageType: PipelineStageType;
+  archived: boolean;
+  currency: string;
+  billingInterval: BillingInterval;
+  /** Two decimals, or null when no price is known yet. */
+  amount: string | null;
+  vatMode: VatMode;
+  serviceId: string | null;
+  packageId: string | null;
+  primaryContactId: string | null;
 };

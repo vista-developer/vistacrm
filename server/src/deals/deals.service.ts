@@ -47,7 +47,13 @@ import type { AuthUser } from '../common/types/auth-user';
 import type { RecordAccess } from '../common/types/record-access';
 import type { Paginated } from '../common/types/paginated';
 import { ContactsService } from '../contacts/contacts.service';
-import { PermissionModule, Prisma } from '../generated/prisma/client';
+import {
+  PermissionModule,
+  Prisma,
+  type BillingInterval,
+  type PipelineStageType,
+  type VatMode,
+} from '../generated/prisma/client';
 import type { ConversionRef } from '../leads/leads.types';
 import {
   classifySkipped,
@@ -99,6 +105,7 @@ import type {
   DealDetail,
   DealListItem,
   DealStageMove,
+  QuotationDealFacts,
 } from './deals.types';
 import type { VatSplitResult } from '../catalog/catalog.types';
 
@@ -196,6 +203,16 @@ const SORT_MAP: Record<DealSort, Prisma.DealOrderByWithRelationInput> = {
 
 function fullName(firstName: string, lastName: string | null): string {
   return lastName ? `${firstName} ${lastName}` : firstName;
+}
+
+/**
+ * Owner ids two scopes both allow. Null is "everyone"; an empty list allows
+ * nobody.
+ */
+function intersect(a: string[] | null, b: string[] | null): string[] | null {
+  if (a === null) return b;
+  if (b === null) return a;
+  return a.filter((id) => b.includes(id));
 }
 
 function dateOnly(value: Date | null): string | null {
@@ -425,6 +442,196 @@ export class DealsService implements OwnedRecords, RecordAccess, OnModuleInit {
     }
   }
 
+  /**
+   * For a new quotation: locks the deal FOR NO KEY UPDATE and returns what the
+   * quotation copies. The deal must be visible under DEALS and its owner in
+   * the reader's QUOTATIONS scope as well; 404 otherwise (plan 19, 5.2).
+   */
+  async lockForQuotation(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    dealId: string,
+  ): Promise<QuotationDealFacts> {
+    if (!hasPermission(user, MODULE, 'view')) {
+      throw new NotFoundException(MSG_NOT_FOUND);
+    }
+    const dealOwners = scopeUserIds(user, MODULE);
+    const quotationOwners = scopeUserIds(user, PermissionModule.QUOTATIONS);
+    const allowed = intersect(dealOwners, quotationOwners);
+    if (allowed?.length === 0) throw new NotFoundException(MSG_NOT_FOUND);
+    const facts = await this.lockQuotationFacts(
+      tx,
+      user.companyId,
+      dealId,
+      allowed,
+    );
+    if (facts === null) throw new NotFoundException(MSG_NOT_FOUND);
+    return facts;
+  }
+
+  /**
+   * As `lockForQuotation`, for a write on an existing quotation: no DEALS
+   * check, because the quotation's own scope (QUOTATIONS, on the deal's
+   * owner) was checked by the caller. Null when the deal is missing.
+   */
+  lockForQuotationWrite(
+    tx: Prisma.TransactionClient,
+    companyId: string,
+    dealId: string,
+  ): Promise<QuotationDealFacts | null> {
+    return this.lockQuotationFacts(tx, companyId, dealId, null);
+  }
+
+  /**
+   * The same facts without a lock, for reading a deal's quotations: the deal's
+   * owner must be in the reader's QUOTATIONS scope. Null when out of scope.
+   */
+  async quotationDealRead(
+    user: AuthUser,
+    dealId: string,
+  ): Promise<QuotationDealFacts | null> {
+    const owners = scopeUserIds(user, PermissionModule.QUOTATIONS);
+    if (owners?.length === 0) return null;
+    return this.lockQuotationFacts(
+      this.prisma,
+      user.companyId,
+      dealId,
+      owners,
+      false,
+    );
+  }
+
+  private async lockQuotationFacts(
+    tx: Pick<Prisma.TransactionClient, '$queryRaw'>,
+    companyId: string,
+    dealId: string,
+    owners: string[] | null,
+    lock = true,
+  ): Promise<QuotationDealFacts | null> {
+    const scope =
+      owners === null
+        ? Prisma.empty
+        : Prisma.sql`AND d."ownerId" IN (${Prisma.join(owners.map((owner) => Prisma.sql`${owner}::uuid`))})`;
+    const [row] = await tx.$queryRaw<
+      {
+        id: string;
+        title: string;
+        ownerId: string;
+        ownerName: string;
+        accountId: string;
+        accountName: string;
+        stageType: PipelineStageType;
+        archivedAt: Date | null;
+        currency: string;
+        billingInterval: BillingInterval;
+        amount: string | null;
+        vatMode: VatMode;
+        serviceId: string | null;
+        packageId: string | null;
+        primaryContactId: string | null;
+      }[]
+    >`
+      SELECT d."id"::text AS "id", d."title", d."ownerId"::text AS "ownerId",
+        u."name" AS "ownerName", d."accountId"::text AS "accountId",
+        a."name" AS "accountName", s."type"::text AS "stageType",
+        d."archivedAt", d."currency"::text AS "currency",
+        d."billingInterval"::text AS "billingInterval",
+        d."amount"::text AS "amount", d."vatMode"::text AS "vatMode",
+        d."serviceId"::text AS "serviceId", d."packageId"::text AS "packageId",
+        d."primaryContactId"::text AS "primaryContactId"
+      FROM "Deal" d
+      JOIN "Account" a ON a."id" = d."accountId"
+      JOIN "User" u ON u."id" = d."ownerId"
+      JOIN "PipelineStage" s ON s."id" = d."stageId" AND s."pipelineId" = d."pipelineId"
+      WHERE d."id" = ${dealId}::uuid AND d."companyId" = ${companyId}::uuid
+        ${scope}
+      ${lock ? Prisma.sql`FOR NO KEY UPDATE OF d` : Prisma.empty}`;
+    if (!row) return null;
+    return {
+      id: row.id,
+      title: row.title,
+      ownerId: row.ownerId,
+      ownerName: row.ownerName,
+      accountId: row.accountId,
+      accountName: row.accountName,
+      stageType: row.stageType,
+      archived: row.archivedAt !== null,
+      currency: row.currency,
+      billingInterval: row.billingInterval,
+      amount: row.amount,
+      vatMode: row.vatMode,
+      serviceId: row.serviceId,
+      packageId: row.packageId,
+      primaryContactId: row.primaryContactId,
+    };
+  }
+
+  /**
+   * An accepted quotation moves its deal to the pipeline's Awaiting Payment
+   * stage inside the accepter's transaction (plan 19, 5.8, decision 3). It
+   * asks for no DEALS permission: the move is a consequence of the acceptance,
+   * which already needed QUOTATIONS edit and scope. The caller holds the deal
+   * lock. A deal that is not open, or is already there, is left as it is.
+   */
+  async moveToAwaitingPayment(
+    tx: Prisma.TransactionClient,
+    companyId: string,
+    actorId: string,
+    dealId: string,
+  ): Promise<void> {
+    const deal = await tx.deal.findFirst({
+      where: { id: dealId, companyId },
+      select: {
+        pipelineId: true,
+        stageId: true,
+        updatedAt: true,
+        stage: { select: { name: true, type: true, systemKey: true } },
+      },
+    });
+    if (!deal) throw new NotFoundException(MSG_NOT_FOUND);
+    if (
+      deal.stage.type !== 'OPEN' ||
+      deal.stage.systemKey === 'AWAITING_PAYMENT'
+    ) {
+      return;
+    }
+    const target = await this.pipelines.lockAwaitingPaymentStage(
+      tx,
+      companyId,
+      deal.pipelineId,
+    );
+    if (target === null) throw new ConflictException(MSG_STAGE_GONE);
+    const written = await tx.deal.updateMany({
+      where: { id: dealId, companyId, stageId: deal.stageId },
+      data: { stageId: target.id, updatedAt: bump(deal.updatedAt) },
+    });
+    if (written.count !== 1) throw new ConflictException(MSG_CHANGED);
+    await tx.dealStageHistory.create({
+      data: {
+        companyId,
+        dealId,
+        fromStageId: deal.stageId,
+        toStageId: target.id,
+        changedById: actorId,
+        changedAt: new Date(),
+      },
+      select: { id: true },
+    });
+    const change = diffFields(
+      UPDATE_FIELDS,
+      { stage: deal.stage.name },
+      { stage: target.name },
+    );
+    if (change) {
+      await this.audit.record(tx, { companyId, id: actorId }, [
+        { action: 'deal.updated', entityId: dealId, ...change },
+      ]);
+    }
+    this.logger.log(
+      `[deals:moveToAwaitingPayment] actor=${actorId} deal=${dealId}`,
+    );
+  }
+
   /** See `RecordAccess.lockForFollowUp`: no permission check. */
   async lockForFollowUp(
     tx: Prisma.TransactionClient,
@@ -488,6 +695,7 @@ export class DealsService implements OwnedRecords, RecordAccess, OnModuleInit {
             // Files added to the deal itself. A lead's files are never linked
             // to a deal (one home), so only the deal's own count.
             attachments: { where: notFromLead(ctx.leadId) },
+            quotations: true,
             followUps: {
               where: {
                 OR: [
@@ -514,10 +722,11 @@ export class DealsService implements OwnedRecords, RecordAccess, OnModuleInit {
       contactId: row.primaryContactId,
       stage: row.stage.type,
       otherLeads: row.sourceLead !== null && row.sourceLead.id !== ctx.leadId,
-      // Later modules (quotations, payments) add their relation here.
+      // Later modules (payments) add their relation here.
       otherRecords:
         row._count.activities > 0 ||
         row._count.attachments > 0 ||
+        row._count.quotations > 0 ||
         row._count.followUps > 0,
     };
   }

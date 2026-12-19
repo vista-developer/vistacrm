@@ -1204,11 +1204,17 @@ export type FollowUpPlanSettings = {
   updatedAt: string | null;
 };
 
-export type ReminderSubject = "FOLLOW_UP_DUE";
+export type ReminderSubject =
+  | "FOLLOW_UP_DUE"
+  | "QUOTATION_EXPIRY"
+  | "QUOTATION_NO_RESPONSE";
 export type ReminderTiming = "DAY_AT_TIME" | "BEFORE_TIME";
 export type ReminderChannel = "IN_APP" | "EMAIL";
-export type ReminderRecipientRole = "ASSIGNEE" | "REPORTING_MANAGER";
-export type NotificationKind = "FOLLOW_UP_DUE";
+export type ReminderRecipientRole = "ASSIGNEE" | "OWNER" | "REPORTING_MANAGER";
+export type NotificationKind =
+  | "FOLLOW_UP_DUE"
+  | "QUOTATION_EXPIRY"
+  | "QUOTATION_NO_RESPONSE";
 
 export type ReminderRuleItem = {
   id: string;
@@ -1310,7 +1316,7 @@ export type ServiceItem = {
   archivedAt: string | null;
   version: number;
   updatedAt: string;
-  usage: { packages: number; deals: number };
+  usage: { packages: number; deals: number; quotations: number };
   actions: { edit: boolean; archive: boolean; delete: boolean };
 };
 
@@ -1340,7 +1346,7 @@ export type ServicePackageItem = {
   archivedAt: string | null;
   version: number;
   updatedAt: string;
-  usage: { deals: number };
+  usage: { deals: number; quotations: number };
   actions: { edit: boolean; archive: boolean; delete: boolean };
 };
 
@@ -1352,6 +1358,10 @@ export type CatalogOption = {
   defaultFrequency: BillingInterval | null;
   currency: string;
   prices: CatalogPrice[];
+  /** Services: the catalog description (feature 19). */
+  description: string | null;
+  /** Packages: the contents in package order (feature 19). */
+  lines: { name: string; included: boolean; note: string | null }[] | null;
 };
 
 export type CatalogOptions = {
@@ -1417,4 +1427,262 @@ export type DealVatSplitRequest = {
   currency: string;
   amount: string;
   vatMode: VatMode;
+};
+
+// Quotations (feature 19). Mirrors sections 4.2 and 4.3 of plans/19-quotations.md.
+// Money is always a decimal string; the client never adds, multiplies or rounds it.
+export type QuotationStatus =
+  | "DRAFT"
+  | "SENT"
+  | "ACCEPTED"
+  | "REJECTED"
+  | "EXPIRED"
+  | "SUPERSEDED";
+
+export type QuotationLineTotals = {
+  net: string;
+  vat: string;
+  total: string;
+  /** Quantity times unit price, before the discount. */
+  gross: string;
+};
+
+export type QuotationTotals = {
+  /** The rate used, percent as text ("5.00"). */
+  vatRate: string;
+  /** In request order. */
+  lines: QuotationLineTotals[];
+  subtotal: string;
+  discountTotal: string;
+  vatAmount: string;
+  total: string;
+};
+
+export type QuotationIncludeLine = {
+  name: string;
+  included: boolean;
+  note: string | null;
+};
+
+export type QuotationLine = {
+  id: string;
+  kind: "SERVICE" | "PACKAGE" | "CUSTOM";
+  catalogId: string | null;
+  /** The linked item is archived now (display only). */
+  catalogArchived: boolean;
+  name: string;
+  description: string | null;
+  includes: QuotationIncludeLine[] | null;
+  quantity: string;
+  unitPrice: string;
+  vatMode: VatMode;
+  discount: string;
+  totals: QuotationLineTotals;
+};
+
+export type QuotationDealRef = {
+  id: string;
+  title: string;
+  ownerId: string;
+  ownerName: string;
+  accountId: string;
+  accountName: string;
+  archived: boolean;
+  /** The reader may open the deal (DEALS view and scope). */
+  canOpen: boolean;
+};
+
+export type QuotationListItem = {
+  id: string;
+  number: string;
+  version: number;
+  status: QuotationStatus;
+  deal: QuotationDealRef;
+  currency: string;
+  billingInterval: BillingInterval;
+  total: string;
+  /** YYYY-MM-DD. */
+  validUntil: string;
+  sentAt: string | null;
+  createdAt: string;
+  isLatest: boolean;
+};
+
+export type QuotationPerson = { id: string; name: string };
+
+export type QuotationDetail = QuotationListItem & {
+  attentionName: string | null;
+  terms: string | null;
+  vatRate: string;
+  subtotal: string;
+  discountTotal: string;
+  vatAmount: string;
+  items: QuotationLine[];
+  revisedFromId: string | null;
+  createdBy: QuotationPerson;
+  sentBy: QuotationPerson | null;
+  sentByEmail: boolean | null;
+  decidedAt: string | null;
+  decidedBy: QuotationPerson | null;
+  decisionNote: string | null;
+  expiredAt: string | null;
+  supersededAt: string | null;
+  /** A send lease is active. */
+  sending: boolean;
+  /** For If-Match. */
+  updatedAt: string;
+  actions: {
+    edit: boolean;
+    delete: boolean;
+    send: boolean;
+    markSent: boolean;
+    accept: boolean;
+    reject: boolean;
+    revise: boolean;
+    download: boolean;
+  };
+};
+
+export type DealQuotations = {
+  /** Every version, newest first. */
+  items: QuotationListItem[];
+  canCreate: boolean;
+};
+
+export type QuotationSendContact = {
+  id: string;
+  name: string;
+  email: string;
+  isPrimary: boolean;
+  isBillingContact: boolean;
+};
+
+export type QuotationSendOptions = {
+  mailConfigured: boolean;
+  contacts: QuotationSendContact[];
+  defaultContactIds: string[];
+  subject: string;
+  message: string;
+  senderEmail: string;
+};
+
+export type QuotationSettings = {
+  prefix: string;
+  validityDays: number;
+  terms: string | null;
+  emailSubject: string;
+  emailMessage: string;
+  /** Preview only ("QT-2026-0004"). */
+  nextNumber: string;
+  updatedAt: string | null;
+};
+
+export type SaveQuotationSettingsRequest = {
+  prefix: string;
+  validityDays: number;
+  terms: string | null;
+  emailSubject: string;
+  emailMessage: string;
+  /** The value read; a save after another save is a 409. */
+  updatedAt: string | null;
+};
+
+export type CompanyLogoInfo = {
+  contentType: "image/png" | "image/jpeg";
+  byteSize: number;
+  width: number;
+  height: number;
+  uploadedAt: string;
+};
+
+export type CompanySettings = {
+  legalName: string;
+  addressLines: string[];
+  trn: string | null;
+  phone: string | null;
+  email: string | null;
+  website: string | null;
+  /** Percent as text ("5.00"). */
+  vatRate: string;
+  /** Null when no logo is set. The image comes from GET /settings/company/logo. */
+  logo: CompanyLogoInfo | null;
+  updatedAt: string | null;
+};
+
+export type SaveCompanySettingsRequest = {
+  legalName: string;
+  addressLines: string[];
+  trn: string | null;
+  phone: string | null;
+  email: string | null;
+  website: string | null;
+  vatRate: string;
+  updatedAt: string | null;
+};
+
+export type QuotationSort =
+  | "number"
+  | "-number"
+  | "createdAt"
+  | "-createdAt"
+  | "validUntil"
+  | "-validUntil"
+  | "sentAt"
+  | "-sentAt";
+
+export type ListQuotationsParams = {
+  page?: number;
+  limit?: number;
+  search?: string;
+  /** Comma-separated statuses and owner ids (at most 6 and 50). */
+  statuses?: string;
+  ownerIds?: string;
+  versions?: "LATEST" | "ALL";
+  expiringWithinDays?: number;
+  sort?: QuotationSort;
+};
+
+/** What the editor sends for one line. A line with `id` keeps its catalog copy; `name` only on custom lines. */
+export type QuotationLineInput = {
+  id?: string;
+  serviceId?: string;
+  packageId?: string;
+  name?: string;
+  description?: string | null;
+  quantity: string;
+  unitPrice: string;
+  vatMode: VatMode;
+  discount?: string;
+};
+
+export type UpdateQuotationRequest = {
+  currency?: string;
+  billingInterval?: BillingInterval;
+  validUntil?: string;
+  attentionName?: string | null;
+  terms?: string | null;
+  /** Replaces every line; array order is the line order. */
+  items?: QuotationLineInput[];
+};
+
+export type PreviewQuotationTotalsRequest = {
+  currency: string;
+  lines: {
+    quantity: string;
+    unitPrice: string;
+    vatMode: VatMode;
+    discount?: string;
+  }[];
+};
+
+export type SendQuotationRequest = {
+  contactIds: string[];
+  subject: string;
+  message: string;
+  copyMe?: boolean;
+};
+
+export type DecideQuotationRequest = {
+  status: "ACCEPTED" | "REJECTED";
+  note?: string;
 };
