@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unused-vars */
 import { defaultCompanyProfile, parseCompanyProfile } from './company-profile';
 
 const valid = {
@@ -5,6 +6,7 @@ const valid = {
   addressLines: ['Office 1', 'Dubai'],
   trn: '100123456700003',
   phone: '+971501234567',
+  additionalPhones: ['+97141234567'],
   email: 'info@vista.test',
   website: 'https://vista.test',
 };
@@ -19,6 +21,7 @@ describe('parseCompanyProfile', () => {
       addressLines: [],
       trn: null,
       phone: null,
+      additionalPhones: [],
       email: null,
       website: null,
     });
@@ -30,6 +33,7 @@ describe('parseCompanyProfile', () => {
       addressLines: [],
       trn: null,
       phone: null,
+      additionalPhones: [],
       email: null,
       website: null,
     });
@@ -57,8 +61,31 @@ describe('parseCompanyProfile', () => {
     ['a blank website', { ...valid, website: '  ' }],
     ['a website over 200', { ...valid, website: 'x'.repeat(201) }],
     ['a numeric trn', { ...valid, trn: 100123456700003 }],
+    [
+      'three additional phones',
+      {
+        ...valid,
+        additionalPhones: ['+971501111111', '+971502222222', '+971503333333'],
+      },
+    ],
+    [
+      'an additional phone without +',
+      { ...valid, additionalPhones: ['971501234567'] },
+    ],
+    [
+      'additional phones not an array',
+      { ...valid, additionalPhones: '+971501234567' },
+    ],
   ])('refuses %s', (_name, value) => {
     expect(parseCompanyProfile(value)).toBeNull();
+  });
+
+  it('reads a stored profile without additional phones as none', () => {
+    const { additionalPhones: _extra, ...old } = valid;
+    expect(parseCompanyProfile(old)).toEqual({
+      ...valid,
+      additionalPhones: [],
+    });
   });
 
   it('accepts four address lines of 120 characters', () => {

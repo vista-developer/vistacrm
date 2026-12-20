@@ -99,18 +99,49 @@ export const quotationsApi = baseApi.injectEndpoints({
         { type: "Quotation", id: `SEND-${id}` },
       ],
     }),
-    createQuotation: builder.mutation<QuotationDetail, string>({
-      query: (dealId) => ({
+    /** No `templateId`: the default template. */
+    createQuotation: builder.mutation<
+      QuotationDetail,
+      { dealId: string; templateId?: string }
+    >({
+      query: ({ dealId, templateId }) => ({
         url: `/deals/${dealId}/quotations`,
         method: "POST",
-        body: {},
+        body: templateId ? { templateId } : {},
       }),
-      invalidatesTags: (_result, _error, dealId) => [
+      invalidatesTags: (_result, _error, { dealId }) => [
         LIST,
         dealTag(dealId),
         QUOTATIONS_SETTING,
+        { type: "QuotationTemplate" as const, id: "LIST" },
         ...CATALOG_USAGE,
       ],
+    }),
+    /** Draft only. Replaces the introduction, scope and terms with the template's. */
+    applyQuotationTemplate: builder.mutation<
+      QuotationDetail,
+      {
+        id: string;
+        dealId: string;
+        /** The `updatedAt` last read (If-Match). */
+        version: string;
+        templateId: string;
+      }
+    >({
+      query: ({ id, version, templateId }) => ({
+        url: `/quotations/${id}/template`,
+        method: "PUT",
+        headers: ifMatch(version),
+        body: { templateId },
+      }),
+      invalidatesTags: (_result, error, { id, dealId }) =>
+        error
+          ? []
+          : [
+              ...afterChange(id, dealId),
+              { type: "BrandImage" as const, id: "LIST" },
+              { type: "QuotationTemplate" as const, id: "LIST" },
+            ],
     }),
     updateQuotation: builder.mutation<
       QuotationDetail,
@@ -246,6 +277,7 @@ export const {
   usePreviewQuotationTotalsQuery,
   useQuotationSendOptionsQuery,
   useCreateQuotationMutation,
+  useApplyQuotationTemplateMutation,
   useUpdateQuotationMutation,
   useDeleteQuotationMutation,
   useReviseQuotationMutation,

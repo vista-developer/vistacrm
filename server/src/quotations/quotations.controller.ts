@@ -24,6 +24,8 @@ import { PermissionModule } from '../generated/prisma/client';
 import { QuotationSettingsDto } from '../settings/dto/quotation-settings.dto';
 import { ListQuotationsDto } from './dto/list-quotations.dto';
 import {
+  ApplyQuotationTemplateDto,
+  CreateQuotationDto,
   DecideQuotationDto,
   PreviewQuotationTotalsDto,
   SendQuotationDto,
@@ -122,6 +124,18 @@ export class QuotationsController {
     return this.quotations.update(user, id, dto, version);
   }
 
+  @Put('quotations/:id/template')
+  @HttpCode(200)
+  @RequirePermission(Q, 'edit')
+  applyTemplate(
+    @CurrentUser() user: AuthUser,
+    @Param('id', UUID) id: string,
+    @Body() dto: ApplyQuotationTemplateDto,
+    @Headers('if-match') version?: string,
+  ): Promise<QuotationDetail> {
+    return this.quotations.applyTemplate(user, id, dto, version);
+  }
+
   @Delete('quotations/:id')
   @HttpCode(200)
   @RequirePermission(Q, 'delete')
@@ -194,10 +208,9 @@ export class QuotationsController {
   create(
     @CurrentUser() user: AuthUser,
     @Param('dealId', UUID) dealId: string,
-    @Body() dto: EmptyBodyDto,
+    @Body() dto: CreateQuotationDto,
   ): Promise<QuotationDetail> {
-    void dto;
-    return this.quotations.create(user, dealId);
+    return this.quotations.create(user, dealId, dto);
   }
 
   @Get('settings/quotations')

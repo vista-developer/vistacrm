@@ -3,6 +3,7 @@
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Cancel01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { Detail, DetailList } from "@/components/common/DetailFields";
+import { RichBlocksView } from "@/components/documents/RichBlocksView";
 import { QuotationTotals } from "@/components/quotations/QuotationTotals";
 import {
   Table,
@@ -18,7 +19,7 @@ import { formatDay } from "@/lib/deals";
 import { formatMoneyExact } from "@/lib/money";
 import { sameVatMode, totalsFromServer } from "@/lib/quotation-draft";
 import { cn } from "@/lib/utils";
-import type { QuotationDetail } from "@/types";
+import type { QuotationDetail, TemplateBlock } from "@/types";
 
 const HEAD = "h-10 text-xs font-medium text-muted-foreground";
 
@@ -28,6 +29,7 @@ const HEAD = "h-10 text-xs font-medium text-muted-foreground";
  */
 export function QuotationReadOnly({ quotation }: { quotation: QuotationDetail }) {
   const dayOf = useInstantDay();
+  const doc = quotation.document;
   const money = (amount: string) => formatMoneyExact(amount, quotation.currency);
   const status: { label: string; value: string }[] = [
     {
@@ -72,6 +74,16 @@ export function QuotationReadOnly({ quotation }: { quotation: QuotationDetail })
           </time>
         </Detail>
         <Detail label="Attention">{quotation.attentionName}</Detail>
+        {doc ? (
+          <>
+            <Detail label="Template">
+              {doc.template.name}
+              {doc.template.archived ? " (archived)" : ""}
+            </Detail>
+            <Detail label="Service title">{doc.serviceTitle}</Detail>
+            <Detail label="Contract period">{doc.contractPeriod}</Detail>
+          </>
+        ) : null}
       </DetailList>
 
       <section aria-label="Lines" className="grid gap-3">
@@ -161,14 +173,24 @@ export function QuotationReadOnly({ quotation }: { quotation: QuotationDetail })
       </section>
 
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <section aria-label="Terms" className="grid content-start gap-1.5">
-          <h3 className="text-sm font-medium">Terms</h3>
-          {quotation.terms ? (
-            <p className="text-sm whitespace-pre-line">{quotation.terms}</p>
+        <div className="grid content-start gap-6">
+          {doc ? (
+            <>
+              <TextBlocks title="Introduction" blocks={doc.intro} />
+              <TextBlocks title="Scope" blocks={doc.scope} />
+              <TextBlocks title="Terms" blocks={doc.terms} emptyText="No terms" />
+            </>
           ) : (
-            <p className="text-sm text-muted-foreground">No terms</p>
+            <section aria-label="Terms" className="grid content-start gap-1.5">
+              <h3 className="text-sm font-medium">Terms</h3>
+              {quotation.terms ? (
+                <p className="text-sm whitespace-pre-line">{quotation.terms}</p>
+              ) : (
+                <p className="text-sm text-muted-foreground">No terms</p>
+              )}
+            </section>
           )}
-        </section>
+        </div>
         <QuotationTotals
           totals={totalsFromServer(quotation)}
           currency={quotation.currency}
@@ -188,5 +210,29 @@ export function QuotationReadOnly({ quotation }: { quotation: QuotationDetail })
         </dl>
       </section>
     </div>
+  );
+}
+
+/** One text of the snapshot, as it was saved or sent. Nothing shows for a section the template left out. */
+function TextBlocks({
+  title,
+  blocks,
+  emptyText,
+}: {
+  title: string;
+  blocks: TemplateBlock[] | null;
+  emptyText?: string;
+}) {
+  if (blocks === null) return null;
+  if (blocks.length === 0 && !emptyText) return null;
+  return (
+    <section aria-label={title} className="grid content-start gap-1.5">
+      <h3 className="text-sm font-medium">{title}</h3>
+      {blocks.length > 0 ? (
+        <RichBlocksView blocks={blocks} />
+      ) : (
+        <p className="text-sm text-muted-foreground">{emptyText}</p>
+      )}
+    </section>
   );
 }

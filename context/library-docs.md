@@ -53,8 +53,13 @@ Short, verified notes on installed libraries. Add a section after reading the in
 ## Socket.IO
 - Same `CLIENT_URL` origin allowlist as HTTP CORS; authenticate with the access token, fall back to the access cookie; client retries with capped backoff.
 
-## pdfkit
-- Server-side only; build a shared renderer for quotation and proforma (header, company profile/TRN, line items, VAT, totals, terms, bank details). Embed fonts needed for the chosen language; render the "PROFORMA - NOT A TAX INVOICE" label on proformas.
+## puppeteer (headless Chromium PDF, feature 19a)
+- Replaced pdfkit (developer decision, 2026-12-19). `server/src/document-html/` builds the HTML: everything escaped, strict CSP, no scripts, links or remote URLs, images and fonts as data URIs. `server/src/pdf/chromium-pool.ts` prints it. The same HTML is stored at send for the 19b customer page. Proformas (20) reuse it and add the "PROFORMA - NOT A TAX INVOICE" label.
+- One shared browser, loaded through `createRequire`. JavaScript is off and every non-`data:` request is aborted. 2 renders at once, a queue of 20 with a 20 s wait (`PdfBusyError` → 503), a 30 s render timeout, a fresh context per render closed in `finally`, recycle after 200 renders, idle close, recovery on `disconnected`. Never render inside a DB transaction.
+- Print layout (verified with Chromium 160, 2026-12-20): a `position: fixed` element is placed against the page box including the margin, so the footer uses `bottom: 9mm`. Content cannot paint into the page margin. `counter(page)` and `counter(pages)` work in `@page` margin boxes. The cover uses `@page :first { margin: 0 }`.
+- Env: `PUPPETEER_CACHE_DIR`, `PUPPETEER_EXECUTABLE_PATH`, and `PDF_CHROMIUM_NO_SANDBOX=true` only inside containers. Chromium (~150 MB) downloads in puppeteer's postinstall. Linux needs the usual Chromium shared libraries.
+- Fonts: Noto Sans Regular and Bold in `server/assets/fonts/` with `OFL.txt`. Arabic shaping is not promised.
+- Debug: open a PDF in Chrome's viewer with `#page=N&view=Fit&toolbar=0` to look at one page.
 
 ## nodemailer
 - Target: transport from company `MAIL` setting (SMTP credentials stored encrypted, never returned by ordinary reads). Wrap sends with timeouts and record failures on the reminder/send record.

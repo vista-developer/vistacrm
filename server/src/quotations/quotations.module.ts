@@ -1,11 +1,13 @@
 import { Module } from '@nestjs/common';
 import { ActivitiesModule } from '../activities/activities.module';
 import { AuditModule } from '../audit/audit.module';
+import { BrandingModule } from '../branding/branding.module';
 import { CatalogModule } from '../catalog/catalog.module';
 import { ContactsModule } from '../contacts/contacts.module';
 import { DealsModule } from '../deals/deals.module';
 import { MailModule } from '../mail/mail.module';
 import { PdfModule } from '../pdf/pdf.module';
+import { QuotationTemplatesModule } from '../quotation-templates/quotation-templates.module';
 import { RemindersModule } from '../reminders/reminders.module';
 import { SettingsModule } from '../settings/settings.module';
 import { StorageModule } from '../storage/storage.module';
@@ -27,11 +29,13 @@ import { QuotationsService } from './quotations.service';
   imports: [
     ActivitiesModule,
     AuditModule,
+    BrandingModule,
     CatalogModule,
     ContactsModule,
     DealsModule,
     MailModule,
     PdfModule,
+    QuotationTemplatesModule,
     RemindersModule,
     SettingsModule,
     StorageModule,

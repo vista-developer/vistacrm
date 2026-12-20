@@ -1,4 +1,5 @@
 import {
+  UnprocessableEntityException,
   BadGatewayException,
   BadRequestException,
   ConflictException,
@@ -15,6 +16,7 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { BrandingService } from '../branding/branding.service';
 import { ActivitiesService } from '../activities/activities.service';
 import { AuditService } from '../audit/audit.service';
 import type {
@@ -31,7 +33,12 @@ import type { CatalogSnapshots } from '../catalog/catalog.types';
 import { hasPermission } from '../common/authorization/has-permission';
 import { isInScope, ownerScope } from '../common/authorization/owner-scope';
 import { addLocalDays, companyClock, companyDay } from '../common/company-time';
-import { DEFAULT_TX_OPTIONS } from '../common/constants';
+import {
+  DEFAULT_TX_OPTIONS,
+  QUOTATION_NUMBER_ATTEMPTS,
+  QUOTATION_NUMBER_MAX,
+  QUOTATION_PDF_MAX_BYTES,
+} from '../common/constants';
 import { hasCode, isDeadlock, p2002Targets } from '../common/db-helpers';
 import {
   describeError,
@@ -42,16 +49,26 @@ import { fieldError } from '../common/errors/field-error';
 import type { AuthUser } from '../common/types/auth-user';
 import type { Paginated } from '../common/types/paginated';
 import { ContactsService } from '../contacts/contacts.service';
+import {
+  readQuotationContent,
+  type QuotationContent,
+} from '../document-html/content';
 import { DealsService } from '../deals/deals.service';
 import type { QuotationDealFacts } from '../deals/deals.types';
-import { PermissionModule, Prisma } from '../generated/prisma/client';
+import {
+  PermissionModule,
+  Prisma,
+  type BrandImageKind,
+} from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
 import {
   fillPlaceholders,
   quotationEmail,
 } from '../mail/templates/quotation.template';
-import { longDate } from '../pdf/pdf-format';
+import { longDate } from '../document-html/format';
 import { PdfService } from '../pdf/pdf.service';
+import { QuotationTemplatesService } from '../quotation-templates/quotation-templates.service';
+import { copyForRevision } from '../quotation-templates/quotation-snapshot';
 import { PrismaService } from '../prisma/prisma.service';
 import { currencyDecimals } from '../settings/currencies';
 import type { QuotationSettingsDto } from '../settings/dto/quotation-settings.dto';
@@ -65,19 +82,30 @@ import {
 import { StoredContentRegistry } from '../storage/stored-content.registry';
 import type { ListQuotationsDto } from './dto/list-quotations.dto';
 import type {
+  ApplyQuotationTemplateDto,
+  CreateQuotationDto,
   DecideQuotationDto,
   PreviewQuotationTotalsDto,
   QuotationLineDto,
   SendQuotationDto,
   UpdateQuotationDto,
 } from './dto/quotation-fields.dto';
+import {
+  applyOverrides,
+  documentView,
+  imagesOf,
+  pdfFileName,
+  SLOT_KIND,
+  withLegacyTerms,
+} from './quotation-content';
+import type { DocumentView } from '../document-html/types';
 import { buildQuotationDocument } from './quotation-document';
 import {
   allocateNumberValue,
   formatNumber,
   peekNumberValue,
   periodOf,
-} from './quotation-number';
+} from '../common/numbering';
 import {
   MSG_FROZEN,
   MSG_OTHER_ACCEPTED,
@@ -129,7 +157,13 @@ const MSG_CATALOG_ON_OLD_LINE = 'A catalog item can only be set on a new line';
 const MSG_CURRENCY = 'Choose one of the active currencies';
 const MSG_PAST_DATE = 'Choose today or a later date';
 const MSG_RECIPIENT = "One of these contacts can't receive this quotation";
-const MSG_NUMBER_TAKEN = 'This number is already used. Try again';
+const MSG_NUMBER_TAKEN =
+  'The next quotation number is already used. Change the numbering in Settings > Quotations';
+const MSG_NUMBER_LONG =
+  'The quotation number is too long. Shorten the numbering in Settings > Quotations';
+const MSG_PDF_TOO_LARGE =
+  'The PDF is larger than 15 MB. Use smaller images in the template';
+const MSG_CONTENT_DAMAGED = 'The quotation document could not be read';
 const MSG_LOAD_FAILED = 'Failed to load quotations';
 const MSG_SAVE_FAILED = 'Failed to save the quotation';
 const MSG_SETTINGS_FAILED = 'Failed to load the quotation settings';
@@ -144,7 +178,7 @@ const DEAL_SELECT = {
   archivedAt: true,
   primaryContactId: true,
   owner: { select: { name: true } },
-  account: { select: { id: true, name: true } },
+  account: { select: { id: true, name: true, city: true, country: true } },
   stage: { select: { type: true } },
   quotations: { select: { version: true, status: true } },
 } satisfies Prisma.DealSelect;
@@ -169,6 +203,11 @@ const FULL = {
   dealId: true,
   attentionName: true,
   terms: true,
+  templateId: true,
+  content: true,
+  htmlStorageKey: true,
+  template: { select: { archivedAt: true } },
+  images: { select: { slot: true, brandImageId: true } },
   vatRate: true,
   subtotal: true,
   discountTotal: true,
@@ -363,6 +402,8 @@ export class QuotationsService implements OnModuleInit {
     private readonly settings: SettingsService,
     private readonly activities: ActivitiesService,
     private readonly pdf: PdfService,
+    private readonly templates: QuotationTemplatesService,
+    private readonly branding: BrandingService,
     private readonly mail: MailService,
     private readonly cleanup: FileCleanupService,
     private readonly stored: StoredContentRegistry,
@@ -378,7 +419,9 @@ export class QuotationsService implements OnModuleInit {
       key: 'quotations',
       isUsed: async (storageKey) =>
         (await this.prisma.quotation.findFirst({
-          where: { pdfStorageKey: storageKey },
+          where: {
+            OR: [{ pdfStorageKey: storageKey }, { htmlStorageKey: storageKey }],
+          },
           select: { id: true },
         })) !== null,
     });
@@ -584,16 +627,11 @@ export class QuotationsService implements OnModuleInit {
         select: FULL,
       });
       if (!row) throw new NotFoundException(MSG_NOT_FOUND);
-      const filename = `${row.number}-v${row.version}.pdf`;
+      const filename = pdfFileName(row.number, row.version);
       this.logger.log(`[quotations:pdf] actor=${user.id} quotation=${id}`);
       if (row.status === 'DRAFT') {
-        const document = await this.documentOf(user, row, true);
-        return {
-          content: await this.pdf.renderSalesDocument(document, {
-            compress: true,
-          }),
-          filename,
-        };
+        const { pdf } = await this.renderRow(user, row, true);
+        return { content: pdf, filename };
       }
       if (row.pdfStorageKey === null) {
         this.logger.error(`[quotations:pdf] no stored pdf quotation=${id}`);
@@ -637,19 +675,36 @@ export class QuotationsService implements OnModuleInit {
 
   private async withNextNumber(
     user: AuthUser,
-    read: Omit<QuotationSettings, 'nextNumber'>,
+    read: Omit<QuotationSettings, 'nextNumber' | 'nextSequence'>,
   ): Promise<QuotationSettings> {
-    const period = periodOf(new Date(), user.company.timezone);
+    const now = new Date();
+    const period = periodOf(now, user.company.timezone, read.resetEvery);
     const value = await peekNumberValue(this.prisma, user.companyId, period);
-    return { ...read, nextNumber: formatNumber(read.prefix, period, value) };
+    return {
+      ...read,
+      nextSequence: value,
+      nextNumber: formatNumber(
+        {
+          pattern: read.numberPattern,
+          prefix: read.prefix,
+          digits: read.sequenceDigits,
+        },
+        companyDay(now, user.company.timezone),
+        value,
+      ),
+    };
   }
 
   // --- writes ----------------------------------------------------------------
 
-  async create(user: AuthUser, dealId: string): Promise<QuotationDetail> {
+  async create(
+    user: AuthUser,
+    dealId: string,
+    dto: CreateQuotationDto,
+  ): Promise<QuotationDetail> {
     try {
       const detail = await this.write((tx) =>
-        this.createWithin(tx, user, dealId),
+        this.createWithin(tx, user, dealId, dto.templateId ?? null),
       );
       this.logger.log(
         `[quotations:create] actor=${user.id} quotation=${detail.id}`,
@@ -664,6 +719,7 @@ export class QuotationsService implements OnModuleInit {
     tx: Prisma.TransactionClient,
     user: AuthUser,
     dealId: string,
+    templateId: string | null,
   ): Promise<QuotationDetail> {
     const companyId = user.companyId;
     const deal = await this.deals.lockForQuotation(tx, user, dealId);
@@ -686,19 +742,20 @@ export class QuotationsService implements OnModuleInit {
         ? null
         : await this.contacts.visibleName(user, deal.primaryContactId);
 
-    const period = periodOf(now, user.company.timezone);
-    let number: string | null = null;
-    for (let attempt = 0; attempt < 2 && number === null; attempt += 1) {
-      const value = await allocateNumberValue(tx, companyId, period);
-      const candidate = formatNumber(setting.prefix, period, value);
-      const taken = await tx.quotation.findFirst({
-        where: { companyId, number: candidate },
-        select: { id: true },
-      });
-      if (taken === null) number = candidate;
-    }
-    if (number === null) throw new ConflictException(MSG_NUMBER_TAKEN);
+    // The template row, then its images, are share-locked here (plan 19a, 5.5).
+    const snapshot = await this.templates.snapshotFor(tx, user, templateId, {
+      billingInterval: deal.billingInterval,
+      currency: deal.currency,
+      keepFields: null,
+    });
 
+    const number = await this.takeNumber(
+      tx,
+      user,
+      setting,
+      snapshot.numberPrefix,
+      now,
+    );
     const validUntil = addLocalDays(today, setting.validityDays);
     const created = await tx.quotation.create({
       data: {
@@ -710,7 +767,8 @@ export class QuotationsService implements OnModuleInit {
         billingInterval: deal.billingInterval,
         validUntil: toDate(validUntil),
         attentionName,
-        terms: setting.terms,
+        templateId: snapshot.templateId,
+        content: snapshot.content,
         vatRate: rate,
         subtotal: totals.subtotal,
         discountTotal: totals.discountTotal,
@@ -721,6 +779,15 @@ export class QuotationsService implements OnModuleInit {
       select: { id: true },
     });
     await this.insertItems(tx, companyId, created.id, lines, totals, rate);
+    await this.insertImages(
+      tx,
+      companyId,
+      created.id,
+      (Object.keys(SLOT_KIND) as (keyof typeof SLOT_KIND)[]).flatMap((slot) => {
+        const imageId = snapshot.images[slot];
+        return imageId === null ? [] : [{ slot: SLOT_KIND[slot], imageId }];
+      }),
+    );
     await this.audit.record(tx, user, [
       {
         action: 'quotation.created',
@@ -734,10 +801,70 @@ export class QuotationsService implements OnModuleInit {
           total: totals.total,
           lines: lines.map(auditLine),
           revisedFromId: null,
+          templateId: snapshot.templateId,
         },
       },
     ]);
     return this.readWithin(tx, user, created.id);
+  }
+
+  /**
+   * The next free number: one counter per company and period, shared by every
+   * prefix. A value whose formatted number is already used is skipped.
+   */
+  private async takeNumber(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    setting: {
+      prefix: string;
+      numberPattern: string;
+      sequenceDigits: number;
+      resetEvery: 'YEAR' | 'MONTH' | 'NEVER';
+    },
+    templatePrefix: string | null,
+    now: Date,
+  ): Promise<string> {
+    const companyId = user.companyId;
+    const day = companyDay(now, user.company.timezone);
+    const period = periodOf(now, user.company.timezone, setting.resetEvery);
+    for (let attempt = 0; attempt < QUOTATION_NUMBER_ATTEMPTS; attempt += 1) {
+      const value = await allocateNumberValue(tx, companyId, period);
+      const candidate = formatNumber(
+        {
+          pattern: setting.numberPattern,
+          prefix: templatePrefix ?? setting.prefix,
+          digits: setting.sequenceDigits,
+        },
+        day,
+        value,
+      );
+      if (candidate.length > QUOTATION_NUMBER_MAX) {
+        throw new ConflictException(MSG_NUMBER_LONG);
+      }
+      const taken = await tx.quotation.findFirst({
+        where: { companyId, number: candidate },
+        select: { id: true },
+      });
+      if (taken === null) return candidate;
+    }
+    throw new ConflictException(MSG_NUMBER_TAKEN);
+  }
+
+  private async insertImages(
+    tx: Prisma.TransactionClient,
+    companyId: string,
+    quotationId: string,
+    images: { slot: BrandImageKind; imageId: string }[],
+  ): Promise<void> {
+    if (images.length === 0) return;
+    await tx.quotationImage.createMany({
+      data: images.map((image) => ({
+        quotationId,
+        companyId,
+        slot: image.slot,
+        brandImageId: image.imageId,
+      })),
+    });
   }
 
   /** One line from the deal's catalog link, or a custom line named after the deal. */
@@ -859,7 +986,22 @@ export class QuotationsService implements OnModuleInit {
     const validUntil = dto.validUntil ?? dateOnly(row.validUntil);
     const attentionName =
       dto.attentionName === undefined ? row.attentionName : dto.attentionName;
-    const terms = dto.terms === undefined ? row.terms : dto.terms;
+    const stored = readQuotationContent(row.content);
+    if (stored === null) {
+      this.logger.error(
+        `[quotations:update] content unreadable quotation=${id}`,
+      );
+      throw new InternalServerErrorException(MSG_CONTENT_DAMAGED);
+    }
+    const overridden = applyOverrides(stored, dto);
+    // Packages are priced for the interval and currency the draft has now.
+    const content = await this.templates.refreshPackages(
+      tx,
+      companyId,
+      overridden.content,
+      billingInterval,
+      currency,
+    );
 
     await tx.quotationItem.deleteMany({ where: { quotationId: id } });
     await this.insertItems(tx, companyId, id, lines, totals, rate);
@@ -870,7 +1012,7 @@ export class QuotationsService implements OnModuleInit {
         billingInterval,
         validUntil: toDate(validUntil),
         attentionName,
-        terms,
+        content: content,
         vatRate: rate,
         subtotal: totals.subtotal,
         discountTotal: totals.discountTotal,
@@ -895,7 +1037,19 @@ export class QuotationsService implements OnModuleInit {
     note('billingInterval', row.billingInterval, billingInterval);
     note('validUntil', dateOnly(row.validUntil), validUntil);
     note('attentionName', row.attentionName, attentionName);
-    note('terms', row.terms, terms);
+    note(
+      'serviceTitle',
+      stored.fields.serviceTitle,
+      content.fields.serviceTitle,
+    );
+    note(
+      'contractPeriod',
+      stored.fields.contractPeriod,
+      content.fields.contractPeriod,
+    );
+    if (overridden.changed.length > 0) {
+      after.changedSections = overridden.changed;
+    }
     note(
       'lines',
       row.items.map(storedLine).map(auditLine),
@@ -908,6 +1062,87 @@ export class QuotationsService implements OnModuleInit {
       ]);
     }
     return this.readWithin(tx, user, id);
+  }
+
+  /**
+   * Changes the template of a draft: its copy of the template, packages and
+   * images are replaced; the lines, dates, currency and attention stay. The
+   * service title and contract period stay when the quotation has them.
+   */
+  async applyTemplate(
+    user: AuthUser,
+    id: string,
+    dto: ApplyQuotationTemplateDto,
+    ifMatch: string | undefined,
+  ): Promise<QuotationDetail> {
+    if (ifMatch === undefined) {
+      throw new HttpException(
+        MSG_VERSION_REQUIRED,
+        HttpStatus.PRECONDITION_REQUIRED,
+      );
+    }
+    try {
+      const detail = await this.write(async (tx) => {
+        const { row, facts } = await this.lockSeries(tx, user, id);
+        if (!sameVersion(ifMatch, row.updatedAt)) {
+          throw new PreconditionFailedException(MSG_VERSION);
+        }
+        assertCanEdit(facts);
+        const stored = readQuotationContent(row.content);
+        if (stored === null) {
+          throw new InternalServerErrorException(MSG_CONTENT_DAMAGED);
+        }
+        const snapshot = await this.templates.snapshotFor(
+          tx,
+          user,
+          dto.templateId,
+          {
+            billingInterval: row.billingInterval,
+            currency: row.currency,
+            keepFields: stored.fields,
+          },
+        );
+        await tx.quotationImage.deleteMany({
+          where: { quotationId: id, slot: { not: 'LOGO' } },
+        });
+        await this.insertImages(
+          tx,
+          user.companyId,
+          id,
+          (Object.keys(SLOT_KIND) as (keyof typeof SLOT_KIND)[]).flatMap(
+            (slot) => {
+              const imageId = snapshot.images[slot];
+              return imageId === null
+                ? []
+                : [{ slot: SLOT_KIND[slot], imageId }];
+            },
+          ),
+        );
+        await tx.quotation.update({
+          where: { id },
+          data: {
+            templateId: snapshot.templateId,
+            content: snapshot.content,
+          },
+          select: { id: true },
+        });
+        await this.audit.record(tx, user, [
+          {
+            action: 'quotation.updated',
+            entityId: id,
+            before: { templateId: row.templateId },
+            after: { templateId: snapshot.templateId },
+          },
+        ]);
+        return this.readWithin(tx, user, id);
+      });
+      this.logger.log(
+        `[quotations:changeTemplate] actor=${user.id} quotation=${id}`,
+      );
+      return detail;
+    } catch (error) {
+      throw this.fail('changeTemplate', error, MSG_SAVE_FAILED);
+    }
   }
 
   /** The whole replacement line list of a draft: kept lines, new catalog lines, custom lines. */
@@ -1084,6 +1319,7 @@ export class QuotationsService implements OnModuleInit {
         const lines = row.items.map(storedLine);
         const totals = quotationTotals(lines, rate, row.currency);
         const version = facts.latestVersion + 1;
+        const copy = await this.copyOfDocument(tx, user, row);
         const created = await tx.quotation.create({
           data: {
             companyId,
@@ -1094,7 +1330,8 @@ export class QuotationsService implements OnModuleInit {
             billingInterval: row.billingInterval,
             validUntil: toDate(validUntil),
             attentionName: row.attentionName,
-            terms: row.terms,
+            templateId: copy.templateId,
+            content: copy.content,
             vatRate: rate,
             subtotal: totals.subtotal,
             discountTotal: totals.discountTotal,
@@ -1113,11 +1350,13 @@ export class QuotationsService implements OnModuleInit {
           totals,
           rate,
         );
+        await this.insertImages(tx, user.companyId, created.id, copy.images);
         await this.audit.record(tx, user, [
           {
             action: 'quotation.created',
             entityId: created.id,
             after: {
+              templateId: copy.templateId,
               number: row.number,
               version,
               currency: row.currency,
@@ -1138,6 +1377,51 @@ export class QuotationsService implements OnModuleInit {
     } catch (error) {
       throw this.fail('revise', error, MSG_SAVE_FAILED);
     }
+  }
+
+  /**
+   * The document a revision starts from: the content of the version revised
+   * (frozen reset) with its template and images, except the logo. A version
+   * sent before plan 19a has no content: it starts from the default template
+   * with its old terms as paragraphs.
+   */
+  private async copyOfDocument(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    row: FullRow,
+  ): Promise<{
+    templateId: string | null;
+    content: QuotationContent;
+    images: { slot: BrandImageKind; imageId: string }[];
+  }> {
+    const stored = readQuotationContent(row.content);
+    if (stored !== null) {
+      return {
+        templateId: row.templateId,
+        content: copyForRevision(stored),
+        images: row.images
+          .filter((image) => image.slot !== 'LOGO')
+          .map((image) => ({ slot: image.slot, imageId: image.brandImageId })),
+      };
+    }
+    if (row.content !== null) {
+      throw new InternalServerErrorException(MSG_CONTENT_DAMAGED);
+    }
+    const snapshot = await this.templates.snapshotFor(tx, user, null, {
+      billingInterval: row.billingInterval,
+      currency: row.currency,
+      keepFields: null,
+    });
+    return {
+      templateId: snapshot.templateId,
+      content: withLegacyTerms(snapshot.content, row.terms),
+      images: (Object.keys(SLOT_KIND) as (keyof typeof SLOT_KIND)[]).flatMap(
+        (slot) => {
+          const imageId = snapshot.images[slot];
+          return imageId === null ? [] : [{ slot: SLOT_KIND[slot], imageId }];
+        },
+      ),
+    };
   }
 
   async decide(
@@ -1228,7 +1512,7 @@ export class QuotationsService implements OnModuleInit {
       throw new ServiceUnavailableException(MSG_NO_MAIL);
     }
     // Set once the clean-up row exists: from then on a failure must settle it.
-    let reserved: string | null = null;
+    const reserved: string[] = [];
     let lease: Date | null = null;
     try {
       // Step A.
@@ -1246,21 +1530,32 @@ export class QuotationsService implements OnModuleInit {
       const resend = row.status === 'SENT';
       let content: Buffer;
       let key = row.pdfStorageKey;
+      let htmlKey: string | null = row.htmlStorageKey;
       if (resend) {
         if (key === null) {
           throw new InternalServerErrorException(MSG_PDF_MISSING);
         }
         content = await this.readStored(key, id);
       } else {
-        const document = await this.documentOf(user, row, false);
-        content = await this.pdf.renderSalesDocument(document, {
-          compress: true,
-        });
-        key = `documents/${user.companyId}/quotation/${id}/${randomUUID()}.pdf`;
+        const rendered = await this.renderRow(user, row, false);
+        content = rendered.pdf;
+        if (content.length > QUOTATION_PDF_MAX_BYTES) {
+          throw new UnprocessableEntityException(MSG_PDF_TOO_LARGE);
+        }
+        const base = `documents/${user.companyId}/quotation/${id}/${randomUUID()}`;
+        key = `${base}.pdf`;
+        htmlKey = `${base}.html`;
         await this.cleanup.expect(key);
-        reserved = key;
+        reserved.push(key);
+        await this.cleanup.expect(htmlKey);
+        reserved.push(htmlKey);
         try {
           await this.storage.save(key, content, 'application/pdf');
+          await this.storage.save(
+            htmlKey,
+            Buffer.from(rendered.html, 'utf8'),
+            'text/html',
+          );
         } catch (error) {
           this.logger.error(
             `[quotations:${method}] storage write failed quotation=${id}: ${describeStorageError(error)}`,
@@ -1276,6 +1571,7 @@ export class QuotationsService implements OnModuleInit {
       const detail = await this.write((tx) =>
         this.settleWithin(tx, user, id, {
           key: resend ? null : key,
+          htmlKey: resend ? null : htmlKey,
           lease: resend ? null : lease,
           byEmail: dto !== null,
           resend,
@@ -1350,10 +1646,12 @@ export class QuotationsService implements OnModuleInit {
         select: { id: true },
       });
     }
+    const frozen = await this.freeze(tx, user, row);
     const lease = new Date();
     await tx.quotation.update({
       where: { id },
       data: {
+        content: frozen,
         vatRate: rate,
         subtotal: totals.subtotal,
         discountTotal: totals.discountTotal,
@@ -1364,6 +1662,62 @@ export class QuotationsService implements OnModuleInit {
       select: { id: true },
     });
     return { lease, emails, recipients };
+  }
+
+  /**
+   * Step A of a send: the content gets today's seller, client and date, its
+   * packages are priced again, and the logo row points at the current logo.
+   */
+  private async freeze(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    row: FullRow,
+  ): Promise<QuotationContent> {
+    const companyId = user.companyId;
+    const stored = readQuotationContent(row.content);
+    if (stored === null) {
+      this.logger.error(
+        `[quotations:send] content unreadable quotation=${row.id}`,
+      );
+      throw new InternalServerErrorException(MSG_CONTENT_DAMAGED);
+    }
+    const priced = await this.templates.refreshPackages(
+      tx,
+      companyId,
+      stored,
+      row.billingInterval,
+      row.currency,
+    );
+    const [profile, logoId] = await Promise.all([
+      this.settings.companyProfile(companyId, tx),
+      this.settings.currentLogoImageId(companyId, tx),
+    ]);
+    // The logo image is share-locked so it cannot be deleted before the send settles.
+    const logo =
+      logoId === null
+        ? null
+        : await this.branding.lockLogoWithin(tx, companyId, logoId);
+    await tx.quotationImage.deleteMany({
+      where: { quotationId: row.id, slot: 'LOGO' },
+    });
+    await this.insertImages(
+      tx,
+      companyId,
+      row.id,
+      logo === null ? [] : [{ slot: 'LOGO', imageId: logo }],
+    );
+    return {
+      ...priced,
+      frozen: {
+        seller: { ...profile, addressLines: [...profile.addressLines] },
+        client: {
+          name: row.deal.account.name,
+          city: row.deal.account.city,
+          country: row.deal.account.country,
+        },
+        issuedOn: companyDay(new Date(), user.company.timezone),
+      },
+    };
   }
 
   private async email(
@@ -1382,7 +1736,7 @@ export class QuotationsService implements OnModuleInit {
         html: message.html,
         attachments: [
           {
-            filename: `${row.number}-v${row.version}.pdf`,
+            filename: pdfFileName(row.number, row.version),
             content,
             contentType: 'application/pdf',
           },
@@ -1404,6 +1758,7 @@ export class QuotationsService implements OnModuleInit {
     id: string,
     result: {
       key: string | null;
+      htmlKey: string | null;
       lease: Date | null;
       byEmail: boolean;
       resend: boolean;
@@ -1421,14 +1776,18 @@ export class QuotationsService implements OnModuleInit {
         row.sendStartedAt === null ||
         result.lease === null ||
         row.sendStartedAt.getTime() !== result.lease.getTime() ||
-        result.key === null
+        result.key === null ||
+        result.htmlKey === null
       ) {
         throw new ConflictException(MSG_VERSION);
       }
       if (facts.acceptedVersion !== null) {
         throw new ConflictException(MSG_OTHER_ACCEPTED);
       }
-      if (!(await this.cleanup.settleWithin(tx, result.key))) {
+      if (
+        !(await this.cleanup.settleWithin(tx, result.key)) ||
+        !(await this.cleanup.settleWithin(tx, result.htmlKey))
+      ) {
         // The job took it during a very slow send: the content may be gone.
         throw new InternalServerErrorException(MSG_SEND_FAILED);
       }
@@ -1440,6 +1799,7 @@ export class QuotationsService implements OnModuleInit {
           sentById: user.id,
           sentByEmail: result.byEmail,
           pdfStorageKey: result.key,
+          htmlStorageKey: result.htmlKey,
           sendStartedAt: null,
         },
         select: { id: true },
@@ -1522,41 +1882,85 @@ export class QuotationsService implements OnModuleInit {
     user: AuthUser,
     id: string,
     lease: Date | null,
-    reserved: string | null,
+    reserved: readonly string[],
   ): Promise<void> {
     if (lease !== null) {
       try {
-        await this.prisma.quotation.updateMany({
-          where: {
-            id,
-            companyId: user.companyId,
-            status: 'DRAFT',
-            sendStartedAt: lease,
-          },
-          data: { sendStartedAt: null },
-        });
+        const removedKey = await this.prisma.$transaction(async (tx) => {
+          const cleared = await tx.quotation.updateMany({
+            where: {
+              id,
+              companyId: user.companyId,
+              status: 'DRAFT',
+              sendStartedAt: lease,
+            },
+            data: { sendStartedAt: null },
+          });
+          if (cleared.count !== 1) return null;
+          // The frozen copy and the logo row only belong to a send that happened.
+          const current = await tx.quotation.findUnique({
+            where: { id },
+            select: { content: true },
+          });
+          const content = readQuotationContent(current?.content ?? null);
+          if (content !== null && content.frozen !== null) {
+            await tx.quotation.update({
+              where: { id },
+              data: {
+                content: {
+                  ...content,
+                  frozen: null,
+                },
+              },
+              select: { id: true },
+            });
+          }
+          const logoRow = await tx.quotationImage.findFirst({
+            where: { quotationId: id, slot: 'LOGO' },
+            select: { brandImageId: true },
+          });
+          await tx.quotationImage.deleteMany({
+            where: { quotationId: id, slot: 'LOGO' },
+          });
+          // A replaced logo that nothing else uses must not stay behind.
+          if (logoRow === null) return null;
+          const currentLogo = await this.settings.currentLogoImageId(
+            user.companyId,
+            tx,
+          );
+          if (currentLogo === logoRow.brandImageId) return null;
+          return this.branding.deleteIfUnusedWithin(
+            tx,
+            user.companyId,
+            logoRow.brandImageId,
+          );
+        }, DEFAULT_TX_OPTIONS);
+        await this.branding.removeContent(removedKey);
       } catch (error) {
         this.logger.error(
           `[quotations:send] could not clear the lease quotation=${id}: ${describeError(error)}`,
         );
       }
     }
-    if (reserved === null) return;
-    const key = reserved;
-    await settleFailedUpload(
-      this.cleanup,
-      key,
-      () =>
-        this.prisma.quotation.findFirst({
-          where: { id, pdfStorageKey: key },
-          select: { id: true },
-        }),
-      (error) => {
-        this.logger.error(
-          `[quotations:send] could not settle the pdf quotation=${id}: ${describeError(error)}`,
-        );
-      },
-    );
+    for (const key of reserved) {
+      await settleFailedUpload(
+        this.cleanup,
+        key,
+        () =>
+          this.prisma.quotation.findFirst({
+            where: {
+              id,
+              OR: [{ pdfStorageKey: key }, { htmlStorageKey: key }],
+            },
+            select: { id: true },
+          }),
+        (error) => {
+          this.logger.error(
+            `[quotations:send] could not settle a stored file quotation=${id}: ${describeError(error)}`,
+          );
+        },
+      );
+    }
   }
 
   // --- helpers ---------------------------------------------------------------
@@ -1673,15 +2077,41 @@ export class QuotationsService implements OnModuleInit {
     };
   }
 
+  /** Builds the document of the row, loads its images, and prints it. */
+  private async renderRow(
+    user: AuthUser,
+    row: FullRow,
+    draft: boolean,
+  ): Promise<{ pdf: Buffer; html: string }> {
+    const view = await this.documentOf(user, row, draft);
+    const assets = await this.branding.assetsFor(
+      user.companyId,
+      Object.values(view.images),
+    );
+    return this.pdf.renderSalesDocument(view, assets);
+  }
+
   private async documentOf(
     user: AuthUser,
     row: FullRow,
     draft: boolean,
-  ): Promise<ReturnType<typeof buildQuotationDocument>> {
-    const [profile, logo] = await Promise.all([
+  ): Promise<DocumentView> {
+    const content = readQuotationContent(row.content);
+    if (content === null) {
+      this.logger.error(
+        `[quotations:pdf] content unreadable quotation=${row.id}`,
+      );
+      throw new InternalServerErrorException(MSG_CONTENT_DAMAGED);
+    }
+    const [profile, currentLogo] = await Promise.all([
       this.settings.companyProfile(user.companyId),
-      this.settings.logoBytes(user.companyId),
+      this.settings.currentLogoImageId(user.companyId),
     ]);
+    // A draft shows today's logo; the send render reads the one step A set.
+    const logoId = draft
+      ? currentLogo
+      : (row.images.find((image) => image.slot === 'LOGO')?.brandImageId ??
+        null);
     return buildQuotationDocument({
       source: {
         number: row.number,
@@ -1690,7 +2120,6 @@ export class QuotationsService implements OnModuleInit {
         billingInterval: row.billingInterval,
         validUntil: dateOnly(row.validUntil),
         attentionName: row.attentionName,
-        terms: row.terms,
         vatRate: row.vatRate,
         subtotal: row.subtotal,
         discountTotal: row.discountTotal,
@@ -1709,10 +2138,15 @@ export class QuotationsService implements OnModuleInit {
           totalAmount: item.totalAmount,
         })),
       },
+      content,
       profile,
-      logo,
-      clientName: row.deal.account.name,
-      issuedOn: companyDay(row.sentAt ?? new Date(), user.company.timezone),
+      client: {
+        name: row.deal.account.name,
+        city: row.deal.account.city,
+        country: row.deal.account.country,
+      },
+      today: companyDay(new Date(), user.company.timezone),
+      images: imagesOf(row.images, logoId),
       draft,
     });
   }
@@ -1819,6 +2253,12 @@ export class QuotationsService implements OnModuleInit {
       ...this.toListItem(user, row),
       attentionName: row.attentionName,
       terms: row.terms,
+      document: ((): QuotationDetail['document'] => {
+        const content = readQuotationContent(row.content);
+        return content === null
+          ? null
+          : documentView(content, row.template?.archivedAt != null);
+      })(),
       vatRate: row.vatRate.toFixed(2),
       subtotal: row.subtotal.toFixed(places),
       discountTotal: row.discountTotal.toFixed(places),

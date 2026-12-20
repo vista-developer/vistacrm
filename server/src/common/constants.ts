@@ -266,5 +266,67 @@ export const QUOTATION_DECISION_NOTE_MAX = 1000;
 export const QUANTITY_PATTERN = /^(?!0+(\.0+)?$)\d{1,8}(\.\d{1,2})?$/;
 export const COMPANY_LOGO_MAX_BYTES = 1 * 1024 * 1024;
 export const COMPANY_LOGO_MAX_PIXELS = 4000;
-/** The logo is fitted into this box at the top of the PDF, in points. */
-export const PDF_LOGO_BOX = { width: 160, height: 60 } as const;
+
+/** Quotation templates, brand images and the HTML document (plan 19a, 5.15). */
+export const QUOTATION_TEMPLATES_MAX = 50;
+export const QUOTATION_TEMPLATES_LIST_MAX_LIMIT = 100;
+export const QUOTATION_TEMPLATE_OPTIONS_MAX = 50;
+export const QUOTATION_TEMPLATE_CONTENT_MAX_BYTES = 90_000;
+export const QUOTATION_CONTENT_MAX_BYTES = 120_000;
+export const TEMPLATE_NAME_MAX = 100;
+export const TEMPLATE_DESCRIPTION_MAX = 300;
+export const TEMPLATE_SECTIONS_MAX = 20;
+export const TEMPLATE_CUSTOM_SECTIONS_MAX = 8;
+export const TEMPLATE_BLOCKS_MAX = 60;
+export const TEMPLATE_FIXED_SECTION_BLOCKS_MAX = 10;
+export const TEMPLATE_PACKAGES_MAX = 4;
+export const TEMPLATE_SECTION_TITLE_MAX = 120;
+export const TEMPLATE_COVER_LABEL_MAX = 40;
+export const TEMPLATE_DEFAULT_FIELD_MAX = 200;
+export const BLOCK_HEADING_MAX = 200;
+export const BLOCK_PARAGRAPH_MAX = 5000;
+export const BLOCK_LIST_ITEMS_MAX = 50;
+export const BLOCK_LIST_ITEM_MAX = 1000;
+export const BLOCK_NUMBERED_START_MAX = 999;
+export const BLOCK_LABELLED_ITEMS_MAX = 30;
+export const BLOCK_LABEL_MAX = 80;
+export const BLOCK_LABELLED_TEXT_MAX = 1000;
+export const BLOCK_TABLE_COLUMNS_MAX = 6;
+export const BLOCK_TABLE_COLUMN_MAX = 100;
+export const BLOCK_TABLE_ROWS_MAX = 60;
+export const BLOCK_TABLE_CELL_MAX = 500;
+export const QUOTATION_FIELD_MAX = 200;
+export const QUOTATION_NUMBER_ATTEMPTS = 5;
+export const QUOTATION_NUMBER_MAX = 40;
+export const QUOTATION_PDF_MAX_BYTES = 15 * 1024 * 1024;
+export const COMPANY_PHONES_EXTRA_MAX = 2;
+
+/** Limits of a brand image by kind (plan 19a, 5.7). */
+export const BRAND_IMAGE_LIMITS = {
+  COVER: { maxBytes: 5 * 1024 * 1024, maxPixels: 6000 },
+  CLIENT_LOGOS: { maxBytes: 3 * 1024 * 1024, maxPixels: 5000 },
+  FOOTER_STRIP: { maxBytes: 2 * 1024 * 1024, maxPixels: 6000 },
+  WATERMARK: { maxBytes: 1 * 1024 * 1024, maxPixels: 3000 },
+  QR_CODE: { maxBytes: 512 * 1024, maxPixels: 2000 },
+  LOGO: {
+    maxBytes: COMPANY_LOGO_MAX_BYTES,
+    maxPixels: COMPANY_LOGO_MAX_PIXELS,
+  },
+} as const;
+export const BRAND_IMAGE_MAX_BYTES_ANY = 5 * 1024 * 1024;
+export const BRAND_IMAGE_CACHE_BYTES = 64 * 1024 * 1024;
+export const BRAND_IMAGE_NAME_MAX = 120;
+export const BRAND_IMAGES_LIST_MAX_LIMIT = 100;
+
+/** The Chromium renderer (plan 19a, 5.6). */
+export const PDF_MAX_CONCURRENT_RENDERS = 2;
+export const PDF_QUEUE_MAX = 20;
+export const PDF_QUEUE_WAIT_MS = 20_000;
+export const PDF_RENDER_TIMEOUT_MS = 30_000;
+export const PDF_BROWSER_LAUNCH_TIMEOUT_MS = 30_000;
+export const PDF_BROWSER_RECYCLE_AFTER = 200;
+export const PDF_BROWSER_IDLE_CLOSE_MS = 600_000;
+export const PDF_BROWSER_WARMUP_MS = 20_000;
+export const PDF_BROWSER_KILL_AFTER_MS = 5_000;
+export const PDF_SHUTDOWN_WAIT_MS = 5_000;
+export const PDF_HTML_MAX_BYTES = 25 * 1024 * 1024;

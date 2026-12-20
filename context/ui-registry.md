@@ -1349,19 +1349,19 @@ Last updated: 2026-12-17
 ### FilePreviewDialog
 
 Files: `client/src/components/files/FilePreviewDialog.tsx` (moved from `components/leads`)
-Last updated: 2026-12-17
+Last updated: 2026-12-20
 
 | Property | Class / primitive |
 | --- | --- |
-| Background / border / radius | `DialogContent` `gap-4 p-4 sm:max-w-3xl sm:p-6` |
-| Primary text | File name as `DialogTitle`, `wrap-anywhere` |
-| Secondary text | Screen-reader description "File preview" |
-| Spacing | Header `pe-8`; title and Download share a wrapping row |
-| Interactive states | Outline "Download" `sm` with the download icon; it reuses the same object URL |
-| Feedback | PDF in an `iframe` `h-[70dvh]`; images `max-h-[70dvh]` |
+| Background / border / radius | `DialogContent` `gap-0 overflow-hidden p-0` with `showCloseButton={false}`. A PDF: `flex h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-none flex-col sm:max-w-none md:max-w-4xl` (near full screen below `md`, capped at `max-w-4xl` from `md`). An image: `sm:max-w-3xl` |
+| Primary text | File name as `DialogTitle`, `min-w-0 flex-1 truncate` |
+| Secondary text | Screen-reader description "File preview" (`sr-only`) |
+| Spacing | Header `shrink-0 px-4 py-3`, one aligned row (`flex items-center gap-2`): title, Download, close |
+| Interactive states | Outline "Download" `sm` with the download icon; it reuses the same object URL. Its own close button: `ghost` `icon`, `aria-label="Close"`, through `DialogClose` |
+| Feedback | PDF: an edge-to-edge `iframe` (`min-h-0 w-full flex-1`, no padding) with `#view=FitH` added to the URL. Image: `max-h-[70dvh] object-contain p-4 pt-0 sm:p-6 sm:pt-0` |
 | Accent | None |
 
-**Pattern notes:** Shows PDFs and images from an object URL that `useRecordFiles.open` makes. The caller revokes that URL when `onClose` runs. On a phone, or for a narrow window, a PDF downloads instead of opening here. The dialog keeps the last preview until it has closed.
+**Pattern notes:** Shows PDFs and images from an object URL that `useRecordFiles.open` makes. The caller revokes that URL when `onClose` runs. For a PDF, `useRecordFiles.open` downloads it instead of previewing when the window is below `md` or the pointer is coarse (touch). The dialog keeps the last preview until it has closed. It is also used by `useTemplatePreview` and `useQuotationActions`, which pass their own object URLs; the callers revoke them.
 
 ### useRecordFiles
 
@@ -2950,6 +2950,323 @@ Last updated: 2026-12-19
 A hook, not a visual pattern.
 
 **Pattern notes:** The one set of actions for a quotation: Send, Mark as sent, Accept, Reject and Delete (each opens its dialog through `useExitableDialog`), Revise and Download PDF. It returns the handlers, `revising` and `downloading`, and `dialogs`, which the page renders once. Used by `QuotationDetailView` and `DealQuotationsTab`. Buttons follow the quotation's `actions` from the server.
+
+### RichBlocksEditor
+
+Files: `client/src/components/documents/RichBlocksEditor.tsx`
+Last updated: 2026-12-20
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Each block is a `div role="group"` `grid gap-3 rounded-md border p-3`; the editor draws no surface of its own |
+| Primary text | Block label `text-xs font-medium text-muted-foreground`, for example "1. Heading" |
+| Secondary text | Empty state "No content yet. Add a block below." `text-sm text-muted-foreground`; counter "n of max blocks" `text-xs tabular-nums text-muted-foreground`; hints such as "One item per line" |
+| Spacing | Blocks `gap-3`; the Add row `flex flex-wrap items-center gap-3`; a heading's level select beside its text `sm:grid-cols-[10rem_minmax(0,1fr)]` |
+| Interactive states | Per block: a `ghost icon-sm` menu, "Actions for <label>, block n, <type>", with Move up, Move down (each off at the ends) and Remove (`destructive`). "Add block" (`outline sm`) lists the block types and is disabled when the section is full. Labelled lists: "Add row" (capped) and a per-row remove that stops at one row. Tables: "Add row", "Add column" and a "Numbered rows" `Switch` |
+| Feedback | Block errors in `ul role="alert"` `text-sm text-destructive`, keyed as `checkBlocks` keys them ("2", "2.items.0") |
+| Accent | None |
+
+**Pattern notes:** Edits the structured content of a document section as an ordered list of blocks: heading, paragraph, bulleted list, numbered list (with a start number), labelled list (label and text rows), table, and page break. Each text uses `MarkedTextField`, so **bold**, ==highlight== and {placeholder} marks work. Every block has a keyboard path through its menu; there is no drag and drop. Pass a `label` (for example "Scope"), because it names every control. Limits and labels come from `lib/constants` and `lib/document-blocks`. Used by `TemplateSectionRow` and `QuotationDocumentFields`. Its read-only counterpart is `RichBlocksView`.
+
+### InlineMarksToolbar
+
+Files: `client/src/components/documents/InlineMarksToolbar.tsx`
+Last updated: 2026-12-20
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None; it sits in the label row of its field |
+| Primary text | None |
+| Secondary text | None |
+| Spacing | `flex flex-wrap items-center gap-1`, a `role="group"` labelled "Formatting for <label>" |
+| Interactive states | Bold (`ghost icon-sm`, Hugeicons `TextBoldIcon`) wraps the selection in `**`. Highlight (`ghost icon-sm`, `HighlighterIcon`) wraps it in `==`. Insert (`ghost sm` with a down chevron) lists the placeholders with their label and `{name}`. Each control is disabled with its field |
+| Feedback | After a mark, the field is focused again with the selection kept (`requestAnimationFrame`) |
+| Accent | None |
+
+**Pattern notes:** Plain text marks only: `**bold**`, `==highlight==` and `{placeholder}`. Edits go through `wrapSelection` and `insertPlaceholder` in `lib/document-blocks`, and the component never writes HTML. Used by `MarkedTextField`. The stored text keeps the same marks, which `RichBlocksView` reads back.
+
+### MarkedTextField
+
+Files: `client/src/components/documents/MarkedTextField.tsx`
+Last updated: 2026-12-20
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Inherits shadcn `Input`, or `Textarea` (`min-h-24`) when `multiline` |
+| Primary text | Input text (inherited) |
+| Secondary text | Visible `Label` (`sr-only` when `labelHidden`); counter `text-xs tabular-nums text-muted-foreground` from `counterText`, shown near the limit |
+| Spacing | Grid `gap-1.5`; label row `flex flex-wrap items-center justify-between gap-1` |
+| Interactive states | `disabled` passes through to the field and the toolbar. The marks toolbar shows unless `marks={false}` |
+| Feedback | `aria-invalid` when `invalid` |
+| Accent | None |
+
+**Pattern notes:** One text with its label, the marks toolbar and a counter. `multiline` gives a textarea (default 4 rows), otherwise a single-line input. Use `labelHidden` only when the block already shows a heading for the text; screen readers still read the label. Use `marks={false}` for text that takes plain text only. Keep the `maxLength` passed in, so the counter stays right.
+
+### RichBlocksView and MarkedText
+
+Files: `client/src/components/documents/RichBlocksView.tsx` (exports `RichBlocksView` and `MarkedText`)
+Last updated: 2026-12-20
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None; a table block is shadcn `Table` inside `overflow-x-auto` |
+| Primary text | Heading level 1 `text-base font-semibold` (as `h4`); level 2 `font-semibold` (as `h4`); level 3 `font-medium` (as `h5`); labelled-list labels `font-semibold text-primary` |
+| Secondary text | Page break `border-t border-dashed pt-1 text-xs text-muted-foreground`, text "Page break"; a "#" column for numbered table rows |
+| Spacing | Stack `grid min-w-0 gap-3 text-sm break-words`; lists `gap-1 ps-5`; labelled rows `gap-2` |
+| Interactive states | None; read-only |
+| Feedback | Placeholders as a muted pill `rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground` showing `{name}` |
+| Accent | Bold as `strong font-semibold`; highlight as `span font-semibold text-primary` |
+
+**Pattern notes:** The read-only view of the same blocks `RichBlocksEditor` edits. It builds React elements from the parsed marks (`tokenizeLine`), so no HTML is ever injected: do not use `dangerouslySetInnerHTML` for template text. `MarkedText` renders one marked string with its line breaks kept, for example a table cell or a labelled item. Use these for any new view of template text.
+
+### QuotationTemplatesManagement
+
+Files: `client/src/components/settings/quotation-templates/QuotationTemplatesManagement.tsx`
+Last updated: 2026-12-20
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None on the component itself; the table and empty states sit in the page |
+| Primary text | Table rows (inherited from `QuotationTemplateTable`); intro paragraph `text-sm text-muted-foreground` |
+| Secondary text | Empty states "No templates yet", "No archived templates" and "No templates match this search" `text-sm text-muted-foreground` |
+| Spacing | Stack `grid gap-4`; toolbar is `ListToolbar` |
+| Interactive states | Search (`id="template-search"`, URL `q`, 300 ms debounce, 100 characters at most). "Refresh templates". "New template" (primary), in the toolbar and in the empty state. Active / Archived `ChoiceButtons` (URL `view=archived`). Sort on Name and Updated (URL `sort`). `ListPagination` with 50 per page by default and `PAGE_SIZE_OPTIONS` (URL `size`), and `page` in the URL |
+| Feedback | Loading: 5 `Skeleton h-10` rows with `aria-busy` and `aria-label="Loading templates"`. Error with no data: destructive `Alert` "The templates could not be loaded" with Retry. Error after data: "The templates could not be refreshed" with Retry, and the list stays. Actions report with a toast |
+| Accent | None |
+
+**Pattern notes:** The Settings > Quotation templates list. Search, view, sort and page live in the URL through `useUrlQuery`. The three dialogs (`TemplateDialogs`) are mounted once here and driven by `useExitableDialog`. The server adds the two standard templates the first time a company creates one, so an empty list offers New template. A row opens `/settings/quotation-templates/[id]`. Make default and Unarchive send the row's `updatedAt` as the version.
+
+### QuotationTemplateTable
+
+Files: `client/src/components/settings/quotation-templates/QuotationTemplateTable.tsx`
+Last updated: 2026-12-20
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `Table` (`aria-label="Quotation templates"`); rows `border-border/60`; no radius |
+| Primary text | Name as a `Link` `font-medium underline-offset-4 hover:underline` |
+| Secondary text | Description `mt-0.5 text-xs text-muted-foreground`; "Sections on" and "Used on" `text-end tabular-nums` ("n quotations" or "1 quotation"); header `h-10 text-xs font-medium text-muted-foreground` |
+| Spacing | Rows `align-top`, cells `py-3`; name cell `min-w-56 whitespace-normal` |
+| Interactive states | Name and Updated headers are `SortHead` (`md:static md:bg-transparent`). Row menu: `ghost icon-sm` "Actions for <name>", `w-48`: Edit (View when archived), Duplicate, Make default (not archived, not the default), then Archive (`destructive`, not for the default or an archived one) and Unarchive (archived only). Items are disabled while `busy` |
+| Feedback | `Badge variant="secondary"` "Default"; `Badge variant="outline"` "Archived". The date is a `<time>` through `useInstantDay` |
+| Accent | None |
+
+**Pattern notes:** Dense one-line rows for the templates list. The menu follows what a template allows: the default cannot be archived, and an archived template cannot be made the default. The state is written out in a badge, never shown by colour alone. Keep the per-row action label. Used only by `QuotationTemplatesManagement`.
+
+### QuotationTemplateEditor
+
+Files: `client/src/components/settings/quotation-templates/QuotationTemplateEditor.tsx`
+Last updated: 2026-12-20
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Header and form are two `ContentSurface`s, not nested. The save bar is `bg-card` with `border-t border-border/60` |
+| Primary text | Template name `h2 truncate text-lg font-semibold`; `Badge` "Default" (secondary) and "Archived" (outline) |
+| Secondary text | `SettingRow` hints; the pricing hint; the logo note "The logo comes from Settings > Company" |
+| Spacing | Form `divide-y` between the `SettingRow`s (Details, Brand, Images, Cover and defaults, Sections). Fields `max-w-xl gap-4`. Save bar `sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-2 pt-4 pb-1` (`max-md:bottom-[4.5rem]`) |
+| Interactive states | "Preview PDF" (`outline`, "Making…" while busy). A `More actions` `outline icon` menu: Duplicate, Make default, Archive (`destructive`) and Unarchive, all off while the form is dirty, with the label "Save or discard your changes first". "Discard changes" (`outline`, only when dirty). "Save" (`default`, off unless dirty, "Saving…"). Pricing is a `ChoiceButtons` (Simple, Detailed) |
+| Feedback | Field errors `text-sm text-destructive` with `role="alert"`, `aria-invalid` and `aria-describedby`. A general `role="alert"` list. A failure `Alert` with Reload after a stale version (412, 409, 404). "This template is archived" makes the form read-only. `UnsavedChangesDialog` guards leaving. Loading: `Skeleton h-11` rows with `aria-busy` |
+| Accent | Primary and accent colours through `ColorField` |
+
+**Pattern notes:** `/settings/quotation-templates/[id]`. The page loads the template, and the form remounts with `key={template.updatedAt}`, so it always starts from the saved version. The form is plain React state, not react-hook-form. Save sends only the changed fields (`changesFor`). Preview PDF runs `useTemplatePreview`, which uses the form's current values, saved or not. An archived template is read-only until unarchived. Image slots are `BrandImageField`; sections are `TemplateSectionList`.
+
+### TemplateDialogs
+
+Files: `client/src/components/settings/quotation-templates/TemplateDialogs.tsx` (exports `NewTemplateDialog`, `DuplicateTemplateDialog` and `ArchiveTemplateDialog`)
+Last updated: 2026-12-20
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | New and Duplicate: shadcn `Dialog` `sm:max-w-md`. Archive: `AlertDialog` |
+| Primary text | Titles "New template", "Duplicate template" and "Archive this template?" |
+| Secondary text | Descriptions: New says it starts with the standard sections and text; Duplicate names the source template; Archive says it can't be chosen for new quotations and that quotations keep their content |
+| Spacing | Form `grid gap-4`; field `grid gap-1.5`; default `DialogFooter` |
+| Interactive states | Name (required, collapsed spaces, length limit); optional description on New only. Submit: "Create template" (Creating…), "Duplicate" (Duplicating…), or "Archive" (`destructive`, Archiving…). Cancel is `outline` and disabled while saving |
+| Feedback | Field errors `role="alert"` with `aria-invalid`. A taken name (409) lands on the name field. Other failures show in an `aria-live="polite"` destructive `Alert`. The archive dialog cannot be dismissed while it runs |
+| Accent | Destructive confirm button only |
+
+**Pattern notes:** The three dialogs for the list and the editor. Each stays mounted and is driven by `open`, `session` and `onExited` (`useExitableDialog`), and each form is keyed by `session` so it starts fresh. Duplicate starts from "Copy of <name>" and makes a copy that is not the default. Each one calls `onClose` before its navigation callback.
+
+### ColorField
+
+Files: `client/src/components/settings/quotation-templates/ColorField.tsx`
+Last updated: 2026-12-20
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | The browser's own colour `Input type="color"` (`h-9 w-14 cursor-pointer p-1`, draws its own swatch) beside a hex `Input` (`w-28 uppercase tabular-nums`) |
+| Primary text | Hex value in the text input |
+| Secondary text | `Label` above the row |
+| Spacing | Grid `gap-1.5`; row `flex items-center gap-2` |
+| Interactive states | Picker (`aria-label="<label> picker"`) and hex input stay in step. Typing in the hex input is forced to uppercase, up to 7 characters. Both are `disabled` together |
+| Feedback | Error `text-sm text-destructive` with `role="alert"`, `aria-invalid` and `aria-describedby`. A value that is not a valid hex colour shows the `COLOR_INPUT_FALLBACK` swatch in the picker |
+| Accent | The app never paints the colour itself; the swatch is the browser's |
+
+**Pattern notes:** The brand colour control for the template editor (primary and accent). The hex text carries the value for anyone who cannot use the picker. Use `COLOR_PATTERN` from `lib/quotation-templates` and `COLOR_INPUT_FALLBACK` from `lib/constants`; do not repeat them.
+
+### BrandImageField
+
+Files: `client/src/components/settings/quotation-templates/BrandImageField.tsx`
+Last updated: 2026-12-20
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Preview box `h-28 w-full max-w-60 rounded-md border bg-muted/40`. The field itself is a `role="group"` with no surface |
+| Primary text | Slot label `text-sm font-medium` |
+| Secondary text | Where it is printed and the hint `text-xs text-muted-foreground`; "No image" `text-sm text-muted-foreground`; file name and size `text-xs tabular-nums`; errors `text-sm text-destructive` |
+| Spacing | Grid `content-start gap-2`; buttons `flex flex-wrap items-center gap-2` |
+| Interactive states | "Upload <slot label>" (`outline sm`, hidden PNG or JPEG file input). "Choose from library" (`outline sm`, opens `BrandImageLibraryDialog`). "Remove" (`ghost sm`, destructive text) clears the slot only; the image stays in the library. All are disabled while saving or uploading |
+| Feedback | `Progress` with `ProgressLabel` "Uploading" and `ProgressValue` while uploading. Upload or field errors in `role="alert"` |
+| Accent | None |
+
+**Pattern notes:** One image slot of a template. The slot's label, where it prints and its limits come from `SLOT_INFO` in `lib/brand-images`; the slots come from `IMAGE_SLOTS`. The slot is part of the template form and is saved with the template's Save, not when a picture is chosen. The preview uses `BrandImageThumb`. The browser checks the file type and size first (`useBrandImageUpload`); the server has the final say.
+
+### BrandImageThumb
+
+Files: `client/src/components/settings/quotation-templates/BrandImageThumb.tsx`
+Last updated: 2026-12-20
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `relative flex items-center justify-center overflow-hidden rounded-md border bg-muted/40`; the caller sets the size with `className` |
+| Primary text | None |
+| Secondary text | "The image could not be shown" `text-xs text-muted-foreground` |
+| Spacing | Fills the box; the error stack `gap-1 px-2 text-center` |
+| Interactive states | Retry (`secondary xs`, off while fetching) when the picture cannot be shown |
+| Feedback | `Skeleton` with `aria-label="Loading image"` while loading |
+| Accent | None |
+
+**Pattern notes:** One library image in a fixed box, `object-contain` through `next/image` with `fill` and `unoptimized`. The picture is fetched with the user's session (`useBrandImageContentQuery`) and held by the store as an object URL, so this component never revokes it. Used by `BrandImageField` and `BrandImageLibraryDialog`.
+
+### BrandImageLibraryDialog
+
+Files: `client/src/components/settings/quotation-templates/BrandImageLibraryDialog.tsx`
+Last updated: 2026-12-20
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `ScrollDialogContent` `sm:max-w-3xl`; each image is a card `rounded-md border p-2` |
+| Primary text | Title "<slot label> library"; card name `truncate text-sm font-medium` |
+| Secondary text | Description: the slot hint and "An image can be deleted only while no template or quotation uses it." Size `text-xs tabular-nums`. The usage line under a card that cannot be deleted |
+| Spacing | Body `grid gap-4`; grid `gap-3 sm:grid-cols-3`; card `gap-2` |
+| Interactive states | "Upload new" (`outline sm`, PNG or JPEG). "Use this image" (`default sm`), or "In use here" (`secondary sm`) on the image the slot holds. "Delete" (`ghost sm`, destructive) only when `canDelete`, labelled "Delete <name>". `ListPagination` when there is more than one page of `BRAND_IMAGES_PAGE_SIZE` |
+| Feedback | Loading: 6 `Skeleton h-40` with `aria-busy` and `aria-label="Loading images"`. Load error `Alert` with Retry. "No images yet". Upload progress and error. Delete asks in an `AlertDialog`, with its error in `aria-live="polite"` |
+| Accent | None |
+
+**Pattern notes:** The company's library for one image kind. The body mounts only while open (`LibraryBody`), so its page and messages start fresh each time. Choosing an image also closes the dialog. Upload here also chooses the image it adds.
+
+### TemplateSectionList and TemplateSectionRow
+
+Files: `client/src/components/settings/quotation-templates/TemplateSectionList.tsx`, `client/src/components/settings/quotation-templates/TemplateSectionRow.tsx`
+Last updated: 2026-12-20
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Each section is an `li` `rounded-md border bg-card`; a dragged row adds `z-10 shadow-md` |
+| Primary text | Cover line "Cover" with the note "The first page. It stays first."; the section title `Input` |
+| Secondary text | Title label `text-xs text-muted-foreground` ("(needs attention)" on a problem); the pricing note "Every quotation shows its prices, so this section is always on."; "No heading" hint |
+| Spacing | List `ol grid gap-2` (`aria-label="Template sections"`); row header `flex flex-wrap items-center gap-x-3 gap-y-2 p-3`; content `grid gap-4 border-t p-3`; title `min-w-48` |
+| Interactive states | Drag handle (`ghost icon-sm`, `cursor-grab touch-none`, "Reorder <kind>: <title>"). Keyboard: space or Enter picks up, arrows move, space or Enter drops, Escape cancels; pointer drags after 5 px. "On" and "New page" `Switch`es ("On" is fixed on for the pricing section; the cover has no "New page"). Row menu: Move up, Move down, and Remove section for custom sections only. "Edit" or "Hide" (`outline sm`) opens the content. "No heading" checkbox. "Add section" (`outline sm`, up to 8 custom sections) |
+| Feedback | A row with an error opens by itself. Moves are announced in a `role="status"` line and by dnd-kit ("Picked up …", "… moved to position n"). Remove asks first in an `AlertDialog` |
+| Accent | None |
+
+**Pattern notes:** The ordered sections of a template. The cover is always first and has no handle. Every move has a menu alternative (Move up, Move down), so drag is never the only way. Each section's content is a `RichBlocksEditor`. A Packages section also shows `PackageSectionFields` above its blocks. Do not add a drag-only action.
+
+### PackageSectionFields
+
+Files: `client/src/components/settings/quotation-templates/PackageSectionFields.tsx`
+Last updated: 2026-12-20
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Each chosen package is a row `rounded-md border px-2 py-1` in an `ol` |
+| Primary text | Package name `truncate text-sm`; heading "Packages shown (up to 4)" `text-sm font-medium` |
+| Secondary text | "No packages chosen."; "A package that is no longer available"; "There are no active packages in the catalog yet." `text-xs`; without catalog access, a count sentence and "Choosing packages needs access to the service catalog." |
+| Spacing | Grid `gap-2`; list `grid max-w-md gap-1` |
+| Interactive states | Per row: Move up, Move down and Remove (`ghost icon-sm`, labelled "Move <name> up", and so on). "Add package" (`outline sm`) lists the active catalog packages not yet chosen; off at four packages or when none are left |
+| Feedback | Loading `Skeleton` "Loading packages". Load error `role="alert"` with Retry (`secondary sm`). Field error `role="alert"` |
+| Accent | None |
+
+**Pattern notes:** Picks the packages of a Packages and plans section, in order. Prices are not set here: they come from the catalog when a quotation is made. Choosing needs `CATALOG view` (`usePermission`). Without it, the catalog is not queried (`skip`) and only the count shows. Used by `TemplateSectionRow`.
+
+### useTemplatePreview
+
+Files: `client/src/components/settings/quotation-templates/useTemplatePreview.tsx`
+Last updated: 2026-12-20
+
+A hook that also returns the dialogs it needs.
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | "Making the preview…" is a `Dialog` `sm:max-w-sm`. The PDF opens in `FilePreviewDialog` |
+| Primary text | Dialog title "Making the preview…" or "Preview not ready" |
+| Secondary text | "A sample quotation is being made with this template." or "Nothing was saved or changed." |
+| Spacing | Default `DialogHeader` and `DialogFooter`; skeleton lines `h-4` |
+| Interactive states | Cancel while making (`outline`). Close and Retry when it failed; Retry runs the last request again. Closing the dialog cancels the request |
+| Feedback | `aria-busy` skeleton labelled "Making the preview". Failure in an `aria-live="polite"` destructive `Alert`. A busy renderer (503) says "The preview could not be made right now. Try again in a minute" |
+| Accent | None |
+
+**Pattern notes:** `start(request)` makes a sample PDF of the template as it is on screen, saved or not. The hook returns `start`, `making` and `dialogs`. Render `dialogs` once per page. Each request has a token, so a late answer after a cancel is dropped and its object URL is revoked. The URL is also revoked when the preview closes or the page goes away. Use it for any "preview this template" action rather than a second flow. Used by `QuotationTemplateEditor`.
+
+### CreateQuotationDialog
+
+Files: `client/src/components/quotations/CreateQuotationDialog.tsx`
+Last updated: 2026-12-20
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `Dialog` `sm:max-w-md` |
+| Primary text | Title "Create quotation" (`DialogTitle`) |
+| Secondary text | "Choose the template to start from. The draft copies its text, so changing the template later does not change this quotation." The chosen template's description `text-sm text-muted-foreground` |
+| Spacing | Form `grid gap-4`; field `grid gap-1.5`; default `DialogFooter` |
+| Interactive states | Template `OptionSelect`, with the default preselected (labelled "(default)"). Cancel (`outline`). "Create" (`default`), off while creating or with no template |
+| Feedback | Error in an `aria-live="polite"` destructive `Alert`. A `templateId` field error from the server is shown instead of the general message |
+| Accent | None |
+
+**Pattern notes:** Picks the template for a new quotation from the `options` it is given (active templates). Stays mounted and is driven by `open`, `session` and `onExited`. On success it closes, then calls `onCreated` with the new quotation.
+
+### ChangeTemplateDialog
+
+Files: `client/src/components/quotations/ChangeTemplateDialog.tsx`
+Last updated: 2026-12-20
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `Dialog` `sm:max-w-md`; the warning is a plain `Alert` |
+| Primary text | Title "Change template" |
+| Secondary text | Description "<version label> uses <current template name>." The warning: the introduction, scope and terms are replaced; lines and prices stay; "Changes you have not saved will be lost." when the editor is dirty |
+| Spacing | Form `grid gap-4`; default `DialogFooter` |
+| Interactive states | Template `OptionSelect`, set to the quotation's own template first. "Change template" is off while loading or when the choice is unchanged. Retry when the template list fails to load |
+| Feedback | `Skeleton` "Loading templates". An alert when the list fails or is empty. A failure in an `aria-live="polite"` region. A stale version (412), or a 404 or 409, shows "Reload", which reloads the quotation and closes the dialog |
+| Accent | None |
+
+**Pattern notes:** Switches a draft to another template. The body mounts with `session`, so each open starts fresh. Lines and prices stay, as the warning says; only the document text changes. Driven by `open`, `onExited` and `dirty` (the editor's unsaved state).
+
+### QuotationDocumentFields
+
+Files: `client/src/components/quotations/QuotationDocumentFields.tsx`
+Last updated: 2026-12-20
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | A `section` `grid gap-4`. Each text section is a collapsible `rounded-md border`, its trigger `h-11 w-full justify-between rounded-md px-3` (`ghost`) |
+| Primary text | "Document" `h3 text-sm font-medium`; section names (Introduction, Scope, Terms) `font-medium` |
+| Secondary text | Field hints `text-xs text-muted-foreground`: "Printed on the cover after “Service”." and "Fills {contractPeriod} in the texts." |
+| Spacing | Header row `flex flex-wrap items-center justify-between gap-2`; fields `grid gap-4 sm:grid-cols-2`; section body `grid gap-3 border-t p-3` |
+| Interactive states | "Change template" (`outline sm`, shown when `canChangeTemplate`), which opens `ChangeTemplateDialog`. Text sections open and close; Terms opens by default |
+| Feedback | `Badge variant="outline"` "Archived" when the template is archived. Field errors `role="alert"`. A section error or a block error opens its section so the message is in view |
+| Accent | None |
+
+**Pattern notes:** The Document group of the quotation editor: the template in use, the service title, the contract period, and the introduction, scope and terms. A text appears only when the template has that section on. Every value belongs to this quotation only, and the template is not changed by editing here. Each section uses `RichBlocksEditor`. Errors come in the `DocumentErrors` shape, with `NO_DOCUMENT_ERRORS` as the empty value.
+
+### useBrandImageUpload
+
+Files: `client/src/hooks/useBrandImageUpload.ts`
+Last updated: 2026-12-20
+
+A hook, not a visual pattern. The look is in `BrandImageField` and `BrandImageLibraryDialog` (a `Progress` bar).
+
+**Pattern notes:** `useBrandImageUpload(kind)` returns `upload(file)`, `uploading`, `percent`, `error` and `clearError`. `upload` checks the file type and size in the browser first (`checkBrandImageFile`) for a quick message. It then sends the file to the library with a progress key (`registerUploadProgress`, from `lib/upload-fetch.ts`) and returns the new image, or null with `error` set. A second upload while one runs is refused. The server's field message is shown when it gives one.
 
 ## Planned patterns (register when built)
 

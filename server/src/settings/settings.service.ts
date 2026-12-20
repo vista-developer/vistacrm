@@ -2,41 +2,30 @@ import {
   BadRequestException,
   ConflictException,
   HttpException,
-  Inject,
   Injectable,
   InternalServerErrorException,
   Logger,
   NotFoundException,
-  PayloadTooLargeException,
-  type OnModuleInit,
 } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
 import { diffFields } from '../audit/audit-diff';
 import { AuditService } from '../audit/audit.service';
-import { AUDIT_FIELD_ALLOW_LIST } from '../audit/audit.types';
 import {
-  COMPANY_LOGO_MAX_BYTES,
-  COMPANY_LOGO_MAX_PIXELS,
-  DEFAULT_TX_OPTIONS,
-} from '../common/constants';
-import { detectFileType } from '../common/file-type';
-import { imageSize } from '../common/image-size';
+  AUDIT_FIELD_ALLOW_LIST,
+  type AuditLogoValue,
+} from '../audit/audit.types';
+import { BrandingService } from '../branding/branding.service';
+import type { PreparedImage } from '../branding/branding.types';
+import { DEFAULT_TX_OPTIONS, QUOTATION_NUMBER_MAX } from '../common/constants';
 import { fieldError } from '../common/errors/field-error';
 import { normalizePhone } from '../common/normalize/phone';
-import { PdfService } from '../pdf/pdf.service';
-import { FileCleanupService } from '../storage/file-cleanup.service';
-import { settleFailedUpload } from '../storage/settle-upload';
 import {
-  STORAGE_PROVIDER,
-  StorageFileMissingError,
-  type StorageProvider,
-} from '../storage/storage.types';
-import { StoredContentRegistry } from '../storage/stored-content.registry';
+  formatNumber,
+  peekNumberValue,
+  periodOf,
+  raiseNextValue,
+} from '../common/numbering';
 import { hasCode, isDeadlock, lockCompany } from '../common/db-helpers';
-import {
-  describeError,
-  describeStorageError,
-} from '../common/errors/describe-error';
+import { describeError } from '../common/errors/describe-error';
 import type { AuthUser } from '../common/types/auth-user';
 import type { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -61,7 +50,6 @@ import {
   NO_BRANDING,
   parseBrandingSetting,
   type BrandingSetting,
-  type LogoValue,
 } from './branding';
 import {
   defaultCompanyProfile,
@@ -71,6 +59,7 @@ import {
 import {
   DEFAULT_QUOTATION_SETTINGS,
   copyOfQuotationSettings,
+  numberPatternProblem,
   parseQuotationSettings,
   type QuotationSetting,
 } from './quotation-settings';
@@ -82,7 +71,6 @@ import type {
   CurrencySettings,
   FollowUpPlanSettings,
   LogoDownload,
-  LogoInfo,
   QuotationSettingsRead,
   UploadedLogoFile,
 } from './settings.types';
@@ -101,11 +89,6 @@ const MSG_SETTINGS_CHANGED =
   'These settings were just changed. Reload and try again';
 const MSG_BAD_PHONE = 'Enter a valid phone number';
 const MSG_BAD_RATE = 'Enter a rate from 0 to 100';
-const MSG_LOGO_NO_FILE = 'Choose an image';
-const MSG_LOGO_TYPE = 'Use a PNG or JPEG image';
-const MSG_LOGO_UNUSABLE =
-  "This image can't be used. Save it as a standard PNG or JPEG, at most 4000 pixels wide";
-const MSG_LOGO_TOO_LARGE = 'The logo must be 1 MB or smaller';
 const MSG_LOGO_NOT_SAVED = 'The logo could not be saved. Try again';
 const MSG_NO_LOGO = 'No logo';
 const MSG_VAT_LOAD_FAILED = 'Failed to load the VAT rate';
@@ -128,28 +111,22 @@ function copyOf(setting: Readonly<CurrencyOptions>): CurrencyOptions {
   return { default: setting.default, active: [...setting.active] };
 }
 
-function logoInfo(logo: LogoValue): LogoInfo {
-  return {
-    contentType: logo.contentType,
-    byteSize: logo.byteSize,
-    width: logo.width,
-    height: logo.height,
-    uploadedAt: logo.uploadedAt,
-  };
-}
-
 /** The logo as an audit row shows it: never the storage key or the file name. */
-function auditLogo(logo: LogoValue): {
-  contentType: string;
-  byteSize: number;
-  width: number;
-  height: number;
-} {
+function auditLogo(
+  imageId: string,
+  info: {
+    contentType: string;
+    byteSize: number;
+    width: number;
+    height: number;
+  },
+): AuditLogoValue {
   return {
-    contentType: logo.contentType,
-    byteSize: logo.byteSize,
-    width: logo.width,
-    height: logo.height,
+    imageId,
+    contentType: info.contentType,
+    byteSize: info.byteSize,
+    width: info.width,
+    height: info.height,
   };
 }
 
@@ -159,34 +136,14 @@ function toSettings(setting: CurrencyOptions): CurrencySettings {
 
 /** The only reader and writer of the company settings (plan 5.2a). */
 @Injectable()
-export class SettingsService implements OnModuleInit {
+export class SettingsService {
   private readonly logger = new Logger(SettingsService.name);
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
-    private readonly pdf: PdfService,
-    private readonly cleanup: FileCleanupService,
-    private readonly stored: StoredContentRegistry,
-    @Inject(STORAGE_PROVIDER) private readonly storage: StorageProvider,
+    private readonly images: BrandingService,
   ) {}
-
-  /** The clean-up job keeps the content of the stored logo (plan 19, 5.12). */
-  onModuleInit(): void {
-    this.stored.register({
-      key: 'company-logo',
-      isUsed: async (storageKey) => {
-        const rows = await this.prisma.setting.findMany({
-          where: { key: BRANDING_KEY },
-          select: { value: true },
-        });
-        return rows.some(
-          (row) =>
-            parseBrandingSetting(row.value)?.logo?.storageKey === storageKey,
-        );
-      },
-    });
-  }
 
   /**
    * The CURRENCY setting of a company. A missing row gives the built-in
@@ -373,7 +330,7 @@ export class SettingsService implements OnModuleInit {
     return { ...next, updatedAt: saved.updatedAt.toISOString() };
   }
 
-  // --- quotation settings (plan 19, section 3) -----------------------------------
+  // --- quotation settings (plan 19 section 3, plan 19a 5.9) ---------------------------
 
   /** The QUOTATIONS setting. Missing row: the defaults. Invalid value: 500, logged. */
   async quotationSettings(
@@ -422,17 +379,44 @@ export class SettingsService implements OnModuleInit {
   ): Promise<QuotationSettingsRead> {
     const next = parseQuotationSettings({
       prefix: dto.prefix,
+      numberPattern: dto.numberPattern,
+      sequenceDigits: dto.sequenceDigits,
+      resetEvery: dto.resetEvery,
       validityDays: dto.validityDays,
-      terms: dto.terms ?? null,
       emailSubject: dto.emailSubject,
       emailMessage: dto.emailMessage,
     });
     if (next === null) {
+      // The pattern is the likeliest cause: report it on its own field.
+      const problem = numberPatternProblem(dto.numberPattern, dto.resetEvery);
+      if (problem !== null) throw fieldError('numberPattern', problem);
       throw new BadRequestException('Check the quotation settings');
+    }
+    // The longest number this format can make must still fit the 40 character limit.
+    const longest = formatNumber(
+      {
+        pattern: next.numberPattern,
+        prefix: 'XXXXXXXXXX',
+        digits: next.sequenceDigits,
+      },
+      '2026-12-31',
+      999_999,
+    );
+    if (longest.length > QUOTATION_NUMBER_MAX) {
+      throw fieldError(
+        'numberPattern',
+        'This format makes numbers longer than 40 characters',
+      );
     }
     try {
       return await this.inTransaction((tx) =>
-        this.saveQuotationSettingsWithin(tx, user, dto.updatedAt ?? null, next),
+        this.saveQuotationSettingsWithin(
+          tx,
+          user,
+          dto.updatedAt ?? null,
+          next,
+          dto.nextSequence,
+        ),
       );
     } catch (error) {
       throw this.fail(
@@ -448,6 +432,7 @@ export class SettingsService implements OnModuleInit {
     user: AuthUser,
     expected: string | null,
     next: QuotationSetting,
+    nextSequence: number | undefined,
   ): Promise<QuotationSettingsRead> {
     await lockCompany(tx, `${user.companyId}:settings`);
     const row = await tx.setting.findUnique({
@@ -464,37 +449,74 @@ export class SettingsService implements OnModuleInit {
         ? copyOfQuotationSettings(DEFAULT_QUOTATION_SETTINGS)
         : (parseQuotationSettings(row.value) ??
           copyOfQuotationSettings(DEFAULT_QUOTATION_SETTINGS));
-    if (row !== null && JSON.stringify(current) === JSON.stringify(next)) {
-      return { ...next, updatedAt: stamp };
+
+    // The counter of the current period goes first, so a refusal changes nothing.
+    let raised: number | null = null;
+    if (nextSequence !== undefined) {
+      const period = periodOf(
+        new Date(),
+        user.company.timezone,
+        next.resetEvery,
+      );
+      const before = await peekNumberValue(tx, user.companyId, period);
+      if (nextSequence !== before) {
+        if (!(await raiseNextValue(tx, user.companyId, period, nextSequence))) {
+          throw fieldError(
+            'nextSequence',
+            `Numbers up to ${before - 1} are already used. Choose ${before} or more`,
+          );
+        }
+        raised = nextSequence;
+      }
     }
-    const saved = await tx.setting.upsert({
-      where: {
-        companyId_key: { companyId: user.companyId, key: QUOTATIONS_KEY },
-      },
-      create: { companyId: user.companyId, key: QUOTATIONS_KEY, value: next },
-      update: { value: next },
-      select: { id: true, updatedAt: true },
-    });
+
+    const unchanged =
+      row !== null && JSON.stringify(current) === JSON.stringify(next);
+    let settingId = row?.id ?? null;
+    let updatedAt = stamp;
+    if (!unchanged) {
+      const saved = await tx.setting.upsert({
+        where: {
+          companyId_key: { companyId: user.companyId, key: QUOTATIONS_KEY },
+        },
+        create: { companyId: user.companyId, key: QUOTATIONS_KEY, value: next },
+        update: { value: next },
+        select: { id: true, updatedAt: true },
+      });
+      settingId = saved.id;
+      updatedAt = saved.updatedAt.toISOString();
+    }
     const summary = (setting: QuotationSetting): Record<string, unknown> => ({
       prefix: setting.prefix,
+      numberPattern: setting.numberPattern,
+      sequenceDigits: String(setting.sequenceDigits),
+      resetEvery: setting.resetEvery,
       validityDays: String(setting.validityDays),
-      terms: setting.terms,
       emailSubject: setting.emailSubject,
       emailMessage: setting.emailMessage,
     });
     const diff = diffFields(UPDATE_FIELDS, summary(current), summary(next));
-    if (diff) {
+    const after = {
+      ...(diff?.after ?? {}),
+      ...(raised === null ? {} : { nextSequence: String(raised) }),
+    };
+    if (settingId !== null && Object.keys(after).length > 0) {
       await this.audit.record(tx, user, [
-        { action: 'setting.updated', entityId: saved.id, ...diff },
+        {
+          action: 'setting.updated',
+          entityId: settingId,
+          before: diff?.before ?? {},
+          after,
+        },
       ]);
     }
     this.logger.log(
-      `[settings:quotationSettings] actor=${user.id} setting=${saved.id} changes=${Object.keys(diff?.after ?? {}).join(',')}`,
+      `[settings:quotationSettings] actor=${user.id} changes=${Object.keys(after).join(',')}`,
     );
-    return { ...next, updatedAt: saved.updatedAt.toISOString() };
+    return { ...next, updatedAt };
   }
 
-  // --- company profile, VAT rate and logo (plan 19, 4.1 and 5.12) --------------
+  // --- company profile, VAT rate and logo (plan 19 4.1, plan 19a 5.8) -------------------
 
   /**
    * What is printed at the top of a document. The legal name falls back to the
@@ -546,6 +568,21 @@ export class SettingsService implements OnModuleInit {
     return parsed;
   }
 
+  /**
+   * The id of the company logo image, or null. Never throws: a value that does
+   * not parse leaves the logo out, and a send or a download carries on without it.
+   */
+  async currentLogoImageId(
+    companyId: string,
+    db: SettingsDb = this.prisma,
+  ): Promise<string | null> {
+    try {
+      return (await this.branding(companyId, db)).logo?.imageId ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   async getCompanySettings(user: AuthUser): Promise<CompanySettings> {
     try {
       return await this.readCompanySettings(this.prisma, user.companyId);
@@ -572,10 +609,14 @@ export class SettingsService implements OnModuleInit {
         acc === null || updatedAt > acc ? updatedAt : acc,
       null,
     );
+    const logo =
+      branding.logo === null
+        ? null
+        : await this.images.logoInfo(db, companyId, branding.logo.imageId);
     return {
       ...profile,
       vatRate,
-      logo: branding.logo === null ? null : logoInfo(branding.logo),
+      logo,
       updatedAt: latest?.toISOString() ?? null,
     };
   }
@@ -590,6 +631,17 @@ export class SettingsService implements OnModuleInit {
       if (!result.valid) throw fieldError('phone', MSG_BAD_PHONE);
       phone = result.e164;
     }
+    const additionalPhones: string[] = [];
+    for (const [index, entry] of (dto.additionalPhones ?? []).entries()) {
+      if (entry.trim() === '') continue;
+      const result = normalizePhone(entry);
+      if (!result.valid) {
+        throw fieldError(`additionalPhones.${index}`, MSG_BAD_PHONE);
+      }
+      if (!additionalPhones.includes(result.e164)) {
+        additionalPhones.push(result.e164);
+      }
+    }
     const vat = parseVatSetting({ rate: dto.vatRate });
     if (vat === null) throw fieldError('vatRate', MSG_BAD_RATE);
     const profile = parseCompanyProfile({
@@ -597,6 +649,7 @@ export class SettingsService implements OnModuleInit {
       addressLines: dto.addressLines,
       trn: dto.trn ?? null,
       phone,
+      additionalPhones,
       email: dto.email ?? null,
       website: dto.website ?? null,
     });
@@ -660,6 +713,7 @@ export class SettingsService implements OnModuleInit {
       addressLines: value.addressLines,
       trn: value.trn,
       phone: value.phone,
+      additionalPhones: value.additionalPhones,
       email: value.email,
       website: value.website,
     });
@@ -705,128 +759,95 @@ export class SettingsService implements OnModuleInit {
     return this.readCompanySettings(tx, companyId);
   }
 
-  // --- the logo (plan 19, 5.12) ---------------------------------------------------
+  // --- the logo (plan 19a, 5.8) -----------------------------------------------------
 
   /**
-   * Upload and replace: every refusal happens before anything is stored, the
-   * content is saved with no transaction open, and a failure after the
-   * clean-up row exists settles it, as attachments do.
+   * Upload and replace: every refusal happens before anything is stored (in
+   * `BrandingService.prepare`), the content is saved with no transaction open,
+   * and a failure afterwards settles the clean-up row.
    */
   async uploadLogo(
     user: AuthUser,
     file: UploadedLogoFile | undefined,
   ): Promise<CompanySettings> {
     const companyId = user.companyId;
-    // Set once the clean-up row exists: from then on a failure must settle it.
-    let reserved: string | null = null;
+    let prepared: PreparedImage | null = null;
     try {
-      // 1. Size, real bytes, dimensions, then a trial draw.
-      if (file === undefined || file.buffer.length === 0) {
-        throw fieldError('file', MSG_LOGO_NO_FILE);
-      }
-      if (file.buffer.length > COMPANY_LOGO_MAX_BYTES) {
-        throw new PayloadTooLargeException(MSG_LOGO_TOO_LARGE);
-      }
-      const detected = detectFileType(file.originalname, file.buffer);
-      if (
-        detected === null ||
-        (detected.contentType !== 'image/png' &&
-          detected.contentType !== 'image/jpeg')
-      ) {
-        throw fieldError('file', MSG_LOGO_TYPE);
-      }
-      const contentType = detected.contentType;
-      const size = imageSize(file.buffer);
-      if (
-        size === null ||
-        size.width > COMPANY_LOGO_MAX_PIXELS ||
-        size.height > COMPANY_LOGO_MAX_PIXELS
-      ) {
-        throw fieldError('file', MSG_LOGO_UNUSABLE);
-      }
-      if (!(await this.pdf.checkLogo(file.buffer))) {
-        throw fieldError('file', MSG_LOGO_UNUSABLE);
-      }
-
-      // 2. The database knows the content may go, until the setting is saved.
-      const extension = contentType === 'image/png' ? 'png' : 'jpg';
-      const storageKey = `branding/${companyId}/logo/${randomUUID()}.${extension}`;
-      await this.cleanup.expect(storageKey);
-      reserved = storageKey;
-
-      // 3. Save the content. No transaction is open.
-      try {
-        await this.storage.save(storageKey, file.buffer, contentType);
-      } catch (error) {
-        this.logger.error(
-          `[settings:uploadLogo] storage write failed company=${companyId}: ${describeStorageError(error)}`,
-        );
-        throw new InternalServerErrorException(MSG_LOGO_NOT_SAVED);
-      }
-
-      // 4. One transaction: the setting, the clean-up rows and the audit row.
-      const value: LogoValue = {
-        storageKey,
-        contentType,
-        byteSize: file.buffer.length,
-        width: size.width,
-        height: size.height,
-        uploadedAt: new Date().toISOString(),
-      };
-      const saved = await this.inTransaction(async (tx) => {
+      prepared = await this.images.prepare(user, 'LOGO', file);
+      const image = prepared;
+      const result = await this.inTransaction(async (tx) => {
         await lockCompany(tx, `${companyId}:settings`);
         const row = await tx.setting.findUnique({
           where: { companyId_key: { companyId, key: BRANDING_KEY } },
           select: { value: true },
         });
-        const previous =
-          row === null ? null : (parseBrandingSetting(row.value)?.logo ?? null);
+        const previousId =
+          row === null
+            ? null
+            : (parseBrandingSetting(row.value)?.logo?.imageId ?? null);
+        const previousInfo =
+          previousId === null
+            ? null
+            : await this.images.logoInfo(tx, companyId, previousId);
+        const created = await this.images.createWithin(tx, user, image, false);
         const written = await tx.setting.upsert({
           where: { companyId_key: { companyId, key: BRANDING_KEY } },
-          create: { companyId, key: BRANDING_KEY, value: { logo: value } },
-          update: { value: { logo: value } },
+          create: {
+            companyId,
+            key: BRANDING_KEY,
+            value: { logo: { imageId: created.id } },
+          },
+          update: { value: { logo: { imageId: created.id } } },
           select: { id: true },
         });
-        if (!(await this.cleanup.settleWithin(tx, storageKey))) {
-          // The job took it during a very slow upload: the content may be gone.
-          throw new InternalServerErrorException(MSG_LOGO_NOT_SAVED);
-        }
-        if (previous !== null) {
-          await this.cleanup.dueNowWithin(tx, previous.storageKey);
-        }
+        // The old logo stays when a sent quotation still shows it.
+        const oldKey =
+          previousId === null
+            ? null
+            : await this.images.deleteIfUnusedWithin(tx, companyId, previousId);
         await this.audit.record(tx, user, [
           {
             action: 'setting.updated',
             entityId: written.id,
-            before: { logo: previous === null ? null : auditLogo(previous) },
-            after: { logo: auditLogo(value) },
+            before: {
+              logo:
+                previousInfo === null || previousId === null
+                  ? null
+                  : auditLogo(previousId, previousInfo),
+            },
+            after: {
+              logo: auditLogo(created.id, {
+                contentType: image.contentType,
+                byteSize: image.byteSize,
+                width: image.width,
+                height: image.height,
+              }),
+            },
           },
         ]);
-        return this.readCompanySettings(tx, companyId);
+        return {
+          settings: await this.readCompanySettings(tx, companyId),
+          oldKey,
+        };
       });
+      await this.images.removeContent(result.oldKey);
       this.logger.log(
         `[settings:uploadLogo] actor=${user.id} company=${companyId}`,
       );
-      return saved;
+      return result.settings;
     } catch (error) {
-      if (reserved !== null) {
-        const key = reserved;
-        const survivor = await settleFailedUpload(
-          this.cleanup,
-          key,
-          async () => {
-            const branding = await this.branding(companyId);
-            return branding.logo?.storageKey === key
-              ? await this.readCompanySettings(this.prisma, companyId)
-              : null;
-          },
-          (settleError) => {
-            this.logger.error(
-              `[settings:uploadLogo] could not settle the upload company=${companyId}: ${describeError(settleError)}`,
-            );
-          },
-        );
-        if (survivor !== null) return survivor;
+      if (prepared !== null) {
+        const survivor = await this.images.abandon(companyId, prepared);
+        if (survivor !== null) {
+          try {
+            const current = await this.branding(companyId);
+            if (current.logo?.imageId === survivor) {
+              return await this.readCompanySettings(this.prisma, companyId);
+            }
+          } catch {
+            // Fall through to the original error.
+          }
+        }
       }
       throw this.fail('uploadLogo', error, MSG_LOGO_NOT_SAVED);
     }
@@ -842,46 +863,46 @@ export class SettingsService implements OnModuleInit {
           where: { companyId_key: { companyId, key: BRANDING_KEY } },
           select: { id: true, value: true },
         });
-        const previous =
-          row === null ? null : (parseBrandingSetting(row.value)?.logo ?? null);
-        if (row === null || previous === null) {
+        const previousId =
+          row === null
+            ? null
+            : (parseBrandingSetting(row.value)?.logo?.imageId ?? null);
+        if (row === null || previousId === null) {
           return {
             settings: await this.readCompanySettings(tx, companyId),
             oldKey: null,
           };
         }
+        const info = await this.images.logoInfo(tx, companyId, previousId);
         await tx.setting.update({
           where: { id: row.id },
           data: { value: { logo: null } },
           select: { id: true },
         });
-        await this.cleanup.dueNowWithin(tx, previous.storageKey);
+        const oldKey = await this.images.deleteIfUnusedWithin(
+          tx,
+          companyId,
+          previousId,
+        );
         await this.audit.record(tx, user, [
           {
             action: 'setting.updated',
             entityId: row.id,
-            before: { logo: auditLogo(previous) },
+            before: {
+              logo: info === null ? null : auditLogo(previousId, info),
+            },
             after: { logo: null },
           },
         ]);
         return {
           settings: await this.readCompanySettings(tx, companyId),
-          oldKey: previous.storageKey,
+          oldKey,
         };
       });
-      if (result.oldKey !== null) {
-        // After the commit. A failure leaves a file nobody can reach, for the job.
-        try {
-          await this.cleanup.remove(result.oldKey);
-        } catch (error) {
-          this.logger.error(
-            `[settings:removeLogo] content not removed company=${companyId}: ${describeError(error)}`,
-          );
-        }
-        this.logger.log(
-          `[settings:removeLogo] actor=${user.id} company=${companyId}`,
-        );
-      }
+      await this.images.removeContent(result.oldKey);
+      this.logger.log(
+        `[settings:removeLogo] actor=${user.id} company=${companyId}`,
+      );
       return result.settings;
     } catch (error) {
       throw this.fail('removeLogo', error, MSG_COMPANY_SAVE_FAILED);
@@ -891,79 +912,13 @@ export class SettingsService implements OnModuleInit {
   /** The stored image for the Company page preview; 404 "No logo" when none or missing. */
   async openLogo(user: AuthUser): Promise<LogoDownload> {
     try {
-      const branding = await this.branding(user.companyId);
-      if (branding.logo === null) throw new NotFoundException(MSG_NO_LOGO);
-      try {
-        const opened = await this.storage.open(branding.logo.storageKey);
-        return {
-          stream: opened.stream,
-          contentType: branding.logo.contentType,
-          size: opened.size,
-        };
-      } catch (error) {
-        if (error instanceof StorageFileMissingError) {
-          this.logger.error(
-            `[settings:openLogo] logo content missing company=${user.companyId}`,
-          );
-          throw new NotFoundException(MSG_NO_LOGO);
-        }
-        throw error;
-      }
+      const imageId = await this.currentLogoImageId(user.companyId);
+      if (imageId === null) throw new NotFoundException(MSG_NO_LOGO);
+      const logo = await this.images.openLogo(user.companyId, imageId);
+      if (logo === null) throw new NotFoundException(MSG_NO_LOGO);
+      return logo;
     } catch (error) {
       throw this.fail('openLogo', error, MSG_COMPANY_LOAD_FAILED);
-    }
-  }
-
-  /**
-   * The logo's bytes for a document, or null. Never throws: a missing row, a
-   * value that does not parse, missing content or any read error leaves the
-   * logo out, and a send, a mark-as-sent or a download carries on without it.
-   */
-  async logoBytes(companyId: string): Promise<Buffer | null> {
-    const skip = (reason: string): null => {
-      this.logger.warn(
-        `[settings:logoBytes] logo skipped company=${companyId} reason=${reason}`,
-      );
-      return null;
-    };
-    try {
-      const row = await this.prisma.setting.findUnique({
-        where: { companyId_key: { companyId, key: BRANDING_KEY } },
-        select: { value: true },
-      });
-      if (row === null) return null;
-      const parsed = parseBrandingSetting(row.value);
-      if (parsed === null) return skip('invalid');
-      if (parsed.logo === null) return null;
-      let opened;
-      try {
-        opened = await this.storage.open(parsed.logo.storageKey);
-      } catch (error) {
-        return skip(
-          error instanceof StorageFileMissingError ? 'missing' : 'unreadable',
-        );
-      }
-      const chunks: Buffer[] = [];
-      let total = 0;
-      try {
-        for await (const chunk of opened.stream as AsyncIterable<
-          Buffer | string
-        >) {
-          const bytes = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
-          total += bytes.length;
-          if (total > COMPANY_LOGO_MAX_BYTES) {
-            opened.stream.destroy();
-            return skip('too_large');
-          }
-          chunks.push(bytes);
-        }
-      } catch {
-        opened.stream.destroy();
-        return skip('unreadable');
-      }
-      return Buffer.concat(chunks);
-    } catch {
-      return skip('error');
     }
   }
 

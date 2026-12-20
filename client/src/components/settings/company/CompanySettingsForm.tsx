@@ -20,23 +20,34 @@ import { isApiError } from "@/lib/api-error";
 import {
   COMPANY_ADDRESS_LINES_MAX,
   COMPANY_ADDRESS_LINE_MAX_LENGTH,
+  QUOTATION_ADDITIONAL_PHONES_MAX,
 } from "@/lib/constants";
 import { isValidPhone } from "@/lib/phone";
 import { useSaveCompanySettingsMutation } from "@/store/api/settingsApi";
 import type { CompanySettings } from "@/types";
 
 type AddressLine = { key: number; text: string };
+type PhoneLine = { key: number; text: string };
 
 type Draft = {
   legalName: string;
   addressLines: AddressLine[];
   trn: string;
   phone: string;
+  additionalPhones: PhoneLine[];
   email: string;
   website: string;
   vatRate: string;
 };
-type FieldKey = "legalName" | "addressLines" | "trn" | "phone" | "email" | "website" | "vatRate";
+type FieldKey =
+  | "legalName"
+  | "addressLines"
+  | "trn"
+  | "phone"
+  | "additionalPhones"
+  | "email"
+  | "website"
+  | "vatRate";
 type Errors = Partial<Record<FieldKey, string>>;
 
 const VAT_PATTERN = /^\d{1,3}(\.\d{1,2})?$/;
@@ -49,6 +60,7 @@ function toDraft(settings: CompanySettings): Draft {
     addressLines: lines.map((text, key) => ({ key, text })),
     trn: settings.trn ?? "",
     phone: settings.phone ?? "",
+    additionalPhones: settings.additionalPhones.map((text, key) => ({ key, text })),
     email: settings.email ?? "",
     website: settings.website ?? "",
     vatRate: settings.vatRate,
@@ -58,6 +70,8 @@ function toDraft(settings: CompanySettings): Draft {
 const cleanTrn = (value: string) => value.replace(/[\s-]/g, "");
 const cleanLines = (lines: AddressLine[]) =>
   lines.map((l) => l.text.trim()).filter(Boolean);
+const cleanPhones = (lines: PhoneLine[]) =>
+  lines.map((l) => l.text.trim()).filter(Boolean);
 
 /** What would be saved, as text, so "changed" is a comparison of two of them. */
 function signature(draft: Draft): string {
@@ -66,6 +80,7 @@ function signature(draft: Draft): string {
     cleanLines(draft.addressLines),
     cleanTrn(draft.trn),
     draft.phone.trim(),
+    cleanPhones(draft.additionalPhones),
     draft.email.trim(),
     draft.website.trim(),
     draft.vatRate.trim(),
@@ -94,6 +109,7 @@ export function CompanySettingsForm({
   );
   const [checking, setChecking] = useState(false);
   const nextKey = useRef(base.addressLines.length);
+  const nextPhoneKey = useRef(base.additionalPhones.length);
   const submitting = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -128,6 +144,26 @@ export function CompanySettingsForm({
     change("addressLines", rest.length > 0 ? rest : [{ key: nextKey.current++, text: "" }]);
   }
 
+  function addPhone() {
+    if (draft.additionalPhones.length >= QUOTATION_ADDITIONAL_PHONES_MAX) return;
+    const key = nextPhoneKey.current++;
+    change("additionalPhones", [...draft.additionalPhones, { key, text: "" }]);
+  }
+
+  function changePhone(key: number, text: string) {
+    change(
+      "additionalPhones",
+      draft.additionalPhones.map((line) => (line.key === key ? { ...line, text } : line)),
+    );
+  }
+
+  function removePhone(key: number) {
+    change(
+      "additionalPhones",
+      draft.additionalPhones.filter((line) => line.key !== key),
+    );
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (submitting.current || !dirty) return;
@@ -158,6 +194,13 @@ export function CompanySettingsForm({
       const phone = draft.phone.trim();
       if (phone && (await isValidPhone(phone)) === false)
         found.phone = "Enter a valid phone number";
+      for (const line of draft.additionalPhones) {
+        const text = line.text.trim();
+        if (text && (await isValidPhone(text)) === false) {
+          found.additionalPhones = "Enter valid phone numbers";
+          break;
+        }
+      }
       setErrors(found);
       if (Object.keys(found).length > 0) {
         requestAnimationFrame(() =>
@@ -172,6 +215,7 @@ export function CompanySettingsForm({
         addressLines: cleanLines(draft.addressLines),
         trn: trn || null,
         phone: phone || null,
+        additionalPhones: cleanPhones(draft.additionalPhones),
         email: email || null,
         website: draft.website.trim() || null,
         vatRate: vat,
@@ -320,6 +364,80 @@ export function CompanySettingsForm({
               />
               {errorText("phone")}
             </div>
+
+            <fieldset
+              className="grid gap-1.5"
+              aria-describedby={`${uid}-additionalPhones-hint ${uid}-additionalPhones-error`}
+            >
+              <legend className="mb-1.5 text-sm leading-none font-medium">
+                Other phone numbers
+              </legend>
+              {draft.additionalPhones.map((line, index) => (
+                <div key={line.key} className="flex items-end gap-1">
+                  <div className="grid min-w-0 flex-1 gap-1.5">
+                    <Label
+                      htmlFor={`${uid}-phone-extra-${line.key}`}
+                      className="text-xs text-muted-foreground"
+                    >
+                      Other phone number {index + 1}
+                    </Label>
+                    <PhoneInput
+                      id={`${uid}-phone-extra-${line.key}`}
+                      value={line.text}
+                      disabled={pending}
+                      invalid={Boolean(errors.additionalPhones)}
+                      describedBy={
+                        errors.additionalPhones ? `${uid}-additionalPhones-error` : undefined
+                      }
+                      onChange={(value) => changePhone(line.key, value)}
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Remove other phone number ${index + 1}`}
+                    disabled={pending}
+                    onClick={() => removePhone(line.key)}
+                  >
+                    <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} />
+                  </Button>
+                </div>
+              ))}
+              <p
+                id={`${uid}-additionalPhones-hint`}
+                className="text-xs text-muted-foreground"
+              >
+                Printed in the quotation footer. Up to {QUOTATION_ADDITIONAL_PHONES_MAX}.
+              </p>
+              {errors.additionalPhones ? (
+                <p
+                  id={`${uid}-additionalPhones-error`}
+                  role="alert"
+                  className="text-sm text-destructive"
+                >
+                  {errors.additionalPhones}
+                </p>
+              ) : null}
+              {draft.additionalPhones.length < QUOTATION_ADDITIONAL_PHONES_MAX ? (
+                <div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={pending}
+                    onClick={addPhone}
+                  >
+                    <HugeiconsIcon
+                      icon={Add01Icon}
+                      strokeWidth={2}
+                      data-icon="inline-start"
+                    />
+                    Add number
+                  </Button>
+                </div>
+              ) : null}
+            </fieldset>
 
             <div className="grid gap-1.5">
               <Label htmlFor={`${uid}-email`}>Email</Label>

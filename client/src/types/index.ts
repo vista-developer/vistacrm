@@ -1512,7 +1512,10 @@ export type QuotationPerson = { id: string; name: string };
 
 export type QuotationDetail = QuotationListItem & {
   attentionName: string | null;
+  /** The plain terms of a version sent before the templates; null on every other version. */
   terms: string | null;
+  /** The template snapshot with this quotation's texts. Null only on versions sent before templates. */
+  document: QuotationDocument | null;
   vatRate: string;
   subtotal: string;
   discountTotal: string;
@@ -1540,6 +1543,7 @@ export type QuotationDetail = QuotationListItem & {
     reject: boolean;
     revise: boolean;
     download: boolean;
+    changeTemplate: boolean;
   };
 };
 
@@ -1566,21 +1570,31 @@ export type QuotationSendOptions = {
   senderEmail: string;
 };
 
+export type QuotationResetEvery = "YEAR" | "MONTH" | "NEVER";
+
 export type QuotationSettings = {
   prefix: string;
+  numberPattern: string;
+  sequenceDigits: number;
+  resetEvery: QuotationResetEvery;
+  /** The value the next quotation gets in the current period. */
+  nextSequence: number;
   validityDays: number;
-  terms: string | null;
   emailSubject: string;
   emailMessage: string;
-  /** Preview only ("QT-2026-0004"). */
+  /** Preview only ("VAT/2026/12/204"), made with the saved prefix. */
   nextNumber: string;
   updatedAt: string | null;
 };
 
 export type SaveQuotationSettingsRequest = {
   prefix: string;
+  numberPattern: string;
+  sequenceDigits: number;
+  resetEvery: QuotationResetEvery;
+  /** Sent only when raised; it can only go up. */
+  nextSequence?: number;
   validityDays: number;
-  terms: string | null;
   emailSubject: string;
   emailMessage: string;
   /** The value read; a save after another save is a 409. */
@@ -1602,6 +1616,8 @@ export type CompanySettings = {
   phone: string | null;
   email: string | null;
   website: string | null;
+  /** Up to two more numbers, printed in the quotation footer. */
+  additionalPhones: string[];
   /** Percent as text ("5.00"). */
   vatRate: string;
   /** Null when no logo is set. The image comes from GET /settings/company/logo. */
@@ -1616,6 +1632,7 @@ export type SaveCompanySettingsRequest = {
   phone: string | null;
   email: string | null;
   website: string | null;
+  additionalPhones: string[];
   vatRate: string;
   updatedAt: string | null;
 };
@@ -1660,7 +1677,12 @@ export type UpdateQuotationRequest = {
   billingInterval?: BillingInterval;
   validUntil?: string;
   attentionName?: string | null;
-  terms?: string | null;
+  /** Document fields (feature 19a); null clears. */
+  serviceTitle?: string | null;
+  contractPeriod?: string | null;
+  intro?: TemplateBlock[];
+  scope?: TemplateBlock[];
+  terms?: TemplateBlock[];
   /** Replaces every line; array order is the line order. */
   items?: QuotationLineInput[];
 };
@@ -1685,4 +1707,178 @@ export type SendQuotationRequest = {
 export type DecideQuotationRequest = {
   status: "ACCEPTED" | "REJECTED";
   note?: string;
+};
+
+// Quotation templates and brand images (feature 19a). Mirrors section 4.3 of plans/19a-quotation-templates.md.
+export type BrandImageKind =
+  | "LOGO"
+  | "COVER"
+  | "WATERMARK"
+  | "CLIENT_LOGOS"
+  | "FOOTER_STRIP"
+  | "QR_CODE";
+export type TemplateImageSlot =
+  | "cover"
+  | "watermark"
+  | "clientLogos"
+  | "footerStrip"
+  | "qrCode";
+
+/** Text with **bold**, ==highlight== and {placeholder} marks; never HTML. */
+export type MarkedText = string;
+
+export type TemplateBlock =
+  | { type: "heading"; level: 1 | 2 | 3; text: MarkedText }
+  | { type: "paragraph"; text: MarkedText }
+  | { type: "bullets"; items: MarkedText[] }
+  | { type: "numbered"; items: MarkedText[]; start: number }
+  | { type: "labelled"; items: { label: string; text: MarkedText }[] }
+  | { type: "table"; columns: string[]; rows: MarkedText[][]; numbered: boolean }
+  | { type: "pageBreak" };
+
+export type SectionKind =
+  | "COVER"
+  | "INTRO"
+  | "ABOUT"
+  | "CLIENTS"
+  | "SCOPE"
+  | "PRICING"
+  | "PACKAGES"
+  | "TERMS"
+  | "RESPONSIBILITIES"
+  | "SIGNATURE"
+  | "CUSTOM";
+
+export type TemplateSection = {
+  /** A v4 uuid, stable inside the template. */
+  id: string;
+  kind: SectionKind;
+  enabled: boolean;
+  /** Null: the kind's default title. "": no heading. */
+  title: string | null;
+  newPage: boolean;
+  blocks: TemplateBlock[];
+  /** PACKAGES only, else []. */
+  packageIds: string[];
+};
+
+export type TemplateContent = {
+  schema: 1;
+  cover: { submittedToLabel: string; serviceLabel: string };
+  defaults: { serviceTitle: string | null; contractPeriod: string | null };
+  sections: TemplateSection[];
+};
+
+export type BrandImageRef = {
+  id: string;
+  kind: BrandImageKind;
+  name: string;
+  contentType: "image/png" | "image/jpeg";
+  byteSize: number;
+  width: number;
+  height: number;
+  createdAt: string;
+};
+
+export type BrandImageItem = BrandImageRef & {
+  usage: { templates: number; quotations: number };
+  /** Usage is zero. */
+  canDelete: boolean;
+};
+
+export type BrandImageUploadKind = Exclude<BrandImageKind, "LOGO">;
+
+export type ListBrandImagesParams = {
+  kind: BrandImageUploadKind;
+  page?: number;
+  limit?: number;
+};
+
+export type PricingStyle = "SIMPLE" | "DETAILED";
+
+export type QuotationTemplateListItem = {
+  id: string;
+  name: string;
+  description: string | null;
+  isDefault: boolean;
+  archived: boolean;
+  primaryColor: string;
+  accentColor: string;
+  enabledSections: number;
+  usage: { quotations: number };
+  updatedAt: string;
+};
+
+export type QuotationTemplateDetail = QuotationTemplateListItem & {
+  numberPrefix: string | null;
+  pricingStyle: PricingStyle;
+  content: TemplateContent;
+  images: Record<TemplateImageSlot, BrandImageRef | null>;
+  createdAt: string;
+  actions: { archive: boolean; unarchive: boolean; makeDefault: boolean };
+};
+
+export type QuotationTemplateOption = {
+  id: string;
+  name: string;
+  description: string | null;
+  isDefault: boolean;
+};
+
+export type QuotationTemplateSort =
+  | "name"
+  | "-name"
+  | "updatedAt"
+  | "-updatedAt";
+
+export type ListQuotationTemplatesParams = {
+  page?: number;
+  limit?: number;
+  search?: string;
+  view?: "ACTIVE" | "ARCHIVED";
+  sort?: QuotationTemplateSort;
+};
+
+/** Each slot: a brand image id, or null to clear it. */
+export type TemplateImagesInput = Partial<Record<TemplateImageSlot, string | null>>;
+
+export type UpdateQuotationTemplateRequest = {
+  name?: string;
+  description?: string | null;
+  numberPrefix?: string | null;
+  primaryColor?: string;
+  accentColor?: string;
+  pricingStyle?: PricingStyle;
+  content?: TemplateContent;
+  images?: TemplateImagesInput;
+};
+
+export type PreviewQuotationTemplateRequest = {
+  templateId?: string;
+  numberPrefix?: string | null;
+  primaryColor: string;
+  accentColor: string;
+  pricingStyle: PricingStyle;
+  content: TemplateContent;
+  images: TemplateImagesInput;
+};
+
+export type QuotationDocumentSection = {
+  kind: SectionKind;
+  title: string;
+  enabled: boolean;
+};
+
+/** What the client gets of a quotation's snapshot. */
+export type QuotationDocument = {
+  /** The name is "Classic" for drafts converted before templates. */
+  template: { id: string | null; name: string; archived: boolean };
+  serviceTitle: string | null;
+  contractPeriod: string | null;
+  /** The section exists and is switched on. */
+  editable: { intro: boolean; scope: boolean; terms: boolean };
+  intro: TemplateBlock[] | null;
+  scope: TemplateBlock[] | null;
+  terms: TemplateBlock[] | null;
+  sections: QuotationDocumentSection[];
 };

@@ -33,9 +33,11 @@ import { normalizeTagName } from '../common/normalize';
 import type { AuthUser } from '../common/types/auth-user';
 import type { Paginated } from '../common/types/paginated';
 import { splitVat } from '../common/vat';
-import { Prisma } from '../generated/prisma/client';
+import { Prisma, type BillingInterval } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import type { CurrencyOptions } from '../settings/currencies';
+import { money } from '../document-html/format';
+import type { PackageSnapshot } from '../document-html/content';
+import { currencyDecimals, type CurrencyOptions } from '../settings/currencies';
 import { SettingsService } from '../settings/settings.service';
 import { catalogActions } from './catalog-actions';
 import { assertPickable, type CatalogLink } from './catalog-pick';
@@ -437,6 +439,65 @@ export class CatalogService {
         ]),
       ),
     };
+  }
+
+  /**
+   * Active packages in the order given, for a quotation's Packages section
+   * (plan 19a, 5.1): name, tagline, included lines and the price for the
+   * interval and currency (null when there is none). Archived and unknown
+   * ones are left out.
+   */
+  async packageSnapshots(
+    tx: Pick<Db, 'servicePackage'>,
+    companyId: string,
+    packageIds: readonly string[],
+    interval: BillingInterval,
+    currency: string,
+  ): Promise<PackageSnapshot[]> {
+    if (packageIds.length === 0) return [];
+    const rows = await tx.servicePackage.findMany({
+      where: { companyId, id: { in: [...packageIds] }, archivedAt: null },
+      select: {
+        id: true,
+        name: true,
+        tagline: true,
+        prices: {
+          where: { interval, currency },
+          select: { amount: true },
+        },
+        services: {
+          orderBy: { position: 'asc' },
+          select: {
+            included: true,
+            note: true,
+            service: { select: { name: true } },
+          },
+        },
+      },
+    });
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const places = currencyDecimals(currency) ?? 2;
+    return packageIds.flatMap((id): PackageSnapshot[] => {
+      const row = byId.get(id);
+      if (row === undefined) return [];
+      const price = row.prices[0];
+      return [
+        {
+          id: row.id,
+          name: row.name,
+          tagline: row.tagline,
+          lines: row.services.map((line) => ({
+            name: line.service.name,
+            included: line.included,
+            note: line.note,
+          })),
+          price:
+            price === undefined
+              ? null
+              : money(price.amount.toFixed(places), currency),
+        },
+      ];
+    });
   }
 
   /** Pure preview for the price form: reads no catalog row, writes nothing. */

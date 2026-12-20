@@ -14,6 +14,7 @@ import {
 import { seedServices } from './catalog';
 import { seedLeadSources } from './lead-sources';
 import { seedPipeline } from './pipeline';
+import { seedQuotationTemplates } from './quotation-templates';
 import { seedReminderRules } from './seed-reminder-rules';
 import { seedSettings } from './seed-settings';
 
@@ -41,6 +42,7 @@ export type SeedSummary = {
   vatSettingCreated: boolean;
   servicesCreated: number;
   reminderRulesCreated: number;
+  quotationTemplatesCreated: number;
 };
 
 /** Validation error whose message is safe to print (names variables, never values). */
@@ -234,6 +236,8 @@ export async function runSeed(
         companyCreated,
       );
 
+      const quotationTemplates = await seedQuotationTemplates(tx, companyId);
+
       return {
         companyId,
         companyCreated,
@@ -250,6 +254,7 @@ export async function runSeed(
         vatSettingCreated: settings.vatCreated,
         servicesCreated: services.created,
         reminderRulesCreated: reminderRules.created,
+        quotationTemplatesCreated: quotationTemplates.created,
       };
     },
     { timeout: 120_000, maxWait: 30_000 },

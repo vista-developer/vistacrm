@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unused-vars */
 /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-return, @typescript-eslint/no-explicit-any, @typescript-eslint/no-unnecessary-type-assertion */
 import { HttpException, Logger } from '@nestjs/common';
 import { addLocalDays, companyDay } from '../common/company-time';
@@ -7,6 +8,15 @@ import {
   Prisma,
   SystemRole,
 } from '../generated/prisma/client';
+import {
+  parseTemplateContent,
+  type QuotationContent,
+} from '../document-html/content';
+import {
+  buildQuotationContent,
+  withFreshIds,
+} from '../quotation-templates/quotation-snapshot';
+import { STANDARD_TEMPLATES } from '../quotation-templates/standard-templates';
 import { DEFAULT_QUOTATION_SETTINGS } from '../settings/quotation-settings';
 import { QuotationsService } from './quotations.service';
 
@@ -24,6 +34,44 @@ const OTHER_ID = 'user-other';
 const ADMIN_ID = 'user-admin';
 const DEAL = 'deal-1';
 const TODAY = companyDay(new Date(), ZONE);
+const TEMPLATE = '9d1b7c52-3d1e-4c0a-9a41-6f0d2b7e8a09';
+const LOGO = '7e1b7c52-3d1e-4c0a-9a41-6f0d2b7e8a10';
+
+/** The content a created draft has: the standard template, copied. */
+function draftContent(
+  frozen: QuotationContent['frozen'] = null,
+): QuotationContent {
+  const standard = STANDARD_TEMPLATES[0];
+  if (standard === undefined) throw new Error('no standard template');
+  const parsed = parseTemplateContent(withFreshIds(standard.content));
+  if (!parsed.ok) throw new Error('standard template invalid');
+  // The test template always has an introduction to edit.
+  parsed.value.sections = parsed.value.sections.map((x) =>
+    x.kind === 'INTRO'
+      ? {
+          ...x,
+          enabled: true,
+          blocks: [{ type: 'paragraph', text: 'Dear {client}' }],
+        }
+      : x,
+  );
+  return {
+    ...buildQuotationContent(
+      {
+        id: TEMPLATE,
+        name: standard.name,
+        numberPrefix: null,
+        primaryColor: standard.primaryColor,
+        accentColor: standard.accentColor,
+        pricingStyle: standard.pricingStyle,
+        content: parsed.value,
+      },
+      new Map(),
+      null,
+    ),
+    frozen,
+  };
+}
 const NEXT_MONTH = addLocalDays(TODAY, 20);
 
 // --- users ---------------------------------------------------------------
@@ -180,6 +228,11 @@ type Q = {
   total: Prisma.Decimal;
   attentionName: string | null;
   terms: string | null;
+  templateId: string | null;
+  content: unknown;
+  htmlStorageKey: string | null;
+  images: { slot: string; brandImageId: string }[];
+  template: { archivedAt: Date | null } | null;
   revisedFromId: string | null;
   sendStartedAt: Date | null;
   sentAt: Date | null;
@@ -242,7 +295,12 @@ function quote(extra: Partial<Q> = {}): Q {
     vatAmount: D('25'),
     total: D('525'),
     attentionName: 'Sara',
-    terms: 'Net 14',
+    terms: null,
+    templateId: TEMPLATE,
+    content: draftContent(),
+    htmlStorageKey: null,
+    images: [],
+    template: { archivedAt: null },
     revisedFromId: null,
     sendStartedAt: null,
     sentAt: null,
@@ -267,6 +325,7 @@ function sent(extra: Partial<Q> = {}): Q {
     sentById: SALES_ID,
     sentByEmail: true,
     pdfStorageKey: 'documents/c/quotation/q1/a.pdf',
+    htmlStorageKey: 'documents/c/quotation/q1/a.html',
     ...extra,
   });
 }
@@ -285,6 +344,7 @@ type Setup = {
   activeCurrencies?: string[];
   storageSaveFails?: boolean;
   settleWithin?: boolean;
+  logoId?: string;
 };
 
 const MONEY_KEYS = [
@@ -343,7 +403,12 @@ function build(setup: Setup = {}) {
       archivedAt: deal.archivedAt,
       primaryContactId: 'contact-1',
       owner: { name: 'Owner' },
-      account: { id: 'account-1', name: 'Client LLC' },
+      account: {
+        id: 'account-1',
+        name: 'Client LLC',
+        city: 'Dubai',
+        country: 'AE',
+      },
       stage: { type: deal.stageType },
       quotations: series(q.dealId).map((r) => ({
         version: r.version,
@@ -363,6 +428,14 @@ function build(setup: Setup = {}) {
         (where.number === undefined || q.number === where.number) &&
         (where.pdfStorageKey === undefined ||
           q.pdfStorageKey === where.pdfStorageKey) &&
+        (where.OR === undefined ||
+          where.OR.some(
+            (alt: Record<string, any>) =>
+              (alt.pdfStorageKey !== undefined &&
+                q.pdfStorageKey === alt.pdfStorageKey) ||
+              (alt.htmlStorageKey !== undefined &&
+                q.htmlStorageKey === alt.htmlStorageKey),
+          )) &&
         scopeOk(where, q),
     );
 
@@ -398,7 +471,9 @@ function build(setup: Setup = {}) {
           billingInterval: d.billingInterval,
           validUntil: d.validUntil,
           attentionName: d.attentionName,
-          terms: d.terms,
+          terms: d.terms ?? null,
+          templateId: d.templateId ?? null,
+          content: d.content ?? null,
           vatRate: D(d.vatRate),
           subtotal: D(d.subtotal),
           discountTotal: D(d.discountTotal),
@@ -409,6 +484,10 @@ function build(setup: Setup = {}) {
         });
         quotes.set(created.id, created);
         return Promise.resolve({ id: created.id });
+      }),
+      findUnique: jest.fn((args: any) => {
+        const q = quotes.get(args.where.id);
+        return Promise.resolve(q === undefined ? null : { content: q.content });
       }),
       update: jest.fn((args: any) => {
         const q = quotes.get(args.where.id);
@@ -452,6 +531,38 @@ function build(setup: Setup = {}) {
             .map((q) => ({ id: q.id })),
         ),
       ),
+    },
+    quotationImage: {
+      createMany: jest.fn((args: any) => {
+        const q = quotes.get(args.data[0].quotationId);
+        for (const row of args.data) {
+          q?.images.push({ slot: row.slot, brandImageId: row.brandImageId });
+        }
+        return Promise.resolve({ count: args.data.length });
+      }),
+      findFirst: jest.fn((args: any) => {
+        const q = quotes.get(args.where.quotationId);
+        const found = q?.images.find((i) => i.slot === args.where.slot);
+        return Promise.resolve(
+          found ? { brandImageId: found.brandImageId } : null,
+        );
+      }),
+      deleteMany: jest.fn((args: any) => {
+        const q = quotes.get(args.where.quotationId);
+        if (q) {
+          const keep = (slot: string): boolean =>
+            args.where.slot === 'LOGO'
+              ? slot !== 'LOGO'
+              : args.where.slot?.not === 'LOGO'
+                ? slot === 'LOGO'
+                : false;
+          q.images = q.images.filter((image) => keep(image.slot));
+        }
+        return Promise.resolve({ count: 1 });
+      }),
+    },
+    brandImage: {
+      findFirst: jest.fn((args: any) => Promise.resolve({ id: args.where.id })),
     },
     quotationItem: {
       update: jest.fn((args: any) => {
@@ -588,10 +699,7 @@ function build(setup: Setup = {}) {
   const settings = {
     vatRate: jest.fn(() => Promise.resolve(setup.vatRate ?? '5.00')),
     quotationSettings: jest.fn(() =>
-      Promise.resolve({
-        ...DEFAULT_QUOTATION_SETTINGS,
-        terms: 'Default terms',
-      }),
+      Promise.resolve({ ...DEFAULT_QUOTATION_SETTINGS }),
     ),
     currencies: jest.fn(() =>
       Promise.resolve({
@@ -605,11 +713,14 @@ function build(setup: Setup = {}) {
         addressLines: [],
         trn: null,
         phone: null,
+        additionalPhones: [],
         email: null,
         website: null,
       }),
     ),
-    logoBytes: jest.fn((): Promise<Buffer | null> => Promise.resolve(null)),
+    currentLogoImageId: jest.fn((): Promise<string | null> =>
+      Promise.resolve(setup.logoId ?? null),
+    ),
   };
   const audit = {
     record: jest.fn((...args: unknown[]) => {
@@ -619,9 +730,40 @@ function build(setup: Setup = {}) {
   };
   const activities = { addWithin: jest.fn(() => Promise.resolve()) };
   const pdf = {
-    renderSalesDocument: jest.fn(() =>
-      Promise.resolve(Buffer.from('%PDF-1.7 x')),
+    renderSalesDocument: jest.fn((_view?: any, _assets?: any) =>
+      Promise.resolve({
+        pdf: Buffer.from('%PDF-1.7 x'),
+        html: '<!doctype html><p>x</p>',
+      }),
     ),
+  };
+  const templates = {
+    snapshotFor: jest.fn((_tx: any, _user: any, templateId: string | null) =>
+      Promise.resolve({
+        templateId: templateId ?? TEMPLATE,
+        numberPrefix: null as string | null,
+        content: draftContent(),
+        images: {
+          cover: null as string | null,
+          watermark: null as string | null,
+          clientLogos: null as string | null,
+          footerStrip: null as string | null,
+          qrCode: null as string | null,
+        },
+      }),
+    ),
+    refreshPackages: jest.fn(
+      (_tx: any, _company: string, content: QuotationContent) =>
+        Promise.resolve(content),
+    ),
+  };
+  const branding = {
+    assetsFor: jest.fn(() => Promise.resolve(new Map<string, string>())),
+    lockLogoWithin: jest.fn((_tx: unknown, _company: string, id: string) =>
+      Promise.resolve(id),
+    ),
+    deleteIfUnusedWithin: jest.fn(() => Promise.resolve(null)),
+    removeContent: jest.fn(() => Promise.resolve()),
   };
   const mail = {
     isConfigured: jest.fn(() => setup.mailConfigured ?? true),
@@ -660,6 +802,8 @@ function build(setup: Setup = {}) {
     settings as any,
     activities as any,
     pdf as any,
+    templates as any,
+    branding as any,
     mail as any,
     cleanup as any,
     { register: jest.fn() } as any,
@@ -678,6 +822,8 @@ function build(setup: Setup = {}) {
     audit,
     activities,
     pdf,
+    templates,
+    branding,
     mail,
     cleanup,
     storage,
@@ -687,6 +833,9 @@ function build(setup: Setup = {}) {
 }
 
 type H = ReturnType<typeof build>;
+
+const contentOf = (h: H, id = 'q1'): QuotationContent =>
+  h.quotes.get(id)?.content as QuotationContent;
 
 const ifMatch = (q: Q): string => q.updatedAt.toISOString();
 const stamp = (h: H, id = 'q1'): string => ifMatch(h.quotes.get(id) as Q);
@@ -727,7 +876,7 @@ describe('QuotationsService.update: If-Match', () => {
   it('answers 428 when If-Match is missing and opens no transaction', async () => {
     const h = build();
     const error = await refusal(
-      h.service.update(h.who, 'q1', { terms: 'x' } as any, undefined),
+      h.service.update(h.who, 'q1', { serviceTitle: 'x' } as any, undefined),
     );
     expect(error.getStatus()).toBe(428);
     expect(error.message).toBe('Reload and try again');
@@ -740,7 +889,7 @@ describe('QuotationsService.update: If-Match', () => {
       h.service.update(
         h.who,
         'q1',
-        { terms: 'x' } as any,
+        { serviceTitle: 'x' } as any,
         '2026-12-09T10:00:00.000Z',
       ),
     );
@@ -762,10 +911,10 @@ describe('QuotationsService.update: If-Match', () => {
     await h.service.update(
       h.who,
       'q1',
-      { terms: 'New' } as any,
+      { serviceTitle: 'New' } as any,
       make(h.quotes.get('q1') as Q),
     );
-    expect(h.quotes.get('q1')?.terms).toBe('New');
+    expect(contentOf(h).fields.serviceTitle).toBe('New');
   });
 
   it('answers 400 "Change at least one field" for an empty change', async () => {
@@ -780,12 +929,12 @@ describe('QuotationsService.update: If-Match', () => {
   it('a second save with the same (now stale) If-Match is refused', async () => {
     const h = build();
     const first = stamp(h);
-    await h.service.update(h.who, 'q1', { terms: 'A' } as any, first);
+    await h.service.update(h.who, 'q1', { serviceTitle: 'A' } as any, first);
     const error = await refusal(
-      h.service.update(h.who, 'q1', { terms: 'B' } as any, first),
+      h.service.update(h.who, 'q1', { serviceTitle: 'B' } as any, first),
     );
     expect(error.getStatus()).toBe(412);
-    expect(h.quotes.get('q1')?.terms).toBe('A');
+    expect(contentOf(h).fields.serviceTitle).toBe('A');
   });
 });
 
@@ -1087,7 +1236,7 @@ describe('QuotationsService.update: line and field rules', () => {
 
   it('keeps the stored currency even when it is no longer active', async () => {
     const h = build({ activeCurrencies: ['USD'] });
-    await saved(h, { currency: 'AED', terms: 'x' });
+    await saved(h, { currency: 'AED', serviceTitle: 'x' });
     expect(h.quotes.get('q1')?.currency).toBe('AED');
   });
 
@@ -1104,7 +1253,7 @@ describe('QuotationsService.update: line and field rules', () => {
     'refuses to edit a %s quotation',
     async (status) => {
       const h = build({ quotes: [sent({ status })] });
-      const error = await refusal(saved(h, { terms: 'x' }));
+      const error = await refusal(saved(h, { serviceTitle: 'x' }));
       expect(error.getStatus()).toBe(409);
       expect(error.message).toBe(
         "Sent quotations can't be changed. Revise it instead",
@@ -1114,7 +1263,7 @@ describe('QuotationsService.update: line and field rules', () => {
 
   it('refuses to edit while a send lease is active, but not after it expired', async () => {
     const h = build({ quotes: [quote({ sendStartedAt: new Date() })] });
-    const error = await refusal(saved(h, { terms: 'x' }));
+    const error = await refusal(saved(h, { serviceTitle: 'x' }));
     expect(error.getStatus()).toBe(409);
     expect(error.message).toBe(
       'This quotation is being sent. Try again in a minute',
@@ -1122,26 +1271,27 @@ describe('QuotationsService.update: line and field rules', () => {
     const old = build({
       quotes: [quote({ sendStartedAt: new Date(Date.now() - 6 * 60_000) })],
     });
-    await saved(old, { terms: 'x' });
+    await saved(old, { serviceTitle: 'x' });
   });
 
   it('refuses a write on an archived deal and says to unarchive it', async () => {
     const h = build({ deal: { archivedAt: new Date() } });
-    const error = await refusal(saved(h, { terms: 'x' }));
+    const error = await refusal(saved(h, { serviceTitle: 'x' }));
     expect(error.message).toBe('Unarchive the deal first');
   });
 
   it('audits only what changed', async () => {
     const h = build();
-    await saved(h, { terms: 'New terms' });
+    const h0 = build();
+    await saved(h, { serviceTitle: 'New title' });
     expect(h.audit.record).toHaveBeenCalledTimes(1);
     const [, , entries] = h.audit.record.mock.calls[0] as any;
     expect(entries).toEqual([
       {
         action: 'quotation.updated',
         entityId: 'q1',
-        before: { terms: 'Net 14' },
-        after: { terms: 'New terms' },
+        before: { serviceTitle: contentOf(h0).fields.serviceTitle },
+        after: { serviceTitle: 'New title' },
       },
     ]);
   });
@@ -1151,7 +1301,7 @@ describe('QuotationsService.update: line and field rules', () => {
 
 describe('QuotationsService: scope is the deal owner under QUOTATIONS', () => {
   const edit = (h: H, who: AuthUser) =>
-    h.service.update(who, 'q1', { terms: 'x' } as any, stamp(h));
+    h.service.update(who, 'q1', { serviceTitle: 'x' } as any, stamp(h));
 
   it('Sales (Own) works on quotations of their own deals only', async () => {
     await edit(build(), SALES);
@@ -1266,7 +1416,7 @@ describe('QuotationsService.create', () => {
   it('prefills a draft v1 from the deal with server totals and the next number', async () => {
     const h = build({ quotes: [] });
     h.tx.$queryRaw.mockResolvedValueOnce([{ value: 4 }]);
-    const detail = await h.service.create(h.who, DEAL);
+    const detail = await h.service.create(h.who, DEAL, {});
     const year = TODAY.slice(0, 4);
     expect(detail).toMatchObject({
       number: `QT-${year}-0004`,
@@ -1276,7 +1426,8 @@ describe('QuotationsService.create', () => {
       billingInterval: 'MONTHLY',
       validUntil: addLocalDays(TODAY, 30),
       attentionName: 'Sara Khan',
-      terms: 'Default terms',
+      terms: null,
+      document: { template: { id: TEMPLATE, archived: false } },
       total: '2100.00',
       subtotal: '2000.00',
       vatAmount: '100.00',
@@ -1293,7 +1444,7 @@ describe('QuotationsService.create', () => {
 
   it('writes the number, the audit row and the lines in one transaction', async () => {
     const h = build({ quotes: [] });
-    await h.service.create(h.who, DEAL);
+    await h.service.create(h.who, DEAL, {});
     expect(h.calls.transactions).toBe(1);
     const [tx, actor, entries] = h.audit.record.mock.calls[0] as any;
     expect(tx).toBe(h.tx);
@@ -1306,7 +1457,7 @@ describe('QuotationsService.create', () => {
 
   it('refuses when the deal already has a version', async () => {
     const h = build();
-    const error = await refusal(h.service.create(h.who, DEAL));
+    const error = await refusal(h.service.create(h.who, DEAL, {}));
     expect(error.getStatus()).toBe(409);
     expect(error.message).toBe(
       'This deal already has a quotation. Revise it instead',
@@ -1318,14 +1469,14 @@ describe('QuotationsService.create', () => {
     'refuses on a %s deal',
     async (stageType) => {
       const h = build({ quotes: [], deal: { stageType } });
-      const error = await refusal(h.service.create(h.who, DEAL));
+      const error = await refusal(h.service.create(h.who, DEAL, {}));
       expect(error.message).toBe('This deal is closed');
     },
   );
 
   it('refuses on an archived deal', async () => {
     const h = build({ quotes: [], deal: { archivedAt: new Date() } });
-    const error = await refusal(h.service.create(h.who, DEAL));
+    const error = await refusal(h.service.create(h.who, DEAL, {}));
     expect(error.message).toBe('Unarchive the deal first');
   });
 
@@ -1334,7 +1485,7 @@ describe('QuotationsService.create', () => {
     h.deals.lockForQuotation.mockRejectedValueOnce(
       new HttpException('Deal not found', 404),
     );
-    const error = await refusal(h.service.create(h.who, DEAL));
+    const error = await refusal(h.service.create(h.who, DEAL, {}));
     expect(error.getStatus()).toBe(404);
     expect(error.message).toBe('Deal not found');
     expect(h.tx.quotation.create).not.toHaveBeenCalled();
@@ -1351,7 +1502,7 @@ describe('QuotationsService.create', () => {
     taken.tx.$queryRaw
       .mockResolvedValueOnce([{ value: 1 }])
       .mockResolvedValueOnce([{ value: 2 }]);
-    const detail = await taken.service.create(taken.who, DEAL);
+    const detail = await taken.service.create(taken.who, DEAL, {});
     expect(detail.number).toBe(`QT-${year}-0002`);
 
     const both = build({
@@ -1363,7 +1514,7 @@ describe('QuotationsService.create', () => {
     both.tx.$queryRaw
       .mockResolvedValueOnce([{ value: 1 }])
       .mockResolvedValueOnce([{ value: 2 }]);
-    const error = await refusal(both.service.create(both.who, DEAL));
+    const error = await refusal(both.service.create(both.who, DEAL, {}));
     expect(error.getStatus()).toBe(409);
   });
 });
@@ -1539,7 +1690,597 @@ describe('QuotationsService.decide', () => {
   });
 });
 
+// --- templates: create, overrides, change, revise -------------------------------
+
+describe('QuotationsService.create with a template', () => {
+  it('takes the default template when none is chosen, and a chosen one when given', async () => {
+    const h = build({ quotes: [] });
+    await h.service.create(h.who, DEAL, {});
+    expect((h.templates.snapshotFor.mock.calls[0] as any)[2]).toBeNull();
+    const chosen = build({ quotes: [] });
+    await chosen.service.create(chosen.who, DEAL, { templateId: TEMPLATE });
+    expect((chosen.templates.snapshotFor.mock.calls[0] as any)[2]).toBe(
+      TEMPLATE,
+    );
+  });
+
+  it('snapshots inside the transaction, for the interval and currency of the deal, and writes templateId and content', async () => {
+    const h = build({ quotes: [] });
+    await h.service.create(h.who, DEAL, {});
+    const [tx, , , facts] = h.templates.snapshotFor.mock.calls[0] as any;
+    expect(tx).toBe(h.tx);
+    expect(facts).toMatchObject({
+      billingInterval: 'MONTHLY',
+      currency: 'AED',
+      keepFields: null,
+    });
+    const data = (h.tx.quotation.create.mock.calls[0] as any)[0].data;
+    expect(data.templateId).toBe(TEMPLATE);
+    expect(data.content.schema).toBe(1);
+    expect(data.content.frozen).toBeNull();
+    expect(data.terms).toBeUndefined();
+  });
+
+  it('writes one QuotationImage per set template image slot', async () => {
+    const h = build({ quotes: [] });
+    h.templates.snapshotFor.mockResolvedValueOnce({
+      templateId: TEMPLATE,
+      numberPrefix: null,
+      content: draftContent(),
+      images: {
+        cover: 'img-cover',
+        watermark: null,
+        clientLogos: 'img-logos',
+        footerStrip: null,
+        qrCode: null,
+      },
+    });
+    await h.service.create(h.who, DEAL, {});
+    const rows = (h.tx.quotationImage.createMany.mock.calls[0] as any)[0].data;
+    expect(rows.map((r: any) => [r.slot, r.brandImageId]).sort()).toEqual([
+      ['CLIENT_LOGOS', 'img-logos'],
+      ['COVER', 'img-cover'],
+    ]);
+    expect(rows.every((r: any) => r.companyId === COMPANY)).toBe(true);
+  });
+
+  it('passes a bad or archived template through as 400 "Choose an active template" and writes nothing', async () => {
+    const h = build({ quotes: [] });
+    h.templates.snapshotFor.mockRejectedValueOnce(
+      new HttpException('Choose an active template', 400),
+    );
+    const error = await refusal(
+      h.service.create(h.who, DEAL, { templateId: TEMPLATE }),
+    );
+    expect(error.getStatus()).toBe(400);
+    expect(h.tx.quotation.create).not.toHaveBeenCalled();
+    expect(h.audit.record).not.toHaveBeenCalled();
+  });
+
+  it('records the template in the created audit row', async () => {
+    const h = build({ quotes: [] });
+    await h.service.create(h.who, DEAL, {});
+    expect((h.audit.record.mock.calls[0] as any)[2][0].after.templateId).toBe(
+      TEMPLATE,
+    );
+  });
+
+  it('uses the template prefix in the number when it has one, else the settings prefix', async () => {
+    const h = build({ quotes: [] });
+    h.templates.snapshotFor.mockResolvedValueOnce({
+      templateId: TEMPLATE,
+      numberPrefix: 'VAT',
+      content: draftContent(),
+      images: {
+        cover: null,
+        watermark: null,
+        clientLogos: null,
+        footerStrip: null,
+        qrCode: null,
+      },
+    });
+    h.tx.$queryRaw.mockResolvedValueOnce([{ value: 204 }]);
+    const detail = await h.service.create(h.who, DEAL, {});
+    expect(detail.number).toBe(`VAT-${TODAY.slice(0, 4)}-0204`);
+  });
+
+  it('uses the pattern, digits and reset period of the settings (the firm numbers)', async () => {
+    const h = build({ quotes: [] });
+    h.settings.quotationSettings.mockResolvedValueOnce({
+      ...DEFAULT_QUOTATION_SETTINGS,
+      prefix: 'VAT',
+      numberPattern: '{PREFIX}/{YYYY}/{MM}/{SEQ}',
+      sequenceDigits: 1,
+    });
+    h.tx.$queryRaw.mockResolvedValueOnce([{ value: 204 }]);
+    const detail = await h.service.create(h.who, DEAL, {});
+    expect(detail.number).toBe(
+      `VAT/${TODAY.slice(0, 4)}/${TODAY.slice(5, 7)}/204`,
+    );
+  });
+
+  it('skips a value whose number is already used, up to five attempts, then gives 409', async () => {
+    const taken = build({ quotes: [] });
+    taken.tx.quotation.findFirst.mockImplementation((args: any) =>
+      args.where.number === undefined
+        ? Promise.resolve({ id: 'x' })
+        : Promise.resolve({ id: 'used' }),
+    );
+    const error = await refusal(taken.service.create(taken.who, DEAL, {}));
+    expect(error.getStatus()).toBe(409);
+    expect(error.message).toBe(
+      'The next quotation number is already used. Change the numbering in Settings > Quotations',
+    );
+    const sequences = taken.tx.$queryRaw.mock.calls.length;
+    expect(sequences).toBe(5);
+  });
+
+  it('refuses a number longer than 40 characters instead of writing it', async () => {
+    const h = build({ quotes: [] });
+    h.settings.quotationSettings.mockResolvedValueOnce({
+      ...DEFAULT_QUOTATION_SETTINGS,
+      numberPattern: '{PREFIX}-{YYYY}-{SEQ}-' + 'A'.repeat(30),
+    });
+    const error = await refusal(h.service.create(h.who, DEAL, {}));
+    expect(error.getStatus()).toBe(409);
+    expect(h.tx.quotation.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('QuotationsService.update: document fields', () => {
+  const blocks = (text: string) => [{ type: 'paragraph', text }];
+  const section = (h: H, kind: string) =>
+    contentOf(h).sections.find((x: any) => x.kind === kind && x.enabled) as any;
+
+  it('stores the service title and contract period, null clears', async () => {
+    const h = build();
+    await h.service.update(
+      h.who,
+      'q1',
+      { serviceTitle: 'Audit', contractPeriod: '6 months' } as any,
+      stamp(h),
+    );
+    expect(contentOf(h).fields).toEqual({
+      serviceTitle: 'Audit',
+      contractPeriod: '6 months',
+    });
+    await h.service.update(
+      h.who,
+      'q1',
+      { serviceTitle: null } as any,
+      stamp(h),
+    );
+    expect(contentOf(h).fields.serviceTitle).toBeNull();
+    expect(contentOf(h).fields.contractPeriod).toBe('6 months');
+  });
+
+  it('replaces the blocks of the introduction, scope and terms sections only', async () => {
+    const h = build();
+    const before = contentOf(h);
+    await h.service.update(
+      h.who,
+      'q1',
+      {
+        intro: blocks('Hi {client}'),
+        scope: blocks('Scope'),
+        terms: blocks('Terms'),
+      } as any,
+      stamp(h),
+    );
+    expect(section(h, 'INTRO').blocks).toEqual(blocks('Hi {client}'));
+    expect(section(h, 'SCOPE').blocks).toEqual(blocks('Scope'));
+    expect(section(h, 'TERMS').blocks).toEqual(blocks('Terms'));
+    const after = contentOf(h);
+    expect(after.sections.map((x: any) => [x.id, x.kind, x.enabled])).toEqual(
+      before.sections.map((x: any) => [x.id, x.kind, x.enabled]),
+    );
+    expect(after.template).toEqual(before.template);
+  });
+
+  it('audits the changed section kinds, not their text', async () => {
+    const h = build();
+    await h.service.update(
+      h.who,
+      'q1',
+      { terms: blocks('Secret terms') } as any,
+      stamp(h),
+    );
+    const [, , entries] = h.audit.record.mock.calls[0] as any;
+    expect(entries[0].after).toEqual({ changedSections: ['TERMS'] });
+    expect(JSON.stringify(entries)).not.toContain('Secret terms');
+  });
+
+  it('does not audit or report a section whose blocks did not change', async () => {
+    const h = build();
+    await h.service.update(
+      h.who,
+      'q1',
+      { terms: section(h, 'TERMS').blocks, attentionName: 'Other' } as any,
+      stamp(h),
+    );
+    const [, , entries] = h.audit.record.mock.calls[0] as any;
+    expect(entries[0].after.changedSections).toBeUndefined();
+  });
+
+  it('refuses a block problem with the path of each problem, and writes nothing', async () => {
+    const h = build();
+    const error = await refusal(
+      h.service.update(
+        h.who,
+        'q1',
+        {
+          intro: [
+            { type: 'paragraph', text: 'ok' },
+            { type: 'bullets', items: ['a', 5] },
+          ],
+        } as any,
+        stamp(h),
+      ),
+    );
+    expect(error.getStatus()).toBe(400);
+    const errors = (error.getResponse() as any).fieldErrors;
+    expect(Object.keys(errors)).toEqual(['intro[1].items[1]']);
+    expect(h.tx.quotation.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses a block of an unknown type on its path', async () => {
+    const h = build();
+    const error = await refusal(
+      h.service.update(
+        h.who,
+        'q1',
+        { scope: [{ type: 'script', text: '<script>' }] } as any,
+        stamp(h),
+      ),
+    );
+    const errors = (error.getResponse() as any).fieldErrors;
+    expect(Object.keys(errors)[0]).toMatch(/^scope\[0\]/);
+  });
+
+  it.each([
+    ['intro', 'Introduction'],
+    ['scope', 'Scope'],
+    ['terms', 'Terms'],
+  ])(
+    'refuses %s when the template copy has no such section switched on',
+    async (key, word) => {
+      const content = draftContent();
+      content.sections = content.sections.map((x) =>
+        x.kind === key.toUpperCase() ? { ...x, enabled: false } : x,
+      );
+      const h = build({ quotes: [quote({ content })] });
+      const error = await refusal(
+        h.service.update(h.who, 'q1', { [key]: [] } as any, stamp(h)),
+      );
+      expect(error.getStatus()).toBe(400);
+      expect((error.getResponse() as any).fieldErrors).toEqual({
+        [key]: [`This quotation's template has no ${word} section`],
+      });
+    },
+  );
+
+  it('reprices the packages for the currency and interval of the save', async () => {
+    const h = build();
+    await h.service.update(
+      h.who,
+      'q1',
+      { billingInterval: 'YEARLY' } as any,
+      stamp(h),
+    );
+    const call = h.templates.refreshPackages.mock.calls[0] as any;
+    expect(call[1]).toBe(COMPANY);
+    expect(call[3]).toBe('YEARLY');
+    expect(call[4]).toBe('AED');
+  });
+
+  it('resets a stale frozen copy on save', async () => {
+    const frozen = {
+      seller: {
+        legalName: 'X',
+        addressLines: [],
+        trn: null,
+        phone: null,
+        email: null,
+        website: null,
+        additionalPhones: [],
+      },
+      client: { name: 'X', city: null, country: null },
+      issuedOn: '2020-01-01',
+    };
+    const h = build({ quotes: [quote({ content: draftContent(frozen) })] });
+    await h.service.update(h.who, 'q1', { serviceTitle: 'Y' } as any, stamp(h));
+    expect(contentOf(h).frozen).toBeNull();
+  });
+
+  it('refuses a document change on a sent version', async () => {
+    const h = build({ quotes: [sent()] });
+    const error = await refusal(
+      h.service.update(h.who, 'q1', { intro: [] } as any, stamp(h)),
+    );
+    expect(error.getStatus()).toBe(409);
+  });
+
+  it('gives 500 without detail when the stored content cannot be read', async () => {
+    const h = build({ quotes: [quote({ content: { schema: 2 } })] });
+    const error = await refusal(
+      h.service.update(h.who, 'q1', { serviceTitle: 'x' } as any, stamp(h)),
+    );
+    expect(error.getStatus()).toBe(500);
+    expect(error.message).toBe('The quotation document could not be read');
+  });
+});
+
+describe('QuotationsService.applyTemplate', () => {
+  const NEW_TEMPLATE = 'aa1b7c52-3d1e-4c0a-9a41-6f0d2b7e8a11';
+
+  it('needs If-Match: 428 without, 412 when stale', async () => {
+    const h = build();
+    const missing = await refusal(
+      h.service.applyTemplate(
+        h.who,
+        'q1',
+        { templateId: NEW_TEMPLATE },
+        undefined,
+      ),
+    );
+    expect(missing.getStatus()).toBe(428);
+    const stale = await refusal(
+      h.service.applyTemplate(
+        h.who,
+        'q1',
+        { templateId: NEW_TEMPLATE },
+        '2020-01-01T00:00:00.000Z',
+      ),
+    );
+    expect(stale.getStatus()).toBe(412);
+    expect(h.tx.quotation.update).not.toHaveBeenCalled();
+  });
+
+  it('replaces the template, content and images, and keeps the fields the quotation has', async () => {
+    const content = draftContent();
+    content.fields = { serviceTitle: 'My title', contractPeriod: null };
+    const h = build({
+      quotes: [
+        quote({
+          content,
+          images: [
+            { slot: 'COVER', brandImageId: 'old-cover' },
+            { slot: 'LOGO', brandImageId: LOGO },
+          ],
+        }),
+      ],
+    });
+    h.templates.snapshotFor.mockResolvedValueOnce({
+      templateId: NEW_TEMPLATE,
+      numberPrefix: null,
+      content: draftContent(),
+      images: {
+        cover: 'new-cover',
+        watermark: null,
+        clientLogos: null,
+        footerStrip: null,
+        qrCode: null,
+      },
+    });
+    const detail = await h.service.applyTemplate(
+      h.who,
+      'q1',
+      { templateId: NEW_TEMPLATE },
+      stamp(h),
+    );
+    const call = h.templates.snapshotFor.mock.calls[0] as any;
+    expect(call[2]).toBe(NEW_TEMPLATE);
+    expect(call[3].keepFields).toEqual({
+      serviceTitle: 'My title',
+      contractPeriod: null,
+    });
+    const q = h.quotes.get('q1') as Q;
+    expect(q.templateId).toBe(NEW_TEMPLATE);
+    expect(q.images).toEqual([
+      { slot: 'LOGO', brandImageId: LOGO },
+      { slot: 'COVER', brandImageId: 'new-cover' },
+    ]);
+    expect(detail.actions.changeTemplate).toBe(true);
+    expect((h.audit.record.mock.calls[0] as any)[2][0]).toEqual({
+      action: 'quotation.updated',
+      entityId: 'q1',
+      before: { templateId: TEMPLATE },
+      after: { templateId: NEW_TEMPLATE },
+    });
+  });
+
+  it('leaves lines, currency, dates and attention alone', async () => {
+    const h = build();
+    const before = { ...(h.quotes.get('q1') as Q) };
+    await h.service.applyTemplate(
+      h.who,
+      'q1',
+      { templateId: NEW_TEMPLATE },
+      stamp(h),
+    );
+    const q = h.quotes.get('q1') as Q;
+    expect(q.currency).toBe(before.currency);
+    expect(q.validUntil).toEqual(before.validUntil);
+    expect(q.attentionName).toBe(before.attentionName);
+    expect(q.total.toFixed(2)).toBe('525.00');
+    expect(h.tx.quotationItem.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it.each(['SENT', 'ACCEPTED', 'REJECTED', 'EXPIRED', 'SUPERSEDED'])(
+    'refuses on a %s quotation with the plan 19 message',
+    async (status) => {
+      const h = build({ quotes: [sent({ status })] });
+      const error = await refusal(
+        h.service.applyTemplate(
+          h.who,
+          'q1',
+          { templateId: NEW_TEMPLATE },
+          stamp(h),
+        ),
+      );
+      expect(error.getStatus()).toBe(409);
+      expect(error.message).toBe(
+        "Sent quotations can't be changed. Revise it instead",
+      );
+    },
+  );
+
+  it('refuses while a send lease is active', async () => {
+    const h = build({ quotes: [quote({ sendStartedAt: new Date() })] });
+    const error = await refusal(
+      h.service.applyTemplate(
+        h.who,
+        'q1',
+        { templateId: NEW_TEMPLATE },
+        stamp(h),
+      ),
+    );
+    expect(error.getStatus()).toBe(409);
+  });
+
+  it('passes "Choose an active template" through and changes nothing', async () => {
+    const h = build();
+    h.templates.snapshotFor.mockRejectedValueOnce(
+      new HttpException('Choose an active template', 400),
+    );
+    const error = await refusal(
+      h.service.applyTemplate(
+        h.who,
+        'q1',
+        { templateId: NEW_TEMPLATE },
+        stamp(h),
+      ),
+    );
+    expect(error.getStatus()).toBe(400);
+    expect(h.tx.quotation.update).not.toHaveBeenCalled();
+  });
+
+  it('is 404 for a quotation outside the scope of the editor', async () => {
+    const h = build({ deal: { ownerId: OTHER_ID } });
+    const error = await refusal(
+      h.service.applyTemplate(
+        h.who,
+        'q1',
+        { templateId: NEW_TEMPLATE },
+        stamp(h),
+      ),
+    );
+    expect(error.getStatus()).toBe(404);
+  });
+});
+
+describe('QuotationsService.get: document', () => {
+  it('shows the three texts, which are editable, the fields and the section list', async () => {
+    const h = build();
+    const detail = await h.service.get(h.who, 'q1');
+    expect(detail.document).toMatchObject({
+      template: { id: TEMPLATE, archived: false },
+      editable: { intro: true, scope: true, terms: true },
+    });
+    expect(detail.document?.intro?.length).toBeGreaterThan(0);
+    expect(detail.document?.sections[0]).toEqual({
+      kind: 'COVER',
+      title: '',
+      enabled: true,
+    });
+    expect(detail.actions.changeTemplate).toBe(true);
+  });
+
+  it('says a template is archived, and has no change-template action on a sent version', async () => {
+    const h = build({
+      quotes: [sent({ template: { archivedAt: new Date() } })],
+    });
+    const detail = await h.service.get(h.who, 'q1');
+    expect(detail.document?.template.archived).toBe(true);
+    expect(detail.actions.changeTemplate).toBe(false);
+  });
+
+  it('has document null and the old terms for a version sent before 19a', async () => {
+    const h = build({
+      quotes: [
+        sent({
+          content: null,
+          templateId: null,
+          template: null,
+          terms: 'Net 14',
+          htmlStorageKey: null,
+        }),
+      ],
+    });
+    const detail = await h.service.get(h.who, 'q1');
+    expect(detail.document).toBeNull();
+    expect(detail.terms).toBe('Net 14');
+  });
+});
+
 // --- revise -----------------------------------------------------------------------
+
+describe('QuotationsService.revise copies the document', () => {
+  it('copies content (frozen reset), templateId and every image except the logo', async () => {
+    const frozen = {
+      seller: {
+        legalName: 'X',
+        addressLines: [],
+        trn: null,
+        phone: null,
+        email: null,
+        website: null,
+        additionalPhones: [],
+      },
+      client: { name: 'X', city: null, country: null },
+      issuedOn: '2026-12-11',
+    };
+    const content = draftContent(frozen);
+    content.fields = { serviceTitle: 'Kept', contractPeriod: '12 months' };
+    const h = build({
+      quotes: [
+        sent({
+          content,
+          images: [
+            { slot: 'LOGO', brandImageId: LOGO },
+            { slot: 'COVER', brandImageId: 'cover-1' },
+          ],
+        }),
+      ],
+    });
+    const detail = await h.service.revise(h.who, 'q1');
+    const copy = h.quotes.get(detail.id) as Q;
+    expect(copy.templateId).toBe(TEMPLATE);
+    expect((copy.content as QuotationContent).frozen).toBeNull();
+    expect((copy.content as QuotationContent).fields).toEqual({
+      serviceTitle: 'Kept',
+      contractPeriod: '12 months',
+    });
+    expect(copy.images).toEqual([{ slot: 'COVER', brandImageId: 'cover-1' }]);
+    expect(h.templates.snapshotFor).not.toHaveBeenCalled();
+    expect((h.quotes.get('q1') as Q).content).toBe(content);
+  });
+
+  it('starts a version sent before 19a from the default template with its old terms as text', async () => {
+    const h = build({
+      quotes: [
+        sent({
+          content: null,
+          templateId: null,
+          template: null,
+          terms: 'Pay in 14 days.\n\nNo refunds.',
+          htmlStorageKey: null,
+        }),
+      ],
+    });
+    const detail = await h.service.revise(h.who, 'q1');
+    expect((h.templates.snapshotFor.mock.calls[0] as any)[2]).toBeNull();
+    const copy = h.quotes.get(detail.id) as Q;
+    const terms = (copy.content as QuotationContent).sections.find(
+      (x) => x.kind === 'TERMS' && x.enabled,
+    );
+    expect(terms?.blocks).toEqual([
+      { type: 'paragraph', text: 'Pay in 14 days.' },
+      { type: 'paragraph', text: 'No refunds.' },
+    ]);
+    expect(copy.terms).toBeNull();
+  });
+});
 
 describe('QuotationsService.revise', () => {
   it('creates the next version as a draft with the same number and lines, current rate', async () => {
@@ -1552,7 +2293,7 @@ describe('QuotationsService.revise', () => {
       revisedFromId: 'q1',
       vatRate: '7.00',
       attentionName: 'Sara',
-      terms: 'Net 14',
+      terms: null,
       validUntil: NEXT_MONTH,
     });
     expect(detail.items).toHaveLength(1);
@@ -1766,14 +2507,25 @@ describe('QuotationsService: send and mark as sent', () => {
     const h = build();
     await h.service.markSent(h.who, 'q1', stamp(h));
     const key = (h.cleanup.expect.mock.calls[0] as any)[0];
-    expect(h.calls.order).toEqual(['expect', 'save']);
+    const htmlKey = (h.cleanup.expect.mock.calls[1] as any)[0];
+    // Both clean-up rows exist before either file is written.
+    expect(h.calls.order).toEqual(['expect', 'expect', 'save', 'save']);
     expect(h.storage.save).toHaveBeenCalledWith(
       key,
       expect.any(Buffer),
       'application/pdf',
     );
+    expect(h.storage.save).toHaveBeenCalledWith(
+      htmlKey,
+      expect.any(Buffer),
+      'text/html',
+    );
+    expect(key).toMatch(/\.pdf$/);
+    expect(htmlKey).toBe(key.replace(/\.pdf$/, '.html'));
     expect(h.cleanup.settleWithin).toHaveBeenCalledWith(h.tx, key);
+    expect(h.cleanup.settleWithin).toHaveBeenCalledWith(h.tx, htmlKey);
     expect(h.quotes.get('q1')?.pdfStorageKey).toBe(key);
+    expect(h.quotes.get('q1')?.htmlStorageKey).toBe(htmlKey);
   });
 
   it('prices the draft again at the current rate and freezes that rate on send', async () => {
@@ -1785,28 +2537,103 @@ describe('QuotationsService: send and mark as sent', () => {
     expect(q.total.toFixed(2)).toBe('550.00');
   });
 
-  it('a missing logo never fails a send: the PDF is drawn with logo null', async () => {
+  it('a missing logo never fails a send: the document has no logo and the LOGO row is not written', async () => {
     const h = build();
-    h.settings.logoBytes.mockResolvedValue(null);
     await h.service.markSent(h.who, 'q1', stamp(h));
-    expect((h.pdf.renderSalesDocument.mock.calls[0] as any)[0].logo).toBeNull();
+    expect(
+      (h.pdf.renderSalesDocument.mock.calls[0] as any)[0].images.logo,
+    ).toBeNull();
+    expect(h.quotes.get('q1')?.images).toEqual([]);
     expect(h.quotes.get('q1')?.status).toBe('SENT');
   });
 
-  it('passes the logo bytes to the renderer when there is one, and marks only drafts as DRAFT', async () => {
-    const h = build();
-    const bytes = Buffer.from('png');
-    h.settings.logoBytes.mockResolvedValue(bytes);
+  it('send step A freezes seller, client and date, and records the current logo; the send render prints them without a DRAFT mark', async () => {
+    const h = build({ logoId: LOGO });
     await h.service.markSent(h.who, 'q1', stamp(h));
-    const doc = (h.pdf.renderSalesDocument.mock.calls[0] as any)[0];
-    expect(doc.logo).toBe(bytes);
-    expect(doc.draft).toBe(false);
+    const q = h.quotes.get('q1') as Q;
+    const frozen = (q.content as QuotationContent).frozen;
+    expect(frozen).toEqual({
+      seller: expect.objectContaining({
+        legalName: 'Vista LLC',
+        additionalPhones: [],
+      }),
+      client: { name: 'Client LLC', city: 'Dubai', country: 'AE' },
+      issuedOn: TODAY,
+    });
+    expect(q.images).toEqual([{ slot: 'LOGO', brandImageId: LOGO }]);
+    const view = (h.pdf.renderSalesDocument.mock.calls[0] as any)[0];
+    expect(view.images.logo).toBe(LOGO);
+    expect(view.watermark).toBeNull();
+    expect(view.issuedOn).toBe(TODAY);
+    expect(h.branding.assetsFor).toHaveBeenCalledWith(
+      COMPANY,
+      expect.arrayContaining([LOGO]),
+    );
+  });
+
+  it('renders nothing inside a transaction: the render and both writes happen between step A and step B', async () => {
+    const h = build();
+    const seen: number[] = [];
+    h.pdf.renderSalesDocument.mockImplementationOnce(() => {
+      seen.push(h.calls.transactions);
+      return Promise.resolve({
+        pdf: Buffer.from('%PDF-1.7 x'),
+        html: '<p>x</p>',
+      });
+    });
+    await h.service.markSent(h.who, 'q1', stamp(h));
+    expect(seen).toEqual([1]);
+    expect(h.calls.transactions).toBe(2);
+  });
+
+  it('refuses a PDF over 15 MB with 422, stores nothing and clears the lease and the frozen copy', async () => {
+    const h = build({ logoId: LOGO });
+    h.pdf.renderSalesDocument.mockResolvedValueOnce({
+      pdf: Buffer.alloc(15 * 1024 * 1024 + 1),
+      html: '<p>x</p>',
+    });
+    const error = await refusal(h.service.markSent(h.who, 'q1', stamp(h)));
+    expect(error.getStatus()).toBe(422);
+    expect(error.message).toBe(
+      'The PDF is larger than 15 MB. Use smaller images in the template',
+    );
+    const q = h.quotes.get('q1') as Q;
+    expect(q.status).toBe('DRAFT');
+    expect(q.sendStartedAt).toBeNull();
+    expect((q.content as QuotationContent).frozen).toBeNull();
+    expect(q.images).toEqual([]);
+    expect(h.storage.save).not.toHaveBeenCalled();
+  });
+
+  it('gives the renderer 503 as it is and leaves the draft untouched, no email', async () => {
+    const h = build();
+    h.pdf.renderSalesDocument.mockRejectedValueOnce(
+      new HttpException(
+        'The PDF could not be made right now. Nothing was changed. Try again in a minute',
+        503,
+      ),
+    );
+    const error = await refusal(h.service.send(h.who, 'q1', dto(), stamp(h)));
+    expect(error.getStatus()).toBe(503);
+    expect(h.mail.send).not.toHaveBeenCalled();
+    expect(h.storage.save).not.toHaveBeenCalled();
+    const q = h.quotes.get('q1') as Q;
+    expect(q.status).toBe('DRAFT');
+    expect(q.sendStartedAt).toBeNull();
+    expect((q.content as QuotationContent).frozen).toBeNull();
+  });
+
+  it('attaches a file named with dashes, never slashes', async () => {
+    const h = build({ quotes: [quote({ number: 'VAT/2026/12/204' })] });
+    await h.service.send(h.who, 'q1', dto(), stamp(h));
+    const message = (h.mail.send.mock.calls[0] as any)[0];
+    expect(message.attachments[0].filename).toBe('VAT-2026-12-204-v1.pdf');
   });
 
   it('send emails the PDF to the chosen contacts, replies to the sender, bcc on copyMe, after the content is stored', async () => {
     const h = build();
     await h.service.send(h.who, 'q1', dto({ copyMe: true }), stamp(h));
-    expect(h.calls.order).toEqual(['expect', 'save', 'mail']);
+    expect(h.calls.order).toEqual(['expect', 'expect', 'save', 'save', 'mail']);
     const message = (h.mail.send.mock.calls[0] as any)[0];
     expect(message).toMatchObject({
       to: 'sara@client.test',
@@ -1883,8 +2710,11 @@ describe('QuotationsService: send and mark as sent', () => {
     expect(q.pdfStorageKey).toBeNull();
     expect(q.sentAt).toBeNull();
     const key = (h.cleanup.expect.mock.calls[0] as any)[0];
+    const htmlKey = (h.cleanup.expect.mock.calls[1] as any)[0];
     expect(h.cleanup.claim).toHaveBeenCalledWith(key);
+    expect(h.cleanup.claim).toHaveBeenCalledWith(htmlKey);
     expect(h.cleanup.remove).toHaveBeenCalledWith(key);
+    expect(h.cleanup.remove).toHaveBeenCalledWith(htmlKey);
     expect(
       h.calls.audit.flatMap((c) => c[2] as any[]).map((e) => e.action),
     ).not.toContain('quotation.sent');
@@ -1985,10 +2815,51 @@ describe('QuotationsService.pdfOf', () => {
     const h = build();
     const pdf = await h.service.pdfOf(h.who, 'q1');
     expect(pdf.filename).toBe('QT-2026-0001-v1.pdf');
-    expect((h.pdf.renderSalesDocument.mock.calls[0] as any)[0].draft).toBe(
-      true,
+    expect((h.pdf.renderSalesDocument.mock.calls[0] as any)[0].watermark).toBe(
+      'DRAFT',
     );
     expect(h.storage.save).not.toHaveBeenCalled();
+  });
+
+  it('a draft download shows the current logo and details even if a failed send left a frozen copy', async () => {
+    const stale = draftContent({
+      seller: {
+        legalName: 'Old Name',
+        addressLines: [],
+        trn: null,
+        phone: null,
+        email: null,
+        website: null,
+        additionalPhones: [],
+      },
+      client: { name: 'Old Client', city: null, country: null },
+      issuedOn: '2020-01-01',
+    });
+    const h = build({ quotes: [quote({ content: stale })], logoId: LOGO });
+    await h.service.pdfOf(h.who, 'q1');
+    const view = (h.pdf.renderSalesDocument.mock.calls[0] as any)[0];
+    expect(view.seller.legalName).toBe('Vista LLC');
+    expect(view.client.name).toBe('Client LLC');
+    expect(view.issuedOn).toBe(TODAY);
+    expect(view.images.logo).toBe(LOGO);
+  });
+
+  it('names the file with dashes for a slash number', async () => {
+    const h = build({ quotes: [quote({ number: 'VAT/2026/12/204' })] });
+    const pdf = await h.service.pdfOf(h.who, 'q1');
+    expect(pdf.filename).toBe('VAT-2026-12-204-v1.pdf');
+  });
+
+  it('gives the renderer 503 as it is on a draft download', async () => {
+    const h = build();
+    h.pdf.renderSalesDocument.mockRejectedValueOnce(
+      new HttpException('PDFs are busy right now. Try again in a minute', 503),
+    );
+    const error = await refusal(h.service.pdfOf(h.who, 'q1'));
+    expect(error.getStatus()).toBe(503);
+    expect(error.message).toBe(
+      'PDFs are busy right now. Try again in a minute',
+    );
   });
 
   it('streams the stored file of a sent version and never re-renders it', async () => {

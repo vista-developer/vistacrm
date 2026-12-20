@@ -1,4 +1,4 @@
-/** Pure text formatting for the PDF: no floats, no locale tables. */
+/** Pure text formatting for the document: no floats, no locale tables. */
 import type { BillingInterval } from '../generated/prisma/client';
 
 const MONTHS = [
@@ -65,4 +65,11 @@ export function percent(rate: string): string {
 /** A quantity without needless zeros: "2.00" -> "2", "2.50" -> "2.5". */
 export function quantityText(quantity: string): string {
   return percent(quantity);
+}
+
+/** `2026-12-19` as `19/12/2026`, the order of the firm's own quotations; anything else as it came. */
+export function slashDate(day: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (match === null) return day;
+  return `${match[3]}/${match[2]}/${match[1]}`;
 }

@@ -28,6 +28,8 @@ export function getApiBaseUrl(): string {
 /** Single list of RTK Query tag types (code-standards.md). */
 export const TAG_TYPES = [
   "Quotation",
+  "QuotationTemplate",
+  "BrandImage",
   "Proforma",
   "Engagement",
   "BillingCycle",
@@ -148,3 +150,36 @@ export const QUOTATION_DECISION_NOTE_MAX_LENGTH = 1000;
 export const COMPANY_LOGO_MAX_BYTES = 1 * 1024 * 1024;
 export const COMPANY_ADDRESS_LINES_MAX = 4;
 export const COMPANY_ADDRESS_LINE_MAX_LENGTH = 120;
+
+// Mirrors server constants (feature 19a).
+export const TEMPLATE_NAME_MAX_LENGTH = 100;
+export const TEMPLATE_DESCRIPTION_MAX_LENGTH = 300;
+export const TEMPLATE_SECTIONS_MAX = 20;
+export const TEMPLATE_CUSTOM_SECTIONS_MAX = 8;
+export const TEMPLATE_SECTION_TITLE_MAX_LENGTH = 120;
+export const TEMPLATE_BLOCKS_MAX = 60;
+export const TEMPLATE_FIXED_SECTION_BLOCKS_MAX = 10;
+export const TEMPLATE_PACKAGES_MAX = 4;
+export const TEMPLATE_CONTENT_MAX_BYTES = 90_000;
+export const TEMPLATE_COVER_LABEL_MAX_LENGTH = 40;
+export const TEMPLATE_DEFAULT_FIELD_MAX_LENGTH = 200;
+export const QUOTATION_DOCUMENT_FIELD_MAX_LENGTH = 200;
+export const QUOTATION_DOCUMENT_BLOCKS_MAX = 60;
+export const BLOCK_HEADING_MAX_LENGTH = 200;
+export const BLOCK_PARAGRAPH_MAX_LENGTH = 5000;
+export const BLOCK_LIST_ITEMS_MAX = 50;
+export const BLOCK_LIST_ITEM_MAX_LENGTH = 1000;
+export const BLOCK_LABELLED_ITEMS_MAX = 30;
+export const BLOCK_LABEL_MAX_LENGTH = 80;
+export const BLOCK_LABELLED_TEXT_MAX_LENGTH = 1000;
+export const BLOCK_TABLE_COLUMNS_MAX = 6;
+export const BLOCK_TABLE_COLUMN_MAX_LENGTH = 100;
+export const BLOCK_TABLE_ROWS_MAX = 60;
+export const BLOCK_TABLE_CELL_MAX_LENGTH = 500;
+export const BLOCK_NUMBER_START_MAX = 999;
+export const QUOTATION_NUMBER_PATTERN_MAX_LENGTH = 40;
+export const QUOTATION_NUMBER_NEXT_MAX = 999_999;
+export const QUOTATION_ADDITIONAL_PHONES_MAX = 2;
+export const BRAND_IMAGES_PAGE_SIZE = 12;
+/** What the native colour input shows while the hex text is not a valid colour. */
+export const COLOR_INPUT_FALLBACK = "#000000";

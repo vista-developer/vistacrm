@@ -82,6 +82,9 @@ model Company {
   quotations           Quotation[]
   quotationItems       QuotationItem[]
   numberSequences      NumberSequence[]
+  brandImages          BrandImage[]
+  quotationTemplates   QuotationTemplate[]
+  quotationImages      QuotationImage[]
 }
 
 model CompanyRole {
@@ -146,39 +149,41 @@ model User {
   createdAt          DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
 
-  company                Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  companyRole            CompanyRole          @relation(fields: [companyRoleId], references: [id], onDelete: Restrict)
-  team                   Team?                @relation("TeamMembers", fields: [teamId], references: [id], onDelete: SetNull)
-  reportingManager       User?                @relation("UserReportingManager", fields: [reportingManagerId], references: [id], onDelete: Restrict)
-  directReports          User[]               @relation("UserReportingManager")
-  managedTeams           Team[]               @relation("TeamManager")
-  refreshSessions        RefreshSession[]
-  passwordResetTokens    PasswordResetToken[]
-  ownedAccounts          Account[]            @relation("AccountOwner")
-  createdAccounts        Account[]            @relation("AccountCreator")
-  ownedContacts          Contact[]            @relation("ContactOwner")
-  createdContacts        Contact[]            @relation("ContactCreator")
-  createdTags            Tag[]                @relation("TagCreator")
-  auditActions           AuditLog[]           @relation("AuditActor")
-  createdLeadSources     LeadSource[]         @relation("LeadSourceCreator")
-  ownedLeads             Lead[]               @relation("LeadOwner")
-  createdLeads           Lead[]               @relation("LeadCreator")
-  activities             Activity[]           @relation("ActivityAuthor")
-  uploadedAttachments    Attachment[]         @relation("AttachmentUploader")
-  ownedDeals             Deal[]               @relation("DealOwner")
-  createdDeals           Deal[]               @relation("DealCreator")
-  dealStageChanges       DealStageHistory[]   @relation("DealStageChanger")
-  assignedFollowUps      FollowUp[]           @relation("FollowUpAssignee")
-  createdFollowUps       FollowUp[]           @relation("FollowUpCreator")
-  closedFollowUps        FollowUp[]           @relation("FollowUpCloser")
-  createdReminderRules   ReminderRule[]       @relation("ReminderRuleCreator")
-  reminderEvents         ReminderEvent[]      @relation("ReminderRecipient")
-  notifications          Notification[]       @relation("NotificationUser")
-  createdServices        Service[]            @relation("ServiceCreator")
-  createdServicePackages ServicePackage[]     @relation("ServicePackageCreator")
-  createdQuotations      Quotation[]          @relation("QuotationCreator")
-  sentQuotations         Quotation[]          @relation("QuotationSender")
-  decidedQuotations      Quotation[]          @relation("QuotationDecider")
+  company                   Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  companyRole               CompanyRole          @relation(fields: [companyRoleId], references: [id], onDelete: Restrict)
+  team                      Team?                @relation("TeamMembers", fields: [teamId], references: [id], onDelete: SetNull)
+  reportingManager          User?                @relation("UserReportingManager", fields: [reportingManagerId], references: [id], onDelete: Restrict)
+  directReports             User[]               @relation("UserReportingManager")
+  managedTeams              Team[]               @relation("TeamManager")
+  refreshSessions           RefreshSession[]
+  passwordResetTokens       PasswordResetToken[]
+  ownedAccounts             Account[]            @relation("AccountOwner")
+  createdAccounts           Account[]            @relation("AccountCreator")
+  ownedContacts             Contact[]            @relation("ContactOwner")
+  createdContacts           Contact[]            @relation("ContactCreator")
+  createdTags               Tag[]                @relation("TagCreator")
+  auditActions              AuditLog[]           @relation("AuditActor")
+  createdLeadSources        LeadSource[]         @relation("LeadSourceCreator")
+  ownedLeads                Lead[]               @relation("LeadOwner")
+  createdLeads              Lead[]               @relation("LeadCreator")
+  activities                Activity[]           @relation("ActivityAuthor")
+  uploadedAttachments       Attachment[]         @relation("AttachmentUploader")
+  ownedDeals                Deal[]               @relation("DealOwner")
+  createdDeals              Deal[]               @relation("DealCreator")
+  dealStageChanges          DealStageHistory[]   @relation("DealStageChanger")
+  assignedFollowUps         FollowUp[]           @relation("FollowUpAssignee")
+  createdFollowUps          FollowUp[]           @relation("FollowUpCreator")
+  closedFollowUps           FollowUp[]           @relation("FollowUpCloser")
+  createdReminderRules      ReminderRule[]       @relation("ReminderRuleCreator")
+  reminderEvents            ReminderEvent[]      @relation("ReminderRecipient")
+  notifications             Notification[]       @relation("NotificationUser")
+  createdServices           Service[]            @relation("ServiceCreator")
+  createdServicePackages    ServicePackage[]     @relation("ServicePackageCreator")
+  createdQuotations         Quotation[]          @relation("QuotationCreator")
+  sentQuotations            Quotation[]          @relation("QuotationSender")
+  decidedQuotations         Quotation[]          @relation("QuotationDecider")
+  createdBrandImages        BrandImage[]         @relation("BrandImageCreator")
+  createdQuotationTemplates QuotationTemplate[]  @relation("QuotationTemplateCreator")
 
   @@index([companyId, isActive])
   @@index([companyRoleId])
@@ -413,6 +418,8 @@ enum AuditEntity {
   SERVICE
   SERVICE_PACKAGE
   QUOTATION
+  QUOTATION_TEMPLATE
+  BRAND_IMAGE
 }
 
 // Sources that code must be able to find whatever they are renamed to.
@@ -1194,13 +1201,13 @@ enum DocumentType {
   // PROFORMA comes with feature 20
 }
 
-// One running counter per company, document type and period ("2026"). Never derived from row counts.
+// One running counter per company, document type and period ("2026", "2026-12" or ""). Never derived from row counts.
 // CHECKs (nextValue >= 1, period shape) are raw SQL in the migration.
 model NumberSequence {
   id        String       @id @default(uuid()) @db.Uuid
   companyId String       @db.Uuid
   type      DocumentType
-  // The year in company time ("2026"); "" for a counter that never resets.
+  // "2026" (yearly) or "2026-12" (monthly) in company time; "" for a counter that never resets.
   period    String
   // The number the next document gets.
   nextValue Int          @default(1)
@@ -1227,7 +1234,13 @@ model Quotation {
   validUntil      DateTime        @db.Date
   // "Attention: <name>", prefilled from the deal's primary contact; a copy, no FK.
   attentionName   String?
+  // Plain-text terms of versions sent before 19a; drafts and newer versions use content (CHECK: not both).
   terms           String?
+  templateId      String?         @db.Uuid
+  // QuotationContent (plan 19a 4.3). Null only on versions sent before 19a.
+  content         Json?
+  // The stored HTML of a version sent after 19a.
+  htmlStorageKey  String?         @unique
   // The VAT rate used by every line (percent). Refreshed on every draft save, frozen when sent.
   vatRate         Decimal         @db.Decimal(5, 2)
   // Server totals: sums of the lines. total = subtotal + vatAmount (CHECK).
@@ -1255,14 +1268,16 @@ model Quotation {
   createdAt       DateTime        @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime        @updatedAt @db.Timestamptz(3)
 
-  company        Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  deal           Deal            @relation(fields: [dealId], references: [id], onDelete: Restrict)
-  revisedFrom    Quotation?      @relation("QuotationRevision", fields: [revisedFromId], references: [id], onDelete: Restrict)
-  revisedTo      Quotation?      @relation("QuotationRevision")
-  createdBy      User            @relation("QuotationCreator", fields: [createdById], references: [id], onDelete: Restrict)
-  sentBy         User?           @relation("QuotationSender", fields: [sentById], references: [id], onDelete: Restrict)
-  decidedBy      User?           @relation("QuotationDecider", fields: [decidedById], references: [id], onDelete: Restrict)
+  company        Company            @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  deal           Deal               @relation(fields: [dealId], references: [id], onDelete: Restrict)
+  revisedFrom    Quotation?         @relation("QuotationRevision", fields: [revisedFromId], references: [id], onDelete: Restrict)
+  revisedTo      Quotation?         @relation("QuotationRevision")
+  createdBy      User               @relation("QuotationCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  sentBy         User?              @relation("QuotationSender", fields: [sentById], references: [id], onDelete: Restrict)
+  decidedBy      User?              @relation("QuotationDecider", fields: [decidedById], references: [id], onDelete: Restrict)
+  template       QuotationTemplate? @relation(fields: [templateId], references: [id], onDelete: Restrict)
   items          QuotationItem[]
+  images         QuotationImage[]
   reminderEvents ReminderEvent[]
 
   @@unique([dealId, version])
@@ -1274,6 +1289,7 @@ model Quotation {
   @@index([createdById])
   @@index([sentById])
   @@index([decidedById])
+  @@index([templateId])
 }
 
 model QuotationItem {
@@ -1310,5 +1326,118 @@ model QuotationItem {
   @@unique([quotationId, position])
   @@index([serviceId])
   @@index([packageId])
+  @@index([companyId])
+}
+
+enum BrandImageKind {
+  // The company logo, managed only through /settings/company/logo.
+  LOGO
+  COVER
+  WATERMARK
+  CLIENT_LOGOS
+  FOOTER_STRIP
+  QR_CODE
+}
+
+enum QuotationPricingStyle {
+  // # / Service / Qty / Amount, then Gross total, Discount, VAT, Total amount.
+  SIMPLE
+  // The plan 19 columns: qty, unit price, discount, net, VAT, total.
+  DETAILED
+}
+
+// An uploaded image. Immutable: replacing an image creates a new row. A row is deleted only when
+// nothing uses it (all FKs are Restrict). CHECKs are raw SQL in the migration.
+model BrandImage {
+  id          String         @id @default(uuid()) @db.Uuid
+  companyId   String         @db.Uuid
+  kind        BrandImageKind
+  storageKey  String         @unique
+  // image/png | image/jpeg (CHECK)
+  contentType String
+  byteSize    Int
+  width       Int
+  height      Int
+  sha256      String         @db.Char(64)
+  // Display name for the library, from the sanitised file name; never logged.
+  name        String
+  // Null for the logo moved by the migration.
+  createdById String?        @db.Uuid
+  createdAt   DateTime       @default(now()) @db.Timestamptz(3)
+
+  company       Company             @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  createdBy     User?               @relation("BrandImageCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  coverOf       QuotationTemplate[] @relation("TemplateCover")
+  watermarkOf   QuotationTemplate[] @relation("TemplateWatermark")
+  clientLogosOf QuotationTemplate[] @relation("TemplateClientLogos")
+  footerStripOf QuotationTemplate[] @relation("TemplateFooterStrip")
+  qrCodeOf      QuotationTemplate[] @relation("TemplateQrCode")
+  quotationUses QuotationImage[]
+
+  @@index([companyId, kind, createdAt])
+  @@index([createdById])
+}
+
+// Company configuration (not an owned record): no ownerId. Archived, never deleted.
+// CHECKs and the one-default partial unique index are raw SQL in the migration.
+model QuotationTemplate {
+  id                 String                @id @default(uuid()) @db.Uuid
+  companyId          String                @db.Uuid
+  name               String
+  // lower(collapsed name)
+  normalizedName     String
+  description        String?
+  isDefault          Boolean               @default(false)
+  // Replaces the QUOTATIONS prefix in {PREFIX} for quotations made from this template.
+  numberPrefix       String?
+  primaryColor       String                @db.Char(7)
+  accentColor        String                @db.Char(7)
+  pricingStyle       QuotationPricingStyle @default(SIMPLE)
+  // TemplateContent (plan 19a 4.3), at most 90 000 bytes as JSON text (CHECK).
+  content            Json
+  coverImageId       String?               @db.Uuid
+  watermarkImageId   String?               @db.Uuid
+  clientLogosImageId String?               @db.Uuid
+  footerStripImageId String?               @db.Uuid
+  qrCodeImageId      String?               @db.Uuid
+  archivedAt         DateTime?             @db.Timestamptz(3)
+  // Null for seeded templates.
+  createdById        String?               @db.Uuid
+  createdAt          DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime              @updatedAt @db.Timestamptz(3)
+
+  company          Company     @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  createdBy        User?       @relation("QuotationTemplateCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  coverImage       BrandImage? @relation("TemplateCover", fields: [coverImageId], references: [id], onDelete: Restrict)
+  watermarkImage   BrandImage? @relation("TemplateWatermark", fields: [watermarkImageId], references: [id], onDelete: Restrict)
+  clientLogosImage BrandImage? @relation("TemplateClientLogos", fields: [clientLogosImageId], references: [id], onDelete: Restrict)
+  footerStripImage BrandImage? @relation("TemplateFooterStrip", fields: [footerStripImageId], references: [id], onDelete: Restrict)
+  qrCodeImage      BrandImage? @relation("TemplateQrCode", fields: [qrCodeImageId], references: [id], onDelete: Restrict)
+  quotations       Quotation[]
+
+  @@unique([companyId, normalizedName])
+  @@index([companyId, archivedAt])
+  @@index([coverImageId])
+  @@index([watermarkImageId])
+  @@index([clientLogosImageId])
+  @@index([footerStripImageId])
+  @@index([qrCodeImageId])
+  @@index([createdById])
+}
+
+// The images a quotation version uses, one per slot. Frozen with the quotation (trigger
+// "QuotationImage_frozen"). Cascade from the quotation: only drafts are ever deleted.
+model QuotationImage {
+  quotationId  String         @db.Uuid
+  slot         BrandImageKind
+  brandImageId String         @db.Uuid
+  companyId    String         @db.Uuid
+
+  quotation  Quotation  @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  brandImage BrandImage @relation(fields: [brandImageId], references: [id], onDelete: Restrict)
+  company    Company    @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@id([quotationId, slot])
+  @@index([brandImageId])
   @@index([companyId])
 }

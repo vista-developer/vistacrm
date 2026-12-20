@@ -17,6 +17,8 @@ export type CompanyProfile = {
   trn: string | null;
   /** E.164. */
   phone: string | null;
+  /** E.164, at most 2, printed after the phone in the quotation footer. */
+  additionalPhones: string[];
   email: string | null;
   website: string | null;
 };
@@ -31,6 +33,7 @@ export function defaultCompanyProfile(companyName: string): CompanyProfile {
     addressLines: [],
     trn: null,
     phone: null,
+    additionalPhones: [],
     email: null,
     website: null,
   };
@@ -53,7 +56,15 @@ function optionalText(
 /** Null for anything that is not a valid stored profile. */
 export function parseCompanyProfile(value: unknown): CompanyProfile | null {
   if (!isRecord(value)) return null;
-  const { legalName, addressLines, trn, phone, email, website } = value;
+  const {
+    legalName,
+    addressLines,
+    trn,
+    phone,
+    email,
+    website,
+    additionalPhones,
+  } = value;
   if (
     typeof legalName !== 'string' ||
     legalName.trim().length < COMPANY_LEGAL_NAME_MIN ||
@@ -88,6 +99,16 @@ export function parseCompanyProfile(value: unknown): CompanyProfile | null {
     website,
     (text) => text.trim() !== '' && text.length <= COMPANY_WEBSITE_MAX,
   );
+  const extra: string[] = [];
+  if (additionalPhones !== undefined) {
+    if (!Array.isArray(additionalPhones) || additionalPhones.length > 2) {
+      return null;
+    }
+    for (const entry of additionalPhones as unknown[]) {
+      if (typeof entry !== 'string' || !E164.test(entry)) return null;
+      extra.push(entry);
+    }
+  }
   if (
     trnValue === 'invalid' ||
     phoneValue === 'invalid' ||
@@ -101,6 +122,7 @@ export function parseCompanyProfile(value: unknown): CompanyProfile | null {
     addressLines: lines,
     trn: trnValue,
     phone: phoneValue,
+    additionalPhones: extra,
     email: emailValue,
     website: websiteValue,
   };

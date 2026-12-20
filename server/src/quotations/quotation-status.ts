@@ -88,6 +88,8 @@ export type QuotationPermissions = {
 
 export type QuotationActions = {
   edit: boolean;
+  /** Same rule as edit. */
+  changeTemplate: boolean;
   delete: boolean;
   send: boolean;
   markSent: boolean;
@@ -129,8 +131,10 @@ export function quotationActions(
     !facts.sending;
   const sent = status === 'SENT';
   const decidable = sent && can.edit && writable;
+  const editable = draft && !facts.sending && writable && can.edit;
   return {
-    edit: draft && !facts.sending && writable && can.edit,
+    edit: editable,
+    changeTemplate: editable,
     delete: draft && !facts.sending && writable && can.delete,
     send: sendable && (draft || sent),
     markSent: sendable && draft,

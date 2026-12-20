@@ -3,6 +3,12 @@ import {
   QUOTATION_ITEM_DESCRIPTION_MAX_LENGTH,
   QUOTATION_ITEM_NAME_MAX_LENGTH,
 } from "@/lib/constants";
+import {
+  blocksSignature,
+  cleanBlocks,
+  toDrafts,
+  type BlockDraft,
+} from "@/lib/document-blocks";
 import { isPositiveQuantity } from "@/lib/quotations";
 import type {
   BillingInterval,
@@ -189,8 +195,27 @@ export type EditorFields = {
   billingInterval: BillingInterval;
   validUntil: string;
   attentionName: string;
-  terms: string;
+  /** Document fields (feature 19a); empty text means none. */
+  serviceTitle: string;
+  contractPeriod: string;
 };
+
+/** The texts this quotation can change; null when its template has no such section switched on. */
+export type DocumentBlocks = {
+  intro: BlockDraft[] | null;
+  scope: BlockDraft[] | null;
+  terms: BlockDraft[] | null;
+};
+
+export const DOCUMENT_SECTIONS = ["intro", "scope", "terms"] as const;
+export type DocumentSection = (typeof DOCUMENT_SECTIONS)[number];
+
+export function blocksFromServer(q: QuotationDetail): DocumentBlocks {
+  const document = q.document;
+  const take = (section: DocumentSection) =>
+    document?.editable[section] ? toDrafts(document[section] ?? []) : null;
+  return { intro: take("intro"), scope: take("scope"), terms: take("terms") };
+}
 
 export function fieldsFromServer(q: QuotationDetail): EditorFields {
   return {
@@ -198,7 +223,8 @@ export function fieldsFromServer(q: QuotationDetail): EditorFields {
     billingInterval: q.billingInterval,
     validUntil: q.validUntil,
     attentionName: q.attentionName ?? "",
-    terms: q.terms ?? "",
+    serviceTitle: q.document?.serviceTitle ?? "",
+    contractPeriod: q.document?.contractPeriod ?? "",
   };
 }
 
@@ -217,10 +243,19 @@ export function linesSignature(lines: LineDraft[]): string {
   );
 }
 
-/** Only what differs from the saved quotation; `items` whole when any line changed. */
+type DraftState = {
+  fields: EditorFields;
+  lines: LineDraft[];
+  blocks: DocumentBlocks;
+};
+
+/**
+ * Only what differs from the saved quotation; `items` whole when any line changed, and a text
+ * section (introduction, scope, terms) whole when any of its blocks changed.
+ */
 export function changesFor(
-  saved: { fields: EditorFields; lines: LineDraft[] },
-  next: { fields: EditorFields; lines: LineDraft[] },
+  saved: DraftState,
+  next: DraftState,
 ): UpdateQuotationRequest {
   const changes: UpdateQuotationRequest = {};
   const a = saved.fields;
@@ -231,7 +266,16 @@ export function changesFor(
   if (b.validUntil !== a.validUntil) changes.validUntil = b.validUntil;
   if (b.attentionName.trim() !== a.attentionName.trim())
     changes.attentionName = b.attentionName.trim() || null;
-  if (b.terms.trim() !== a.terms.trim()) changes.terms = b.terms.trim() || null;
+  if (b.serviceTitle.trim() !== a.serviceTitle.trim())
+    changes.serviceTitle = b.serviceTitle.trim() || null;
+  if (b.contractPeriod.trim() !== a.contractPeriod.trim())
+    changes.contractPeriod = b.contractPeriod.trim() || null;
+  for (const section of DOCUMENT_SECTIONS) {
+    const before = saved.blocks[section];
+    const after = next.blocks[section];
+    if (after && before && blocksSignature(after) !== blocksSignature(before))
+      changes[section] = cleanBlocks(after);
+  }
   if (linesSignature(next.lines) !== linesSignature(saved.lines))
     changes.items = next.lines.map(toLineInput);
   return changes;

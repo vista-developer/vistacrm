@@ -9,6 +9,7 @@ import {
   DashboardSquare01Icon,
   Invoice03Icon,
   KanbanIcon,
+  Layout01Icon,
   Megaphone01Icon,
   Notification03Icon,
   PackageIcon,
@@ -134,6 +135,12 @@ export const SETTINGS_ITEMS: NavItem[] = [
     label: "Quotations",
     href: "/settings/quotations",
     icon: Invoice03Icon,
+    requires: { module: "QUOTATIONS", action: "configure" },
+  },
+  {
+    label: "Quotation templates",
+    href: "/settings/quotation-templates",
+    icon: Layout01Icon,
     requires: { module: "QUOTATIONS", action: "configure" },
   },
   {
@@ -266,9 +273,17 @@ const PAGE_META: { href: string; meta: PageMeta }[] = [
   { href: "/settings", meta: { title: "Settings" } },
   { href: "/settings/services", meta: { title: "Services" } },
   { href: "/settings/packages", meta: { title: "Packages" } },
+  {
+    href: "/settings/quotation-templates",
+    meta: { title: "Quotation templates" },
+  },
 ];
 
+/** The editor of one template: `/settings/quotation-templates/<id>`. */
+const TEMPLATE_EDITOR_PATH = /^\/settings\/quotation-templates\/[^/]+\/?$/;
+
 export function getPageMeta(pathname: string): PageMeta {
+  if (TEMPLATE_EDITOR_PATH.test(pathname)) return { title: "Edit template" };
   const hit = PAGE_META.filter((p) => isNavItemActive(pathname, p.href)).sort(
     (a, b) => b.href.length - a.href.length,
   )[0];

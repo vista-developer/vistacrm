@@ -7,7 +7,7 @@ import {
   REMINDER_EMAIL_LINES,
 } from '../common/constants';
 import type { ReminderChannel } from '../generated/prisma/client';
-import { money } from '../pdf/pdf-format';
+import { money } from '../document-html/format';
 import type { CheckedItem, ReminderMessage } from '../reminders/reminder.types';
 
 export const QUOTATIONS_LINK = '/quotations';

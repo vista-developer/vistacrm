@@ -57,6 +57,14 @@ export class CompanySettingsDto {
   @MaxLength(40)
   phone?: string | null;
 
+  /** Up to two more numbers; each is checked and turned into E.164 by the service. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(2)
+  @IsString({ each: true })
+  @MaxLength(40, { each: true })
+  additionalPhones?: string[];
+
   @IsOptional()
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' && value.trim() === ''

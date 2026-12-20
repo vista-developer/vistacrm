@@ -15,7 +15,7 @@
 | Styling            | Tailwind CSS v4 + shadcn/ui                        | UI components and styling                                 |
 | Charts             | recharts                                           | Dashboard and report charts                               |
 | Email              | nodemailer (SMTP, company-configured)              | Quotations, proforma, invoices, client reminders          |
-| PDF generation     | pdfkit (server-side)                               | Quotation and proforma PDFs                               |
+| PDF generation     | HTML templates + puppeteer (headless Chromium)     | Quotation and proforma PDFs (feature 19a)                 |
 | Domain events      | @nestjs/event-emitter                              | Decouple modules (quote accepted → onboarding, first payment → deal won). Installed, not used yet |
 | Drag and drop      | @dnd-kit/core (approved when Deals board is built) | Kanban stage moves                                        |
 | File storage       | Private folder on the server's own disk            | Record attachments                                        |
@@ -193,7 +193,7 @@ POST /imports (multipart, entity = LEADS | CONTACTS | ACCOUNTS)
 
 ```
 POST /deals/:id/quotations → items from catalog/packages, totals computed server-side (Decimal), VAT from Setting
-POST /quotations/:id/send → render PDF (pdfkit) → email via MailService → status SENT, sentAt, Activity logged
+POST /quotations/:id/send → render HTML template → PDF (puppeteer, outside any transaction) → email via MailService → status SENT, sentAt, Activity logged
 PATCH /quotations/:id/status { ACCEPTED } → other versions of the deal can no longer be accepted; emits quotation.accepted
 POST /quotations/:id/proforma → ProformaInvoice from items, own number sequence; optional send
 POST /billing-cycles/:id/payments → Payment (amount ≤ outstanding, method, reference, proof) → cycle PARTIAL / PAID; emits payment.recorded

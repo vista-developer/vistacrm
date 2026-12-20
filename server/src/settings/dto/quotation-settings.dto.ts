@@ -1,34 +1,52 @@
 import { Transform, Type } from 'class-transformer';
 import {
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
   Length,
   Matches,
   Max,
-  MaxLength,
   Min,
+  Validate,
+  ValidatorConstraint,
+  type ValidationArguments,
+  type ValidatorConstraintInterface,
 } from 'class-validator';
 import {
   QUOTATION_EMAIL_MESSAGE_MAX,
   QUOTATION_EMAIL_SUBJECT_MAX,
-  QUOTATION_TERMS_MAX,
 } from '../../common/constants';
 import { trimString } from '../../common/transforms';
 import {
+  numberPatternProblem,
   QUOTATION_PREFIX_PATTERN,
   QUOTATION_VALIDITY_MAX,
   QUOTATION_VALIDITY_MIN,
+  RESET_PERIODS,
+  type ResetEvery,
 } from '../quotation-settings';
 
-/** Empty after trimming means no default terms. */
-function trimToNull({ value }: { value: unknown }): unknown {
-  if (typeof value !== 'string') return value;
-  const trimmed = value.trim();
-  return trimmed === '' ? null : trimmed;
+@ValidatorConstraint({ name: 'isNumberPattern', async: false })
+class IsNumberPatternConstraint implements ValidatorConstraintInterface {
+  validate(value: unknown, args: ValidationArguments): boolean {
+    return this.problem(value, args) === null;
+  }
+
+  defaultMessage(args: ValidationArguments): string {
+    return this.problem(args.value, args) ?? 'Check the number format';
+  }
+
+  private problem(value: unknown, args: ValidationArguments): string | null {
+    if (typeof value !== 'string') return 'Enter a number format';
+    const reset = (args.object as { resetEvery?: unknown }).resetEvery;
+    const period = RESET_PERIODS.find((entry) => entry === reset);
+    // An invalid resetEvery is reported on its own field.
+    return numberPatternProblem(value, period ?? 'NEVER');
+  }
 }
 
-/** The whole QUOTATIONS setting, replaced in one save (plan 19, 4.2). */
+/** The whole QUOTATIONS setting, replaced in one save (plan 19 4.2, plan 19a 4.2). */
 export class QuotationSettingsDto {
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim().toUpperCase() : value,
@@ -39,17 +57,36 @@ export class QuotationSettingsDto {
   })
   prefix!: string;
 
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  @IsString()
+  @Length(3, 40)
+  @Validate(IsNumberPatternConstraint)
+  numberPattern!: string;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(6)
+  sequenceDigits!: number;
+
+  @IsIn(RESET_PERIODS, { message: 'Choose when numbering restarts' })
+  resetEvery!: ResetEvery;
+
   @Type(() => Number)
   @IsInt()
   @Min(QUOTATION_VALIDITY_MIN)
   @Max(QUOTATION_VALIDITY_MAX)
   validityDays!: number;
 
+  /** Sets the next counter value of the current period; it can only go up. */
   @IsOptional()
-  @Transform(trimToNull)
-  @IsString()
-  @MaxLength(QUOTATION_TERMS_MAX)
-  terms?: string | null;
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(999_999)
+  nextSequence?: number;
 
   @Transform(trimString)
   @IsString()

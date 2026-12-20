@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -10,6 +11,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { toast } from "sonner";
 import { MoneyValue } from "@/components/common/MoneyValue";
+import { CreateQuotationDialog } from "@/components/quotations/CreateQuotationDialog";
 import { DocumentStatusBadge } from "@/components/quotations/DocumentStatusBadge";
 import {
   useQuotationActions,
@@ -33,6 +35,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { useExitableDialog } from "@/hooks/useExitableDialog";
 import { useInstantDay } from "@/hooks/useInstantDay";
 import { isApiError } from "@/lib/api-error";
 import { formatDay } from "@/lib/deals";
@@ -42,6 +45,7 @@ import {
   useGetQuotationQuery,
   useListDealQuotationsQuery,
 } from "@/store/api/quotationsApi";
+import { useQuotationTemplateOptionsQuery } from "@/store/api/quotationTemplatesApi";
 import type { DealDetail, QuotationDetail } from "@/types";
 
 /** Why a quotation can't be created, from what the deal page already knows; null for "no permission". */
@@ -62,16 +66,33 @@ export function DealQuotationsTab({ deal }: { deal: DealDetail }) {
   const { data, isLoading, isFetching, isError, refetch } =
     useListDealQuotationsQuery(deal.id);
   const [create, { isLoading: creating }] = useCreateQuotationMutation();
+  // The template choices; only needed by someone who can create.
+  const templates = useQuotationTemplateOptionsQuery(undefined, {
+    skip: !data?.canCreate,
+  });
+  const templateDialog = useExitableDialog<true>();
+  const { hide: hideTemplateDialog } = templateDialog;
+  useEffect(() => hideTemplateDialog, [hideTemplateDialog]);
   const latest = data?.items[0];
   const actions = useQuotationActions({
     onReload: () => void refetch(),
     onDeleted: () => void refetch(),
   });
 
+  /** More than one active template: ask which. Otherwise (or when the choices did not load) the default is used. */
+  function startCreate() {
+    if (creating) return;
+    if (templates.data && templates.data.length > 1) {
+      templateDialog.show(true);
+      return;
+    }
+    void createQuotation();
+  }
+
   async function createQuotation() {
     if (creating) return;
     try {
-      const created = await create(deal.id).unwrap();
+      const created = await create({ dealId: deal.id }).unwrap();
       router.push(`/quotations/${created.id}?from=deal`);
     } catch (failure) {
       toast.error(
@@ -122,14 +143,23 @@ export function DealQuotationsTab({ deal }: { deal: DealDetail }) {
         {data.canCreate ? (
           <Button
             type="button"
-            disabled={creating}
-            onClick={() => void createQuotation()}
+            disabled={creating || templates.isLoading}
+            onClick={startCreate}
           >
             {creating ? "Creating…" : "Create quotation"}
           </Button>
         ) : reason ? (
           <p className="text-sm text-muted-foreground">{reason}</p>
         ) : null}
+        <CreateQuotationDialog
+          open={templateDialog.open}
+          session={templateDialog.session}
+          dealId={deal.id}
+          options={templates.data ?? []}
+          onClose={templateDialog.hide}
+          onExited={templateDialog.clear}
+          onCreated={(created) => router.push(`/quotations/${created.id}?from=deal`)}
+        />
       </div>
     );
   }

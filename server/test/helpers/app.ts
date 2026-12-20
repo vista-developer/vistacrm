@@ -102,6 +102,8 @@ export type TestAppOptions = {
   storage?: object;
   /** Extra test-only controllers added to the app. */
   controllers?: Type<unknown>[];
+  /** Extra provider replacements, for example the fake Chromium loader. */
+  overrides?: { provide: unknown; useValue: unknown }[];
 };
 
 export type TestApp = INestApplication & { fakeMail: FakeMail };
@@ -124,6 +126,11 @@ export async function createTestApp(
     .useValue(txBound(tx))
     .overrideProvider(MailService)
     .useValue(fakeMail);
+  for (const o of options.overrides ?? []) {
+    builder = builder
+      .overrideProvider(o.provide as string)
+      .useValue(o.useValue);
+  }
   if (options.storage) {
     builder = builder
       .overrideProvider(STORAGE_PROVIDER)

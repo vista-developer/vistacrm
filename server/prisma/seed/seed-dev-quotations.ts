@@ -4,13 +4,50 @@ import {
   allocateNumberValue,
   formatNumber,
   periodOf,
-} from '../../src/quotations/quotation-number';
+} from '../../src/common/numbering';
+import { parseTemplateContent } from '../../src/document-html/content';
+import { buildQuotationContent } from '../../src/quotation-templates/quotation-snapshot';
 import { quotationTotals } from '../../src/quotations/quotation-totals';
 import {
   DEFAULT_QUOTATION_SETTINGS,
   parseQuotationSettings,
 } from '../../src/settings/quotation-settings';
 import { DEFAULT_VAT_RATE, parseVatSetting } from '../../src/settings/vat';
+
+type TemplateRow = {
+  id: string;
+  name: string;
+  numberPrefix: string | null;
+  primaryColor: string;
+  accentColor: string;
+  pricingStyle: string;
+  content: Prisma.JsonValue;
+};
+
+/**
+ * A draft's content: the service's own snapshot function, so the seeded draft is the same shape a
+ * created one has (plan 19a 5.5). A draft must carry content (CHECK Quotation_content_draft).
+ * Packages are not resolved here (the dev line is a service or a package priced on the deal, and
+ * the service refreshes them on the first save).
+ */
+function draftContent(template: TemplateRow): Prisma.InputJsonValue {
+  const parsed = parseTemplateContent(template.content);
+  if (!parsed.ok) throw new Error('The default template content is invalid');
+  const content = buildQuotationContent(
+    {
+      id: template.id,
+      name: template.name,
+      numberPrefix: template.numberPrefix,
+      primaryColor: template.primaryColor,
+      accentColor: template.accentColor,
+      pricingStyle: template.pricingStyle === 'SIMPLE' ? 'SIMPLE' : 'DETAILED',
+      content: parsed.value,
+    },
+    new Map(),
+    null,
+  );
+  return content;
+}
 
 export type DevQuotationsSummary = {
   skipped: boolean;
@@ -69,6 +106,12 @@ export async function seedDevQuotations(
       const existing = await tx.quotation.count({ where: { dealId: deal.id } });
       if (existing > 0) return { skipped: true, quotationsCreated: 0 };
 
+      // The default template (the seed creates the two standard ones before this runs).
+      const template = await tx.quotationTemplate.findFirst({
+        where: { companyId, isDefault: true, archivedAt: null },
+      });
+      if (!template) return { skipped: true, quotationsCreated: 0 };
+
       const company = await tx.company.findUniqueOrThrow({
         where: { id: companyId },
         select: { timezone: true },
@@ -83,17 +126,26 @@ export async function seedDevQuotations(
           select: { value: true },
         }),
       ]);
-      const { prefix, validityDays, terms } =
+      const setting =
         parseQuotationSettings(quotationRow?.value) ??
         DEFAULT_QUOTATION_SETTINGS;
+      const { validityDays } = setting;
       const rate = parseVatSetting(vatRow?.value)?.rate ?? DEFAULT_VAT_RATE;
       const now = new Date();
       const today = companyDay(now, company.timezone);
-      const period = periodOf(now, company.timezone);
+      const period = periodOf(now, company.timezone, setting.resetEvery);
 
       // allocateNumberValue only needs $queryRaw, which the seed's transaction client has.
       const value = await allocateNumberValue(tx, companyId, period);
-      const number = formatNumber(prefix, period, value);
+      const number = formatNumber(
+        {
+          pattern: setting.numberPattern,
+          prefix: template.numberPrefix ?? setting.prefix,
+          digits: setting.sequenceDigits,
+        },
+        today,
+        value,
+      );
 
       let name = deal.title.slice(0, 200);
       let description: string | null = null;
@@ -155,7 +207,8 @@ export async function seedDevQuotations(
           validUntil: new Date(
             `${addLocalDays(today, validityDays)}T00:00:00.000Z`,
           ),
-          terms,
+          templateId: template.id,
+          content: draftContent(template),
           vatRate: rate,
           subtotal: totals.subtotal,
           discountTotal: totals.discountTotal,

@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-explicit-any, @typescript-eslint/no-unnecessary-type-assertion */
 import type { INestApplication } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { crc32, deflateSync } from 'node:zlib';
 import request from 'supertest';
@@ -7,6 +8,7 @@ import type { App } from 'supertest/types';
 import { BUILT_IN_ROLES } from '../prisma/seed/built-in-roles';
 import { companyDay } from '../src/common/company-time';
 import { PermissionModule } from '../src/generated/prisma/client';
+import { PUPPETEER_LOADER } from '../src/pdf/chromium-pool';
 import { QuotationExpiryService } from '../src/quotations/quotation-expiry.service';
 import { ReminderPlannerService } from '../src/reminders/reminder-planner.service';
 import { StorageFileMissingError } from '../src/storage/storage.types';
@@ -18,6 +20,7 @@ import {
   mkLoginUserIn,
   TestApp,
 } from './helpers/app';
+import { FakeChromium } from './helpers/fake-chromium';
 import {
   disconnect,
   mkCompany,
@@ -33,6 +36,10 @@ const FORBIDDEN = {
 };
 const NOBODY = '00000000-0000-4000-8000-000000000000';
 const YEAR = companyDay(new Date(), 'Asia/Dubai').slice(0, 4);
+// Both standard templates carry the number prefix VAT, so a quotation made
+// through the API is numbered VAT-<year>-0001 under the default pattern.
+const NUM = (n: number | string): string =>
+  `VAT-${YEAR}-${String(n).padStart(4, '0')}`;
 const ROLE_CODES = BUILT_IN_ROLES.map((r) => r.code);
 
 // --- an in-memory file store, so no test writes to disk ------------------------
@@ -68,7 +75,7 @@ function chunk(type: string, data: Buffer): Buffer {
   return Buffer.concat([length, body, crc]);
 }
 
-/** A 2 x 2 RGBA PNG with a transparent pixel, a real image pdfkit can draw. */
+/** A 2 x 2 RGBA PNG with a transparent pixel. */
 function png(): Buffer {
   const header = Buffer.alloc(13);
   header.writeUInt32BE(2, 0);
@@ -84,7 +91,7 @@ function png(): Buffer {
   ]);
 }
 
-/** A JPEG pdfkit embeds as it is (it reads only the frame header). */
+/** A JPEG with a frame header only: enough for the size and type checks. */
 function jpeg(): Buffer {
   const frame = Buffer.alloc(19);
   frame[0] = 0xff;
@@ -221,6 +228,44 @@ async function mkDeal(
   });
 }
 
+/** The "Classic" content migration 2 gives a draft; rows built by hand need it (Quotation_content_draft). */
+function classicContent() {
+  return {
+    schema: 1,
+    template: {
+      id: null,
+      name: 'Classic',
+      numberPrefix: null,
+      primaryColor: '#1E9E4F',
+      accentColor: '#0B3D5C',
+      pricingStyle: 'DETAILED',
+      cover: { submittedToLabel: 'Submitted to', serviceLabel: 'Service :-' },
+    },
+    fields: { serviceTitle: null, contractPeriod: null },
+    sections: [
+      {
+        id: randomUUID(),
+        kind: 'PRICING',
+        enabled: true,
+        title: null,
+        newPage: false,
+        blocks: [],
+        packageIds: [],
+      },
+      {
+        id: randomUUID(),
+        kind: 'TERMS',
+        enabled: true,
+        title: null,
+        newPage: false,
+        blocks: [],
+        packageIds: [],
+      },
+    ],
+    frozen: null,
+  };
+}
+
 async function mkQuote(
   tx: Tx,
   o: {
@@ -249,6 +294,7 @@ async function mkQuote(
       vatAmount: '25.00',
       total: '525.00',
       createdById: o.createdById,
+      content: classicContent(),
       revisedFromId: o.revisedFromId ?? null,
       items: {
         create: [
@@ -288,7 +334,13 @@ async function mkQuote(
 async function setup(tx: Tx, need: string[]) {
   const company = await mkCompany(tx);
   const storage = new MemoryStorage();
-  const app = await createTestApp(tx, { storage });
+  // Chromium is replaced by a fake loader: the real pool, PdfService and HTML
+  // renderer run; only the browser is faked. Real Chromium is in test:pdf.
+  const chromium = new FakeChromium();
+  const app = await createTestApp(tx, {
+    storage,
+    overrides: [{ provide: PUPPETEER_LOADER, useValue: chromium.loader }],
+  });
   const roles: Record<string, string> = {};
   const users: Record<string, string> = {};
   const tokens: Record<string, string> = {};
@@ -368,6 +420,7 @@ async function setup(tx: Tx, need: string[]) {
     tx,
     app,
     storage,
+    chromium,
     company,
     roles,
     users,
@@ -603,7 +656,7 @@ describe('quotations (db)', () => {
           notFound(
             await withToken(s1.token, 'patch', `/quotations/${target}`)
               .set('If-Match', 'x')
-              .send({ terms: 'x' }),
+              .send({ serviceTitle: 'x' }),
           );
           notFound(
             await withToken(
@@ -630,7 +683,7 @@ describe('quotations (db)', () => {
         notFound(
           await as('MANAGER', 'patch', `/quotations/${q2.id}`)
             .set('If-Match', 'x')
-            .send({ terms: 'x' }),
+            .send({ serviceTitle: 'x' }),
         );
         // Admin and Super Admin on another company's: never visible, never writable.
         for (const code of ['ADMIN', 'SUPER_ADMIN']) {
@@ -639,7 +692,7 @@ describe('quotations (db)', () => {
           notFound(
             await as(code, 'patch', `/quotations/${oq.id}`)
               .set('If-Match', 'x')
-              .send({ terms: 'x' }),
+              .send({ serviceTitle: 'x' }),
           );
           notFound(await as(code, 'delete', `/quotations/${oq.id}`));
           notFound(
@@ -972,14 +1025,25 @@ describe('quotations (db)', () => {
         expect(stale.status).toBe(412);
         const edited = await mine('patch', `/quotations/${v1.id}`)
           .set('If-Match', v1.updatedAt)
-          .send({ items, terms: 'Net 14' });
+          .send({
+            items,
+            serviceTitle: 'Audit 2026',
+            contractPeriod: '6 months',
+            terms: [{ type: 'paragraph', text: 'Net 14' }],
+          });
         expect(edited.status).toBe(200);
         // 2 x 500 ADDED = 1000 + 50; 3 x 750 - 250 = 2000 INCLUDED = 1904.76 + 95.24.
         expect(edited.body.data).toMatchObject({
           subtotal: '2904.76',
           vatAmount: '145.24',
           total: '3050.00',
-          terms: 'Net 14',
+          terms: null,
+          document: {
+            serviceTitle: 'Audit 2026',
+            contractPeriod: '6 months',
+            terms: [{ type: 'paragraph', text: 'Net 14' }],
+            editable: { intro: false, scope: true, terms: true },
+          },
         });
         expect(
           edited.body.data.items.map(
@@ -989,7 +1053,7 @@ describe('quotations (db)', () => {
         // The same stamp again is now stale.
         const replay = await mine('patch', `/quotations/${v1.id}`)
           .set('If-Match', v1.updatedAt)
-          .send({ terms: 'Again' });
+          .send({ serviceTitle: 'Again' });
         expect(replay.status).toBe(412);
 
         // Draft PDF: on the fly, nothing stored.
@@ -999,7 +1063,7 @@ describe('quotations (db)', () => {
         expect(draftPdf.status).toBe(200);
         expect(draftPdf.headers['content-type']).toContain('application/pdf');
         expect(draftPdf.headers['content-disposition']).toContain(
-          `QT-${YEAR}-0001-v1.pdf`,
+          `VAT-${YEAR}-0001-v1.pdf`,
         );
         expect(draftPdf.headers['cache-control']).toContain('no-store');
         expect(draftPdf.headers['x-content-type-options']).toBe('nosniff');
@@ -1095,7 +1159,7 @@ describe('quotations (db)', () => {
         const mail = fakeMail.sent[0] as any;
         expect(mail.to).toBe('sara@client.test');
         expect(mail.attachments[0]).toMatchObject({
-          filename: `QT-${YEAR}-0001-v1.pdf`,
+          filename: `VAT-${YEAR}-0001-v1.pdf`,
           contentType: 'application/pdf',
         });
         expect(mail.html).not.toContain('<b>there</b>');
@@ -1132,7 +1196,7 @@ describe('quotations (db)', () => {
           (
             await mine('patch', `/quotations/${v1.id}`)
               .set('If-Match', sent.body.data.updatedAt)
-              .send({ terms: 'x' })
+              .send({ serviceTitle: 'x' })
           ).status,
         ).toBe(409);
         expect(
@@ -1208,7 +1272,7 @@ describe('quotations (db)', () => {
         expect(revised.status).toBe(201);
         const v2 = revised.body.data;
         expect(v2).toMatchObject({
-          number: `QT-${YEAR}-0001`,
+          number: NUM(1),
           version: 2,
           status: 'DRAFT',
           revisedFromId: v1.id,
@@ -1350,7 +1414,7 @@ describe('quotations (db)', () => {
             {},
           )
         ).body.data;
-        expect(first.number).toBe(`QT-${YEAR}-0001`);
+        expect(first.number).toBe(NUM(1));
         expect(
           (await withToken(s1.token, 'delete', `/quotations/${first.id}`))
             .status,
@@ -1366,7 +1430,7 @@ describe('quotations (db)', () => {
             {},
           )
         ).body.data;
-        expect(second.number).toBe(`QT-${YEAR}-0002`);
+        expect(second.number).toBe(NUM(2));
         const row = await tx.numberSequence.findFirstOrThrow({
           where: { companyId: ctx.company.id, type: 'QUOTATION', period: YEAR },
         });
@@ -1414,7 +1478,7 @@ describe('quotations (db)', () => {
           numbers.push(res.body.data.number);
         }
         expect(new Set(numbers).size).toBe(4);
-        expect(numbers).toEqual([1, 2, 3, 4].map((n) => `QT-${YEAR}-000${n}`));
+        expect(numbers).toEqual([1, 2, 3, 4].map((n) => NUM(n)));
       }));
 
     it('a prefix change applies to the next number only (Admin saves the setting)', () =>
@@ -1432,21 +1496,45 @@ describe('quotations (db)', () => {
         expect(read.body.data).toMatchObject({
           prefix: 'QT',
           validityDays: 30,
+          numberPattern: '{PREFIX}-{YYYY}-{SEQ}',
+          sequenceDigits: 4,
+          resetEvery: 'YEAR',
+          nextSequence: 2,
           nextNumber: `QT-${YEAR}-0002`,
         });
+        expect(read.body.data).not.toHaveProperty('terms');
         const save = await as(
           'SUPER_ADMIN',
           'put',
           '/settings/quotations',
         ).send({
           prefix: 'q2',
+          numberPattern: '{PREFIX}-{YYYY}-{SEQ}',
+          sequenceDigits: 4,
+          resetEvery: 'YEAR',
           validityDays: 14,
-          terms: 'Pay fast',
           emailSubject: 'S {number}',
           emailMessage: 'M {name}',
           updatedAt: read.body.data.updatedAt,
         });
         expect(save.status).toBe(200);
+        // The default terms setting is gone: a stale client sending it is refused.
+        const withTerms = await as(
+          'SUPER_ADMIN',
+          'put',
+          '/settings/quotations',
+        ).send({
+          prefix: 'Q2',
+          numberPattern: '{PREFIX}-{YYYY}-{SEQ}',
+          sequenceDigits: 4,
+          resetEvery: 'YEAR',
+          validityDays: 14,
+          terms: 'Pay fast',
+          emailSubject: 'S',
+          emailMessage: 'M',
+          updatedAt: save.body.data.updatedAt,
+        });
+        expect(withTerms.status).toBe(400);
         expect(save.body.data).toMatchObject({
           prefix: 'Q2',
           validityDays: 14,
@@ -1458,6 +1546,9 @@ describe('quotations (db)', () => {
           '/settings/quotations',
         ).send({
           prefix: 'Q3',
+          numberPattern: '{PREFIX}-{YYYY}-{SEQ}',
+          sequenceDigits: 4,
+          resetEvery: 'YEAR',
           validityDays: 14,
           emailSubject: 'S',
           emailMessage: 'M',
@@ -1469,12 +1560,28 @@ describe('quotations (db)', () => {
             {},
           )
         ).body.data;
-        expect(a.number).toBe(`QT-${YEAR}-0001`);
-        expect(b.number).toBe(`Q2-${YEAR}-0002`);
-        expect(b.terms).toBe('Pay fast');
+        // The standard templates carry the prefix VAT, which wins over the setting.
+        expect(a.number).toBe(NUM(1));
+        expect(b.number).toBe(NUM(2));
+        // With the template's prefix cleared, the Settings prefix applies.
+        await ctx.tx.quotationTemplate.updateMany({
+          where: { companyId: ctx.company.id },
+          data: { numberPrefix: null },
+        });
+        const d3 = await ctx.deal(s1.id, 'C');
+        const c = (
+          await withToken(s1.token, 'post', `/deals/${d3.id}/quotations`).send(
+            {},
+          )
+        ).body.data;
+        expect(c.number).toBe(`Q2-${YEAR}-0003`);
+        expect(b.terms).toBeNull();
         const bad = await as('SUPER_ADMIN', 'put', '/settings/quotations').send(
           {
             prefix: 'bad prefix!',
+            numberPattern: '{PREFIX}-{YYYY}',
+            sequenceDigits: 9,
+            resetEvery: 'WEEKLY',
             validityDays: 0,
             emailSubject: '',
             emailMessage: '',
@@ -1484,6 +1591,9 @@ describe('quotations (db)', () => {
         expect(Object.keys(bad.body.fieldErrors)).toEqual(
           expect.arrayContaining([
             'prefix',
+            'numberPattern',
+            'sequenceDigits',
+            'resetEvery',
             'validityDays',
             'emailSubject',
             'emailMessage',
@@ -1764,7 +1874,20 @@ describe('quotations (db)', () => {
         const branding = await tx.setting.findFirstOrThrow({
           where: { companyId: company.id, key: 'COMPANY_BRANDING' },
         });
-        const key = (branding.value as any).logo.storageKey as string;
+        // COMPANY_BRANDING is { logo: { imageId } }; the key lives on the BrandImage row.
+        const imageId = (branding.value as any).logo.imageId as string;
+        expect(JSON.stringify(branding.value)).not.toContain('storageKey');
+        const image = await tx.brandImage.findUniqueOrThrow({
+          where: { id: imageId },
+        });
+        expect(image).toMatchObject({
+          kind: 'LOGO',
+          companyId: company.id,
+          contentType: 'image/png',
+          width: 2,
+          height: 2,
+        });
+        const key = image.storageKey;
         expect(key).toMatch(
           new RegExp(`^branding/${company.id}/logo/[0-9a-f-]{36}\\.png$`),
         );
@@ -1793,10 +1916,16 @@ describe('quotations (db)', () => {
         expect(JSON.stringify(audit)).not.toContain('branding/');
         expect(JSON.stringify(audit)).not.toContain('logo.png');
 
-        // Replace with a JPEG: the old key is due now for the job.
+        // Replace with a JPEG: the old row is unused, so it is deleted and its key is due now for the job.
         const replaced = await upload(ctx, jpeg(), 'new.JPG', 'image/jpeg');
         expect(replaced.status).toBe(200);
         expect(replaced.body.data.logo.contentType).toBe('image/jpeg');
+        expect(await tx.brandImage.count({ where: { id: imageId } })).toBe(0);
+        expect(
+          await tx.brandImage.count({
+            where: { companyId: company.id, kind: 'LOGO' },
+          }),
+        ).toBe(1);
         expect(await tx.fileCleanup.count({ where: { storageKey: key } })).toBe(
           1,
         );
@@ -1950,13 +2079,16 @@ describe('quotations (db)', () => {
       run(['SUPER_ADMIN'], async (ctx) => {
         const { tx, company, app: a } = ctx;
         await upload(ctx, png(), 'logo.png', 'image/png');
-        const key = (
+        const imageId = (
           (
             await tx.setting.findFirstOrThrow({
               where: { companyId: company.id, key: 'COMPANY_BRANDING' },
             })
           ).value as any
-        ).logo.storageKey as string;
+        ).logo.imageId as string;
+        const key = (
+          await tx.brandImage.findUniqueOrThrow({ where: { id: imageId } })
+        ).storageKey;
         const registry = a.get(StoredContentRegistry);
         expect((await registry.use(key)).used).toBe(true);
         await upload(ctx, jpeg(), 'b.jpg', 'image/jpeg');

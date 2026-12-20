@@ -18,8 +18,10 @@ export type FollowUpPlanSettings = FollowUpPlanSetting & {
 /** The QUOTATIONS setting as the settings page reads it (plan 19, 4.3), before the number preview. */
 export type QuotationSettingsRead = {
   prefix: string;
+  numberPattern: string;
+  sequenceDigits: number;
+  resetEvery: 'YEAR' | 'MONTH' | 'NEVER';
   validityDays: number;
-  terms: string | null;
   emailSubject: string;
   emailMessage: string;
   /** Null until the first save. */
@@ -41,6 +43,7 @@ export type CompanySettings = {
   addressLines: string[];
   trn: string | null;
   phone: string | null;
+  additionalPhones: string[];
   email: string | null;
   website: string | null;
   vatRate: string;

@@ -222,7 +222,7 @@ Before installing anything: does shadcn/ui, NestJS or Next.js already cover it? 
 - `csv-parse` (CSV import), `google-libphonenumber` with `@types/google-libphonenumber` (phone validation and E.164 normalization, server and client; developer decision, 2026-12-15)
 - `@nestjs/event-emitter` (domain events; installed, unused until a feature needs it)
 - `nodemailer` with `@types/nodemailer` (SMTP email)
-- `pdfkit` with `@types/pdfkit` (server-side quotation/proforma PDFs)
+- `puppeteer` (headless Chromium: renders the HTML quotation templates to PDF, so the PDF and the customer's online page share one template; developer decision, 2026-12-19, feature 19a)
 
 **Frontend (`client`)**
 - `@reduxjs/toolkit`, `react-redux`, `tailwindcss`, `shadcn/ui` components

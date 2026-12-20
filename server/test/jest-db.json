@@ -2,7 +2,7 @@
   "moduleFileExtensions": ["js", "json", "ts"],
   "rootDir": ".",
   "testEnvironment": "node",
-  "testRegex": "(roles|quotations|owner-scope|seed|schema-constraints|auth|auth-units|token-service|jwt-extractor|password-reset|password-reset-units)\\.e2e-spec\\.ts$",
+  "testRegex": "(roles|quotations|quotation-templates|owner-scope|seed|schema-constraints|auth|auth-units|token-service|jwt-extractor|password-reset|password-reset-units)\\.e2e-spec\\.ts$",
   "transform": { "^.+\\.(t|j)s$": "ts-jest" },
   "testTimeout": 180000,
   "maxWorkers": 1

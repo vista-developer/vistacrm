@@ -3,6 +3,7 @@ import type {
   QuotationStatus,
   VatMode,
 } from '../generated/prisma/client';
+import type { TemplateBlock, SectionKind } from '../document-html/content';
 import type { QuotationActions } from './quotation-status';
 
 export type { Paginated } from '../common/types/paginated';
@@ -70,9 +71,25 @@ export type QuotationListItem = {
   isLatest: boolean;
 };
 
+/** The editable face of a quotation's template copy (plan 19a, 4.3). */
+export type QuotationDocument = {
+  template: { id: string | null; name: string; archived: boolean };
+  serviceTitle: string | null;
+  contractPeriod: string | null;
+  /** The section exists and is switched on. */
+  editable: { intro: boolean; scope: boolean; terms: boolean };
+  intro: TemplateBlock[] | null;
+  scope: TemplateBlock[] | null;
+  terms: TemplateBlock[] | null;
+  sections: { kind: SectionKind; title: string; enabled: boolean }[];
+};
+
 export type QuotationDetail = QuotationListItem & {
   attentionName: string | null;
+  /** Set only on versions sent before plan 19a; newer ones use document.terms. */
   terms: string | null;
+  /** Null only for versions sent before plan 19a. */
+  document: QuotationDocument | null;
   vatRate: string;
   subtotal: string;
   discountTotal: string;
@@ -118,11 +135,15 @@ export type QuotationSendOptions = {
 
 export type QuotationSettings = {
   prefix: string;
+  numberPattern: string;
+  sequenceDigits: number;
+  resetEvery: 'YEAR' | 'MONTH' | 'NEVER';
   validityDays: number;
-  terms: string | null;
   emailSubject: string;
   emailMessage: string;
-  /** "QT-2026-0004", preview only. */
+  /** The counter value the next quotation gets in the current period. */
+  nextSequence: number;
+  /** "QT-2026-0004", preview only (the settings prefix). */
   nextNumber: string;
   updatedAt: string | null;
 };

@@ -11,14 +11,19 @@ import { DatePicker } from "@/components/common/DatePicker";
 import { OptionSelect } from "@/components/common/OptionSelect";
 import { AddServiceCombobox } from "@/components/quotations/AddServiceCombobox";
 import { LineItemsTable } from "@/components/quotations/LineItemsTable";
+import { ChangeTemplateDialog } from "@/components/quotations/ChangeTemplateDialog";
 import { PackagePickerDialog } from "@/components/quotations/PackagePickerDialog";
+import {
+  NO_DOCUMENT_ERRORS,
+  QuotationDocumentFields,
+  type DocumentErrors,
+} from "@/components/quotations/QuotationDocumentFields";
 import { QuotationTotals } from "@/components/quotations/QuotationTotals";
 import { UnsavedChangesDialog } from "@/components/roles/UnsavedChangesDialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { useCompanyToday } from "@/hooks/useCompanyToday";
 import { useExitableDialog } from "@/hooks/useExitableDialog";
 import { useQuotationTotals } from "@/hooks/useQuotationTotals";
@@ -27,11 +32,20 @@ import { isApiError } from "@/lib/api-error";
 import { FREQUENCY_LABEL, INTERVAL_ORDER } from "@/lib/catalog";
 import {
   QUOTATION_ATTENTION_MAX_LENGTH,
+  QUOTATION_DOCUMENT_BLOCKS_MAX,
+  QUOTATION_DOCUMENT_FIELD_MAX_LENGTH,
   QUOTATION_ITEMS_MAX,
-  QUOTATION_TERMS_MAX_LENGTH,
 } from "@/lib/constants";
+import {
+  blockKeyFromServerPath,
+  checkBlocks,
+  cleanBlocks,
+  type BlockDraft,
+} from "@/lib/document-blocks";
 import { currencyLabel } from "@/lib/money";
 import {
+  DOCUMENT_SECTIONS,
+  blocksFromServer,
   catalogLine,
   changesFor,
   checkLine,
@@ -42,6 +56,8 @@ import {
   linesSignature,
   sameVatMode,
   totalsFromServer,
+  type DocumentBlocks,
+  type DocumentSection,
   type EditorFields,
   type LineDraft,
   type LineErrors,
@@ -56,7 +72,13 @@ const INTERVAL_CHOICES = INTERVAL_ORDER.map((value) => ({
   label: FREQUENCY_LABEL[value],
 }));
 
-type FieldKey = "currency" | "billingInterval" | "validUntil" | "attentionName" | "terms";
+type FieldKey =
+  | "currency"
+  | "billingInterval"
+  | "validUntil"
+  | "attentionName"
+  | "serviceTitle"
+  | "contractPeriod";
 type FieldErrors = Partial<Record<FieldKey, string>>;
 
 /** API fields the form places next to their input. Everything else shows above the footer. */
@@ -65,11 +87,12 @@ const SERVER_FIELDS: readonly string[] = [
   "billingInterval",
   "validUntil",
   "attentionName",
-  "terms",
+  "serviceTitle",
+  "contractPeriod",
 ];
 
 /**
- * The draft editor: details, lines, totals and terms in one form. The figures typed are text;
+ * The draft editor: details, lines, totals and the document texts in one form. The figures typed are text;
  * net, VAT and totals come from the server (`useQuotationTotals`). Save sends only what changed
  * (`items` whole when any line changed) with the `updatedAt` last read as `If-Match`. The parent
  * keys it by `quotation.updatedAt`, so a reload or a save starts from what is stored.
@@ -86,13 +109,17 @@ export function QuotationEditor({
   const [update] = useUpdateQuotationMutation();
   const currencies = useListCurrencyOptionsQuery();
   const packageDialog = useExitableDialog<true>();
+  const templateDialog = useExitableDialog<true>();
 
   const [saved] = useState(() => ({
     fields: fieldsFromServer(quotation),
     lines: quotation.items.map(lineFromServer),
+    blocks: blocksFromServer(quotation),
   }));
   const [fields, setFields] = useState<EditorFields>(saved.fields);
   const [lines, setLines] = useState<LineDraft[]>(saved.lines);
+  const [blocks, setBlocks] = useState<DocumentBlocks>(saved.blocks);
+  const [docErrors, setDocErrors] = useState<DocumentErrors>(NO_DOCUMENT_ERRORS);
   const [lineErrors, setLineErrors] = useState<Record<string, LineErrors>>({});
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [itemsError, setItemsError] = useState<string | null>(null);
@@ -103,7 +130,7 @@ export function QuotationEditor({
   const submitting = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
 
-  const changes = changesFor(saved, { fields, lines });
+  const changes = changesFor(saved, { fields, lines, blocks });
   const dirty = Object.keys(changes).length > 0;
   const guard = useUnsavedChangesGuard(dirty);
   const linesUnchanged =
@@ -144,6 +171,19 @@ export function QuotationEditor({
       delete next[key];
       return next;
     });
+  }
+
+  function setSectionBlocks(section: DocumentSection, next: BlockDraft[]) {
+    setBlocks((prev) => ({ ...prev, [section]: next }));
+    setDocErrors((prev) =>
+      Object.keys(prev.blocks[section]).length > 0 || prev.sections[section]
+        ? {
+            ...prev,
+            sections: { ...prev.sections, [section]: undefined },
+            blocks: { ...prev.blocks, [section]: {} },
+          }
+        : prev,
+    );
   }
 
   function addLine(line: LineDraft) {
@@ -200,6 +240,8 @@ export function QuotationEditor({
   function discard() {
     setFields(saved.fields);
     setLines(saved.lines);
+    setBlocks(saved.blocks);
+    setDocErrors(NO_DOCUMENT_ERRORS);
     setLineErrors({});
     setFieldErrors({});
     setItemsError(null);
@@ -230,9 +272,29 @@ export function QuotationEditor({
     if (fields.attentionName.trim().length > QUOTATION_ATTENTION_MAX_LENGTH) {
       found.attentionName = `Use ${QUOTATION_ATTENTION_MAX_LENGTH} characters or fewer`;
     }
-    if (fields.terms.trim().length > QUOTATION_TERMS_MAX_LENGTH) {
-      found.terms = `Use ${QUOTATION_TERMS_MAX_LENGTH} characters or fewer`;
+    for (const key of ["serviceTitle", "contractPeriod"] as const) {
+      if (fields[key].trim().length > QUOTATION_DOCUMENT_FIELD_MAX_LENGTH) {
+        found[key] = `Use ${QUOTATION_DOCUMENT_FIELD_MAX_LENGTH} characters or fewer`;
+      }
     }
+    const foundDocument: DocumentErrors = {
+      sections: {},
+      blocks: { intro: {}, scope: {}, terms: {} },
+    };
+    for (const section of DOCUMENT_SECTIONS) {
+      const value = blocks[section];
+      if (!value) continue;
+      const cleaned = cleanBlocks(value);
+      if (cleaned.length > QUOTATION_DOCUMENT_BLOCKS_MAX) {
+        foundDocument.sections[section] = `Use ${QUOTATION_DOCUMENT_BLOCKS_MAX} blocks or fewer`;
+      }
+      foundDocument.blocks[section] = checkBlocks(cleaned);
+    }
+    const documentInvalid = DOCUMENT_SECTIONS.some(
+      (section) =>
+        foundDocument.sections[section] ||
+        Object.keys(foundDocument.blocks[section]).length > 0,
+    );
     const byLine: Record<string, LineErrors> = {};
     for (const line of lines) {
       const errors = checkLine(line);
@@ -240,7 +302,16 @@ export function QuotationEditor({
     }
     setFieldErrors(found);
     setLineErrors(byLine);
-    if (Object.keys(found).length > 0 || Object.keys(byLine).length > 0) {
+    setDocErrors({
+      ...foundDocument,
+      serviceTitle: found.serviceTitle,
+      contractPeriod: found.contractPeriod,
+    });
+    if (
+      Object.keys(found).length > 0 ||
+      Object.keys(byLine).length > 0 ||
+      documentInvalid
+    ) {
       focusFirstError();
       return;
     }
@@ -273,16 +344,36 @@ export function QuotationEditor({
       if (failure.status === 409) setStale(true);
       const placed: FieldErrors = {};
       let items: string | null = null;
+      const placedDocument: DocumentErrors = {
+        sections: {},
+        blocks: { intro: {}, scope: {}, terms: {} },
+      };
+      let documentPlaced = false;
       for (const [name, messages] of Object.entries(failure.fieldErrors ?? {})) {
         const message = messages[0];
         if (!message) continue;
+        const section = DOCUMENT_SECTIONS.find(
+          (s) => name === s || name.startsWith(`${s}[`) || name.startsWith(`${s}.`),
+        );
         if (SERVER_FIELDS.includes(name)) placed[name as FieldKey] = message;
-        else if (name === "items" || name.startsWith("items")) items = message;
+        else if (section) {
+          documentPlaced = true;
+          const key = blockKeyFromServerPath(name);
+          if (key) placedDocument.blocks[section][key] = message;
+          else placedDocument.sections[section] = message;
+        } else if (name === "items" || name.startsWith("items")) items = message;
       }
       setFieldErrors(placed);
       setItemsError(items);
+      setDocErrors({
+        ...placedDocument,
+        serviceTitle: placed.serviceTitle,
+        contractPeriod: placed.contractPeriod,
+      });
       setFormError(
-        Object.keys(placed).length > 0 || items ? null : failure.message,
+        Object.keys(placed).length > 0 || items || documentPlaced
+          ? null
+          : failure.message,
       );
     } finally {
       submitting.current = false;
@@ -442,23 +533,7 @@ export function QuotationEditor({
       </section>
 
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <section aria-labelledby={`${uid}-terms-heading`} className="grid content-start gap-1.5">
-          <Label id={`${uid}-terms-heading`} htmlFor={`${uid}-terms`}>
-            Terms
-          </Label>
-          <Textarea
-            id={`${uid}-terms`}
-            rows={6}
-            placeholder="Payment terms and conditions"
-            value={fields.terms}
-            maxLength={QUOTATION_TERMS_MAX_LENGTH}
-            disabled={disabled}
-            className="min-h-32"
-            {...invalid("terms")}
-            onChange={(e) => setField("terms", e.target.value)}
-          />
-          {fieldError("terms")}
-        </section>
+        <div className="max-lg:hidden" aria-hidden="true" />
         <QuotationTotals
           totals={totals.totals}
           currency={fields.currency}
@@ -467,9 +542,30 @@ export function QuotationEditor({
           pending={totals.pending}
           failed={totals.failed}
           incomplete={totals.incomplete}
-          className="content-start lg:pt-6"
+          className="content-start"
         />
       </div>
+
+      {quotation.document ? (
+        <QuotationDocumentFields
+          uid={uid}
+          document={quotation.document}
+          canChangeTemplate={quotation.actions.changeTemplate}
+          onChangeTemplate={() => templateDialog.show(true)}
+          serviceTitle={fields.serviceTitle}
+          contractPeriod={fields.contractPeriod}
+          onServiceTitle={(value) => setField("serviceTitle", value)}
+          onContractPeriod={(value) => setField("contractPeriod", value)}
+          blocks={blocks}
+          onBlocks={setSectionBlocks}
+          errors={{
+            ...docErrors,
+            serviceTitle: fieldErrors.serviceTitle ?? docErrors.serviceTitle,
+            contractPeriod: fieldErrors.contractPeriod ?? docErrors.contractPeriod,
+          }}
+          disabled={disabled}
+        />
+      ) : null}
 
       <div aria-live="polite" className="grid gap-3">
         {formError ? (
@@ -513,6 +609,15 @@ export function QuotationEditor({
         currency={fields.currency}
         onClose={packageDialog.hide}
         onPick={addCatalog}
+      />
+      <ChangeTemplateDialog
+        open={templateDialog.open}
+        session={templateDialog.session}
+        quotation={templateDialog.value ? quotation : null}
+        dirty={dirty}
+        onClose={templateDialog.hide}
+        onExited={templateDialog.clear}
+        onReload={onReload}
       />
       <UnsavedChangesDialog
         open={guard.open}

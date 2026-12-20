@@ -2,6 +2,8 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import {
+  ApplyQuotationTemplateDto,
+  CreateQuotationDto,
   DecideQuotationDto,
   PreviewQuotationTotalsDto,
   QuotationLineDto,
@@ -196,7 +198,11 @@ describe('UpdateQuotationDto', () => {
         billingInterval: 'MONTHLY',
         validUntil: '2027-01-31',
         attentionName: 'Sara',
-        terms: 'Net 14',
+        serviceTitle: 'Accounting',
+        contractPeriod: '12 months',
+        intro: [{ type: 'paragraph', text: 'Hello' }],
+        scope: [],
+        terms: [{ type: 'paragraph', text: 'Net 14' }],
         items: [{ ...line, name: 'A' }],
       }),
     ).toEqual({});
@@ -227,24 +233,44 @@ describe('UpdateQuotationDto', () => {
     expect(errors.validUntil).toContain('Enter a valid date');
   });
 
-  it('lets terms and attention be cleared with null or blank', async () => {
+  it('lets attention, service title and contract period be cleared with null or blank', async () => {
     const dto = plainToInstance(UpdateQuotationDto, {
-      terms: '   ',
       attentionName: '  ',
+      serviceTitle: '   ',
+      contractPeriod: '',
     });
-    expect(dto.terms).toBeNull();
     expect(dto.attentionName).toBeNull();
+    expect(dto.serviceTitle).toBeNull();
+    expect(dto.contractPeriod).toBeNull();
     expect(await validate(dto)).toHaveLength(0);
   });
 
-  it('refuses terms over 5000 and attention over 120', async () => {
+  it('refuses over-long attention, service title and contract period', async () => {
     const errors = await errorsOf(UpdateQuotationDto, {
-      terms: 'x'.repeat(5001),
       attentionName: 'x'.repeat(121),
+      serviceTitle: 'x'.repeat(201),
+      contractPeriod: 'x'.repeat(201),
     });
-    expect(errors.terms).toBeDefined();
     expect(errors.attentionName).toBeDefined();
+    expect(errors.serviceTitle).toBeDefined();
+    expect(errors.contractPeriod).toBeDefined();
   });
+
+  it.each(['intro', 'scope', 'terms'])(
+    'takes %s as an array of at most 60 blocks (the service checks each block)',
+    async (key) => {
+      expect(await errorsOf(UpdateQuotationDto, { [key]: [] })).toEqual({});
+      const sixty = Array.from({ length: 60 }, () => ({ type: 'pageBreak' }));
+      expect(await errorsOf(UpdateQuotationDto, { [key]: sixty })).toEqual({});
+      const many = Array.from({ length: 61 }, () => ({ type: 'pageBreak' }));
+      expect(
+        (await errorsOf(UpdateQuotationDto, { [key]: many }))[key],
+      ).toBeDefined();
+      expect(
+        (await errorsOf(UpdateQuotationDto, { [key]: 'text' }))[key],
+      ).toBeDefined();
+    },
+  );
 
   it('refuses an empty item list and more than 50 lines', async () => {
     expect(
@@ -484,19 +510,44 @@ describe('ListQuotationsDto', () => {
   });
 });
 
+describe('CreateQuotationDto and ApplyQuotationTemplateDto', () => {
+  it('lets create leave the template out, and lower-cases an id', async () => {
+    expect(await errorsOf(CreateQuotationDto, {})).toEqual({});
+    const dto = plainToInstance(CreateQuotationDto, {
+      templateId: ID.toUpperCase(),
+    });
+    expect(dto.templateId).toBe(ID);
+    expect(await validate(dto)).toHaveLength(0);
+  });
+
+  it('refuses a template id that is not a v4 uuid', async () => {
+    expect(
+      (await errorsOf(CreateQuotationDto, { templateId: 'abc' })).templateId,
+    ).toBeDefined();
+    expect(
+      (await errorsOf(ApplyQuotationTemplateDto, {})).templateId,
+    ).toBeDefined();
+    expect(
+      await errorsOf(ApplyQuotationTemplateDto, { templateId: ID }),
+    ).toEqual({});
+  });
+});
+
 describe('QuotationSettingsDto', () => {
   const ok = {
     prefix: 'qt',
+    numberPattern: '{prefix}/{yyyy}/{mm}/{seq}',
+    sequenceDigits: 1,
+    resetEvery: 'YEAR',
     validityDays: 30,
-    terms: '',
     emailSubject: 'Subject',
     emailMessage: 'Message',
   };
 
-  it('upper-cases the prefix and turns blank terms into null', async () => {
+  it('upper-cases the prefix and the number pattern', async () => {
     const dto = plainToInstance(QuotationSettingsDto, ok);
     expect(dto.prefix).toBe('QT');
-    expect(dto.terms).toBeNull();
+    expect(dto.numberPattern).toBe('{PREFIX}/{YYYY}/{MM}/{SEQ}');
     expect(await validate(dto)).toHaveLength(0);
   });
 
@@ -520,11 +571,54 @@ describe('QuotationSettingsDto', () => {
       ...ok,
       emailSubject: ' ',
       emailMessage: '',
-      terms: 'x'.repeat(5001),
     });
     expect(errors.emailSubject).toBeDefined();
     expect(errors.emailMessage).toBeDefined();
-    expect(errors.terms).toBeDefined();
+  });
+
+  it('refuses a pattern that breaks a rule, with the rule as the message', async () => {
+    const noSeq = await errorsOf(QuotationSettingsDto, {
+      ...ok,
+      numberPattern: '{prefix}/{yyyy}',
+    });
+    expect(noSeq.numberPattern).toContain('Use {SEQ} exactly once');
+    const noMonth = await errorsOf(QuotationSettingsDto, {
+      ...ok,
+      numberPattern: '{prefix}-{yyyy}-{seq}',
+      resetEvery: 'MONTH',
+    });
+    expect(noMonth.numberPattern).toContain(
+      'Restarting every month needs a year token and {MM}',
+    );
+  });
+
+  it.each([0, 7, 1.5, 'abc'])(
+    'refuses %p minimum digits',
+    async (sequenceDigits) => {
+      expect(
+        (await errorsOf(QuotationSettingsDto, { ...ok, sequenceDigits }))
+          .sequenceDigits,
+      ).toBeDefined();
+    },
+  );
+
+  it('refuses an unknown reset period', async () => {
+    expect(
+      (await errorsOf(QuotationSettingsDto, { ...ok, resetEvery: 'WEEK' }))
+        .resetEvery,
+    ).toBeDefined();
+  });
+
+  it('takes an optional next sequence between 1 and 999999', async () => {
+    expect(
+      await errorsOf(QuotationSettingsDto, { ...ok, nextSequence: 204 }),
+    ).toEqual({});
+    for (const nextSequence of [0, 1_000_000, 1.5]) {
+      expect(
+        (await errorsOf(QuotationSettingsDto, { ...ok, nextSequence }))
+          .nextSequence,
+      ).toBeDefined();
+    }
   });
 });
 
@@ -552,6 +646,27 @@ describe('CompanySettingsDto', () => {
     expect(dto.email).toBeNull();
     expect(dto.website).toBeNull();
     expect(await validate(dto)).toHaveLength(0);
+  });
+
+  it('takes at most two additional phones as an array of strings', async () => {
+    expect(
+      await errorsOf(CompanySettingsDto, {
+        ...ok,
+        additionalPhones: ['+971501234567', '04 123 4567'],
+      }),
+    ).toEqual({});
+    expect(
+      (
+        await errorsOf(CompanySettingsDto, {
+          ...ok,
+          additionalPhones: ['1', '2', '3'],
+        })
+      ).additionalPhones,
+    ).toBeDefined();
+    expect(
+      (await errorsOf(CompanySettingsDto, { ...ok, additionalPhones: 'x' }))
+        .additionalPhones,
+    ).toBeDefined();
   });
 
   it('refuses a short TRN with the field message', async () => {

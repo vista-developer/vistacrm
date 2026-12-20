@@ -86,7 +86,11 @@ describe('audit values', () => {
                 ? 'REMINDER_RULE'
                 : prefix === 'SERVICEPACKAGE'
                   ? 'SERVICE_PACKAGE'
-                  : prefix;
+                  : prefix === 'QUOTATIONTEMPLATE'
+                    ? 'QUOTATION_TEMPLATE'
+                    : prefix === 'BRANDIMAGE'
+                      ? 'BRAND_IMAGE'
+                      : prefix;
       expect(ACTION_ENTITY[action]).toBe(entity);
     }
     expect(

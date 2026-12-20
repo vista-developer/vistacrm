@@ -28,7 +28,8 @@ import {
   QUOTATION_ITEM_NAME_MAX,
   QUOTATION_ITEMS_MAX,
   QUOTATION_SEND_TO_MAX,
-  QUOTATION_TERMS_MAX,
+  TEMPLATE_BLOCKS_MAX,
+  QUOTATION_FIELD_MAX,
 } from '../../common/constants';
 import { AMOUNT_PATTERN } from '../../common/money';
 import {
@@ -143,10 +144,37 @@ export class UpdateQuotationDto {
 
   /** Null clears. */
   @IsOptional()
-  @Transform(trimToNull)
+  @Transform(collapseToNull)
   @IsString()
-  @MaxLength(QUOTATION_TERMS_MAX)
-  terms?: string | null;
+  @MaxLength(QUOTATION_FIELD_MAX)
+  serviceTitle?: string | null;
+
+  /** Null clears. */
+  @IsOptional()
+  @Transform(collapseToNull)
+  @IsString()
+  @MaxLength(QUOTATION_FIELD_MAX)
+  contractPeriod?: string | null;
+
+  /**
+   * Blocks of the quotation's own copy of the section. Only the shape is
+   * checked here; the service checks every block and answers with the path of
+   * each problem (`intro[0].text`).
+   */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(TEMPLATE_BLOCKS_MAX)
+  intro?: unknown[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(TEMPLATE_BLOCKS_MAX)
+  scope?: unknown[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(TEMPLATE_BLOCKS_MAX)
+  terms?: unknown[];
 
   /** When sent, replaces every line; array order is the line order. */
   @IsOptional()
@@ -156,6 +184,20 @@ export class UpdateQuotationDto {
   @ValidateNested({ each: true })
   @Type(() => QuotationLineDto)
   items?: QuotationLineDto[];
+}
+
+/** The template is optional: absent means the company's default template. */
+export class CreateQuotationDto {
+  @IsOptional()
+  @Transform(lowerCaseId)
+  @IsUUID('4')
+  templateId?: string;
+}
+
+export class ApplyQuotationTemplateDto {
+  @Transform(lowerCaseId)
+  @IsUUID('4')
+  templateId!: string;
 }
 
 export class PreviewQuotationTotalsDto {

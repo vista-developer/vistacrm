@@ -15,6 +15,7 @@ export type AuditCatalogItem = {
 };
 /** The logo as an audit row shows it: never the storage key or the file name. */
 export type AuditLogoValue = {
+  imageId?: string;
   contentType: string;
   byteSize: number;
   width: number;
@@ -119,6 +120,37 @@ export type QuotationValues = {
   lines: QuotationLineValues[];
   total: string;
   revisedFromId: string | null;
+  /** Plan 19a: the template, the per-quotation fields and which texts were edited. */
+  templateId: string | null;
+  serviceTitle: string | null;
+  contractPeriod: string | null;
+  changedSections: string[];
+};
+
+/** A quotation template in a payload: settings and structure, never the text itself (plan 19a, 5.14). */
+export type QuotationTemplateValues = {
+  name: string;
+  description: string | null;
+  numberPrefix: string | null;
+  primaryColor: string;
+  accentColor: string;
+  pricingStyle: string;
+  /** "KIND:on|off:title" per section. */
+  sections: string[];
+  /** "slot:imageId" per set image. */
+  images: string[];
+  duplicatedFromId: string | null;
+  /** Section kinds whose text changed, instead of the text. */
+  changedSections: string[];
+};
+
+/** An uploaded image: never the key or the file name. */
+export type BrandImageValues = {
+  kind: string;
+  contentType: string;
+  byteSize: number;
+  width: number;
+  height: number;
 };
 
 /** Ids and the type only: an activity's text and subject never enter an audit row. */
@@ -276,6 +308,7 @@ export type AuditPayloads = FileAuditPayloads & {
       | 'total'
       | 'lines'
       | 'revisedFromId'
+      | 'templateId'
     >;
   };
   'quotation.updated': {
@@ -298,6 +331,21 @@ export type AuditPayloads = FileAuditPayloads & {
   'quotation.rejected': { after: { note: string | null } };
   'quotation.expired': Record<never, never>;
   'quotation.superseded': Record<never, never>;
+  /** Quotation templates and brand images (plan 19a, 5.14). */
+  'quotationtemplate.created': {
+    after: Omit<QuotationTemplateValues, 'changedSections'>;
+  };
+  'quotationtemplate.updated': {
+    before: Partial<QuotationTemplateValues>;
+    after: Partial<QuotationTemplateValues>;
+  };
+  'quotationtemplate.archived': Record<never, never>;
+  'quotationtemplate.unarchived': Record<never, never>;
+  'quotationtemplate.made_default': {
+    before: { previousDefaultId: string | null };
+  };
+  'brandimage.uploaded': { after: BrandImageValues };
+  'brandimage.deleted': { before: BrandImageValues };
   /** No longer written (plan 14); stored rows still show, as a note. */
   'lead.note_edited': { after: { noteId: string; authorId: string } };
   'lead.note_deleted': { before: { noteId: string; authorId: string } };
@@ -437,6 +485,13 @@ export const ACTION_ENTITY: Record<AuditAction, AuditEntity> = {
   'quotation.rejected': AuditEntity.QUOTATION,
   'quotation.expired': AuditEntity.QUOTATION,
   'quotation.superseded': AuditEntity.QUOTATION,
+  'quotationtemplate.created': AuditEntity.QUOTATION_TEMPLATE,
+  'quotationtemplate.updated': AuditEntity.QUOTATION_TEMPLATE,
+  'quotationtemplate.archived': AuditEntity.QUOTATION_TEMPLATE,
+  'quotationtemplate.unarchived': AuditEntity.QUOTATION_TEMPLATE,
+  'quotationtemplate.made_default': AuditEntity.QUOTATION_TEMPLATE,
+  'brandimage.uploaded': AuditEntity.BRAND_IMAGE,
+  'brandimage.deleted': AuditEntity.BRAND_IMAGE,
   'lead.note_edited': AuditEntity.LEAD,
   'lead.note_deleted': AuditEntity.LEAD,
   'lead.activity_edited': AuditEntity.LEAD,
@@ -513,6 +568,31 @@ const QUOTATION_FIELDS: readonly string[] = [
   'lines',
   'total',
   'revisedFromId',
+  'templateId',
+  'serviceTitle',
+  'contractPeriod',
+  'changedSections',
+];
+
+const QUOTATION_TEMPLATE_FIELDS: readonly string[] = [
+  'name',
+  'description',
+  'numberPrefix',
+  'primaryColor',
+  'accentColor',
+  'pricingStyle',
+  'sections',
+  'images',
+  'duplicatedFromId',
+  'changedSections',
+];
+
+const BRAND_IMAGE_FIELDS: readonly string[] = [
+  'kind',
+  'contentType',
+  'byteSize',
+  'width',
+  'height',
 ];
 
 const SERVICE_FIELDS: readonly string[] = [
@@ -614,6 +694,12 @@ export const AUDIT_FIELD_ALLOW_LIST: Partial<
     'website',
     'vatRate',
     'logo',
+    // Quotation numbering and the extra phones (plan 19a, 5.14).
+    'numberPattern',
+    'sequenceDigits',
+    'resetEvery',
+    'nextSequence',
+    'additionalPhones',
   ],
   'followup.updated': ['type', 'dueAt', 'allDay'],
   'service.created': SERVICE_FIELDS,
@@ -628,6 +714,11 @@ export const AUDIT_FIELD_ALLOW_LIST: Partial<
   'quotation.sent': ['byEmail', 'contactIds', 'resend', 'total', 'vatRate'],
   'quotation.accepted': ['note'],
   'quotation.rejected': ['note'],
+  'quotationtemplate.created': QUOTATION_TEMPLATE_FIELDS,
+  'quotationtemplate.updated': QUOTATION_TEMPLATE_FIELDS,
+  'quotationtemplate.made_default': ['previousDefaultId'],
+  'brandimage.uploaded': BRAND_IMAGE_FIELDS,
+  'brandimage.deleted': BRAND_IMAGE_FIELDS,
   'reminderrule.created': REMINDER_RULE_FIELDS,
   'reminderrule.updated': REMINDER_RULE_FIELDS,
   'reminderrule.deleted': REMINDER_RULE_FIELDS,

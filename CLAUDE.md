@@ -46,6 +46,10 @@ These are inconsistencies in `context/`. Until the docs are fixed, follow this t
 | Quotation statuses are five; quotations have an owner like other owned records | Plan 19: sixth status `SUPERSEDED` (shown as Replaced); quotations follow their deal's owner, no `ownerId` (developer decision, 2026-12-19) |
 | Accepting a quotation moves the deal through a `quotation.accepted` event listener (feature 21) | Plan 19: `DealsService.moveToAwaitingPayment` inside the accept transaction (developer decision, 2026-12-19) |
 | db-schema `COMPANY_BRANDING` has no shape; architecture storage table has no logo | Plan 19 5.12: `COMPANY_BRANDING.logo`, PNG or JPEG up to 1 MB, stored under `branding/{companyId}/logo/`, `SETTINGS.configure`, Super Admin only by default (developer decision, 2026-12-19) |
+| Quotation and proforma PDFs are drawn with pdfkit | Plan 19a: HTML templates printed by headless Chromium through `puppeteer`; pdfkit removed (developer decision, 2026-12-19) |
+| E-signature on quotations is out of scope | In scope for feature 19b: online link, typed name plus drawn signature with an audit trail, offline signed upload, manual payment link after acceptance (developer decision, 2026-12-19) |
+| `/settings/templates` holds quotation templates | Plan 19a: `/settings/quotation-templates` |
+| `COMPANY_BRANDING` holds the logo file | Plan 19a: it points at a `BrandImage`; brand images and quotation templates are tables |
 
 ## Commands
 

@@ -1,21 +1,13 @@
 import { parseBrandingSetting } from './branding';
 
-const logo = {
-  storageKey: 'branding/c/logo/a.png',
-  contentType: 'image/png',
-  byteSize: 1000,
-  width: 320,
-  height: 120,
-  uploadedAt: '2026-12-19T10:00:00.000Z',
-};
+const IMAGE_ID = '5b1f7c52-3d1e-4c0a-9a41-6f0d2b7e8a01';
 
 describe('parseBrandingSetting', () => {
-  it('accepts a null logo and a full logo', () => {
+  it('accepts a null logo and a logo that points at an image', () => {
     expect(parseBrandingSetting({ logo: null })).toEqual({ logo: null });
-    expect(parseBrandingSetting({ logo })).toEqual({ logo });
-    expect(
-      parseBrandingSetting({ logo: { ...logo, contentType: 'image/jpeg' } }),
-    ).not.toBeNull();
+    expect(parseBrandingSetting({ logo: { imageId: IMAGE_ID } })).toEqual({
+      logo: { imageId: IMAGE_ID },
+    });
   });
 
   it.each([
@@ -23,26 +15,24 @@ describe('parseBrandingSetting', () => {
     ['an array', []],
     ['no logo key', {}],
     ['a string logo', { logo: 'x' }],
-    ['an empty storage key', { logo: { ...logo, storageKey: '' } }],
-    ['webp', { logo: { ...logo, contentType: 'image/webp' } }],
-    ['svg', { logo: { ...logo, contentType: 'image/svg+xml' } }],
-    ['zero bytes', { logo: { ...logo, byteSize: 0 } }],
-    ['over 1 MB', { logo: { ...logo, byteSize: 1024 * 1024 + 1 } }],
-    ['a fractional width', { logo: { ...logo, width: 10.5 } }],
-    ['width over 4000', { logo: { ...logo, width: 4001 } }],
-    ['height over 4000', { logo: { ...logo, height: 4001 } }],
-    ['zero height', { logo: { ...logo, height: 0 } }],
-    ['a bad date', { logo: { ...logo, uploadedAt: 'yesterday' } }],
-    ['a missing date', { logo: { ...logo, uploadedAt: undefined } }],
+    ['an empty logo', { logo: {} }],
+    ['a numeric image id', { logo: { imageId: 5 } }],
+    ['an image id that is not a uuid', { logo: { imageId: 'abc' } }],
+    ['an upper-case uuid', { logo: { imageId: IMAGE_ID.toUpperCase() } }],
+    [
+      'the pre-19a shape with a storage key',
+      {
+        logo: {
+          storageKey: 'branding/c/logo/a.png',
+          contentType: 'image/png',
+          byteSize: 1000,
+          width: 320,
+          height: 120,
+          uploadedAt: '2026-12-19T10:00:00.000Z',
+        },
+      },
+    ],
   ])('refuses %s', (_name, value) => {
     expect(parseBrandingSetting(value)).toBeNull();
-  });
-
-  it('accepts the exact limits', () => {
-    expect(
-      parseBrandingSetting({
-        logo: { ...logo, byteSize: 1024 * 1024, width: 4000, height: 4000 },
-      }),
-    ).not.toBeNull();
   });
 });

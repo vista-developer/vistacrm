@@ -44,6 +44,9 @@ async function main(): Promise<void> {
     );
     console.log(`  services: ${s.servicesCreated} created`);
     console.log(`  reminder rules: ${s.reminderRulesCreated} created`);
+    console.log(
+      `  quotation templates: ${s.quotationTemplatesCreated} created`,
+    );
     console.log(`  lead sources: ${s.leadSourcesCreated} created`);
     console.log(
       `  pipeline: ${s.pipelineCreated ? 'created' : 'skipped, exists'}`,

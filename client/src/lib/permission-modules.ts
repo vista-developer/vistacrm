@@ -38,7 +38,7 @@ export const PERMISSION_MODULE_META: Record<PermissionModule, ModuleMeta> = {
   QUOTATIONS: {
     label: "Quotations",
     description:
-      "Quotations on deals. Scope follows the deal's owner. Send emails them; Configure sets numbering, validity and default texts.",
+      "Quotations on deals. Scope follows the deal's owner. Send emails them; Configure sets numbering, validity, default texts, quotation templates and their images.",
     group: "Sales",
   },
   PROFORMAS: { label: "Proformas", description: "Proforma invoices", group: "Sales" },

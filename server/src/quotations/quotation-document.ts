@@ -1,11 +1,14 @@
 /**
- * Builds the `SalesDocument` of a quotation for the PDF renderer (plan 19,
- * 5.1). Pure: the service loads the row, the company profile and the logo.
+ * Builds the `DocumentView` of a quotation for the HTML renderer (plan 19a,
+ * 5.5). Pure: the service loads the row, the company profile and the account.
+ * A draft shows today's seller and client details; once the send has frozen
+ * the content, the frozen copy is what prints.
  */
-import { currencyDecimals } from '../settings/currencies';
-import type { CompanyProfile } from '../settings/company-profile';
-import type { SalesDocument } from '../pdf/pdf.types';
+import type { QuotationContent } from '../document-html/content';
+import type { DocumentImages, DocumentView } from '../document-html/types';
 import type { BillingInterval, VatMode } from '../generated/prisma/client';
+import type { CompanyProfile } from '../settings/company-profile';
+import { currencyDecimals } from '../settings/currencies';
 import { sameVatMode } from './quotation-totals';
 
 type Money = { toFixed(places: number): string };
@@ -18,7 +21,6 @@ export type DocumentSource = {
   billingInterval: BillingInterval;
   validUntil: string;
   attentionName: string | null;
-  terms: string | null;
   vatRate: Money;
   subtotal: Money;
   discountTotal: Money;
@@ -40,28 +42,48 @@ export type DocumentSource = {
 
 export function buildQuotationDocument(input: {
   source: DocumentSource;
+  content: QuotationContent;
+  /** Today's company profile; used while the content is not frozen. */
   profile: CompanyProfile;
-  logo: Buffer | null;
-  clientName: string;
-  /** YYYY-MM-DD, company calendar. */
-  issuedOn: string;
+  /** Today's account facts; used while the content is not frozen. */
+  client: { name: string; city: string | null; country: string | null };
+  /** YYYY-MM-DD, company today; used while the content is not frozen. */
+  today: string;
+  images: DocumentImages;
   draft: boolean;
-}): SalesDocument {
-  const { source, profile } = input;
+}): DocumentView {
+  const { source, content } = input;
   const places = currencyDecimals(source.currency) ?? 2;
   const fixed = (value: Money): string => value.toFixed(places);
+  // A draft download always shows today's details; only the send render reads the frozen copy.
+  const frozen = input.draft ? null : content.frozen;
+  const seller = frozen === null ? input.profile : frozen.seller;
+  const client = frozen === null ? input.client : frozen.client;
   return {
     label: 'QUOTATION',
     number: source.number,
     version: source.version,
-    issuedOn: input.issuedOn,
+    issuedOn: frozen === null ? input.today : frozen.issuedOn,
     validUntil: source.validUntil,
-    draft: input.draft,
+    watermark: input.draft ? 'DRAFT' : null,
     currency: source.currency,
     billingInterval: source.billingInterval,
-    seller: { ...profile },
-    logo: input.logo,
-    client: { name: input.clientName, attention: source.attentionName },
+    seller: { ...seller, addressLines: [...seller.addressLines] },
+    client: {
+      name: client.name,
+      attention: source.attentionName,
+      city: client.city,
+      country: client.country,
+    },
+    theme: {
+      primaryColor: content.template.primaryColor,
+      accentColor: content.template.accentColor,
+      pricingStyle: content.template.pricingStyle,
+    },
+    cover: content.template.cover,
+    fields: content.fields,
+    images: input.images,
+    sections: content.sections,
     lines: source.items.map((item) => ({
       name: item.name,
       description: item.description,
@@ -83,6 +105,5 @@ export function buildQuotationDocument(input: {
       vatAmount: fixed(source.vatAmount),
       total: fixed(source.total),
     },
-    terms: source.terms,
   };
 }
