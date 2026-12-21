@@ -38,10 +38,16 @@ export function fillPlaceholders(
   );
 }
 
-/** Plain text and escaped HTML of the staff message. */
+const LINK_LABEL = 'View and accept';
+
+/**
+ * Plain text and escaped HTML of the staff message. With a link (plan 19b) a
+ * button and the plain URL follow the message, in both parts.
+ */
 export function quotationEmail(
   subject: string,
   message: string,
+  link: string | null = null,
 ): { subject: string; text: string; html: string } {
   const text = message.replace(/\r\n/g, '\n');
   const html = text
@@ -50,9 +56,14 @@ export function quotationEmail(
       (paragraph) => `<p>${escapeHtml(paragraph).replace(/\n/g, '<br>')}</p>`,
     )
     .join('\n');
+  const textLink = link === null ? '' : `\n\n${LINK_LABEL}: ${link}`;
+  const htmlLink =
+    link === null
+      ? ''
+      : `\n<p><a href="${escapeHtml(link)}" style="display:inline-block;padding:10px 18px;background:#1d4ed8;color:#ffffff;text-decoration:none;border-radius:6px">${LINK_LABEL}</a></p>\n<p style="color:#666666;font-size:12px">Or open this address: ${escapeHtml(link)}</p>`;
   return {
     subject,
-    text: `${text}\n\n--\n${BRAND_NAME}`,
-    html: `${html}\n<p style="color:#666666">${escapeHtml(BRAND_NAME)}</p>`,
+    text: `${text}${textLink}\n\n--\n${BRAND_NAME}`,
+    html: `${html}${htmlLink}\n<p style="color:#666666">${escapeHtml(BRAND_NAME)}</p>`,
   };
 }

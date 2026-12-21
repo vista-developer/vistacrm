@@ -943,6 +943,60 @@ describe('catalog audit (plan 18)', () => {
   });
 });
 
+describe('online quotation actions in audit (plan 19b, 5.8)', () => {
+  const actor = { companyId: 'c1', id: null };
+
+  it('keeps every payload key of the new actions through the filter', () => {
+    const rows = buildAuditRows(actor, [
+      {
+        action: 'quotation.accepted',
+        entityId: 'q1',
+        after: { note: null, via: 'ONLINE' },
+      },
+      {
+        action: 'quotation.signed_copy_added',
+        entityId: 'q1',
+        after: { kind: 'PDF', replaced: true },
+      },
+    ]);
+    expect(rows[0]).toMatchObject({
+      actorId: null,
+      entity: 'QUOTATION',
+      after: { via: 'ONLINE' },
+    });
+    expect(rows[1]).toMatchObject({ after: { kind: 'PDF', replaced: true } });
+  });
+
+  it('writes the link actions with no payload and an actor', () => {
+    const rows = buildAuditRows({ companyId: 'c1', id: 'u1' }, [
+      { action: 'quotation.link_created', entityId: 'q1' },
+      { action: 'quotation.link_replaced', entityId: 'q1' },
+      { action: 'quotation.link_turned_off', entityId: 'q1' },
+    ]);
+    expect(rows.map((row) => row.action)).toEqual([
+      'quotation.link_created',
+      'quotation.link_replaced',
+      'quotation.link_turned_off',
+    ]);
+    for (const row of rows) {
+      expect(row.entity).toBe('QUOTATION');
+      expect(row.after).toBeUndefined();
+    }
+  });
+
+  it('no payload key of a quotation action contains a word the filter drops', () => {
+    const dropped = /pass|hash|token|secret|link|url/i;
+    for (const action of [
+      'quotation.accepted',
+      'quotation.signed_copy_added',
+    ] as const) {
+      for (const key of AUDIT_FIELD_ALLOW_LIST[action] ?? []) {
+        expect(key).not.toMatch(dropped);
+      }
+    }
+  });
+});
+
 describe('quotation actions in audit (plan 19, 5.10)', () => {
   const QUOTATION_ACTIONS = [
     'quotation.created',
@@ -953,6 +1007,10 @@ describe('quotation actions in audit (plan 19, 5.10)', () => {
     'quotation.rejected',
     'quotation.expired',
     'quotation.superseded',
+    'quotation.link_created',
+    'quotation.link_replaced',
+    'quotation.link_turned_off',
+    'quotation.signed_copy_added',
   ] as const satisfies readonly AuditAction[];
 
   it('maps every quotation action to the QUOTATION entity', () => {
@@ -972,7 +1030,14 @@ describe('quotation actions in audit (plan 19, 5.10)', () => {
         'vatRate',
       ]),
     );
-    expect(AUDIT_FIELD_ALLOW_LIST['quotation.accepted']).toEqual(['note']);
+    expect(AUDIT_FIELD_ALLOW_LIST['quotation.accepted']).toEqual([
+      'note',
+      'via',
+    ]);
+    expect(AUDIT_FIELD_ALLOW_LIST['quotation.signed_copy_added']).toEqual([
+      'kind',
+      'replaced',
+    ]);
     expect(AUDIT_FIELD_ALLOW_LIST['quotation.rejected']).toEqual(['note']);
     for (const action of [
       'quotation.created',

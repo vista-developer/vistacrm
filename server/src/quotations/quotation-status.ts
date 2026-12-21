@@ -6,6 +6,7 @@ import { ConflictException } from '@nestjs/common';
 import { QUOTATION_SEND_LEASE_MS } from '../common/constants';
 import type {
   PipelineStageType,
+  QuotationDecisionChannel,
   QuotationStatus,
 } from '../generated/prisma/client';
 
@@ -18,6 +19,11 @@ export const MSG_OTHER_ACCEPTED =
   'Another version of this quotation is accepted';
 export const MSG_EXPIRED =
   'This quotation has expired. Revise it to send a new version';
+export const MSG_LINK_STATE =
+  'Only a sent or accepted quotation can have a link';
+export const MSG_LINK_NO_HTML = 'Revise it to send an online link';
+export const MSG_COPY_STATE = 'Add a signed copy to an accepted quotation';
+export const MSG_COPY_ONLINE = 'The client signed this online';
 export const MSG_NOT_SENT = 'Only a sent quotation can be accepted or rejected';
 export const MSG_ACCEPTED_REVISE = "An accepted quotation can't be revised";
 export const MSG_NOT_LATEST = 'Only the latest version can be revised';
@@ -76,6 +82,9 @@ export type QuotationFacts = {
   acceptedVersion: number | null;
   /** The version of the deal that is DRAFT, if any. */
   draftVersion: number | null;
+  /** A stored document exists (versions sent before plan 19a have none). */
+  hasHtml: boolean;
+  decidedVia: QuotationDecisionChannel | null;
 };
 
 /** What the reader may do by permission, before the state of the quotation. */
@@ -97,6 +106,10 @@ export type QuotationActions = {
   reject: boolean;
   revise: boolean;
   download: boolean;
+  /** Copy, replace or turn off the online link. */
+  link: boolean;
+  /** Upload the paper copy of an acceptance staff recorded. */
+  addSignedCopy: boolean;
 };
 
 /** A lease set less than `QUOTATION_SEND_LEASE_MS` ago is still held. */
@@ -150,6 +163,16 @@ export function quotationActions(
       facts.draftVersion === null &&
       facts.acceptedVersion === null,
     download: true,
+    link:
+      can.send &&
+      writable &&
+      (status === 'SENT' || status === 'ACCEPTED') &&
+      facts.hasHtml,
+    addSignedCopy:
+      can.edit &&
+      writable &&
+      status === 'ACCEPTED' &&
+      facts.decidedVia === 'STAFF',
   };
 }
 
@@ -173,6 +196,28 @@ export function assertCanSend(facts: QuotationFacts, today: string): void {
     throw new ConflictException(MSG_OTHER_ACCEPTED);
   }
   if (facts.validUntil < today) throw new ConflictException(MSG_EXPIRED);
+}
+
+/** Copy, replace or turn off a link. */
+export function assertCanLink(facts: QuotationFacts): void {
+  if (facts.deal.archived) throw new ConflictException(MSG_DEAL_ARCHIVED);
+  if (facts.status !== 'SENT' && facts.status !== 'ACCEPTED') {
+    throw new ConflictException(MSG_LINK_STATE);
+  }
+  if (!facts.hasHtml) throw new ConflictException(MSG_LINK_NO_HTML);
+}
+
+/** Add or replace the paper copy of an acceptance. */
+export function assertCanAddSignedCopy(
+  facts: Pick<QuotationFacts, 'status' | 'decidedVia'> & {
+    deal: Pick<DealFacts, 'archived'>;
+  },
+): void {
+  if (facts.deal.archived) throw new ConflictException(MSG_DEAL_ARCHIVED);
+  if (facts.status !== 'ACCEPTED') throw new ConflictException(MSG_COPY_STATE);
+  if (facts.decidedVia !== 'STAFF') {
+    throw new ConflictException(MSG_COPY_ONLINE);
+  }
 }
 
 /** Accept or reject. */

@@ -13,12 +13,21 @@ import {
   Query,
   Res,
   StreamableFile,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { EmptyBodyDto } from '../auth/dto/empty-body.dto';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { RequirePermission } from '../common/decorators/require-permission.decorator';
+import {
+  contentDisposition,
+  DOWNLOAD_SAFETY_HEADERS,
+} from '../common/file-type';
 import type { AuthUser } from '../common/types/auth-user';
+import { UPLOAD_OPTIONS } from '../common/upload-options';
+import type { UploadedFileData } from '../attachments/attachments.types';
 import type { Paginated } from '../common/types/paginated';
 import { PermissionModule } from '../generated/prisma/client';
 import { QuotationSettingsDto } from '../settings/dto/quotation-settings.dto';
@@ -182,6 +191,64 @@ export class QuotationsController {
   ): Promise<QuotationDetail> {
     void dto;
     return this.quotations.markSent(user, id, version);
+  }
+
+  @Post('quotations/:id/link')
+  @HttpCode(200)
+  @RequirePermission(Q, 'send')
+  createLink(
+    @CurrentUser() user: AuthUser,
+    @Param('id', UUID) id: string,
+    @Body() dto: EmptyBodyDto,
+  ): Promise<QuotationDetail> {
+    void dto;
+    return this.quotations.createLink(user, id);
+  }
+
+  @Delete('quotations/:id/link')
+  @HttpCode(200)
+  @RequirePermission(Q, 'send')
+  turnOffLink(
+    @CurrentUser() user: AuthUser,
+    @Param('id', UUID) id: string,
+  ): Promise<QuotationDetail> {
+    return this.quotations.turnOffLink(user, id);
+  }
+
+  @Post('quotations/:id/signed-copy')
+  @HttpCode(200)
+  @RequirePermission(Q, 'edit')
+  @UseInterceptors(FileInterceptor('file', UPLOAD_OPTIONS))
+  addSignedCopy(
+    @CurrentUser() user: AuthUser,
+    @Param('id', UUID) id: string,
+    @Body() dto: EmptyBodyDto,
+    @UploadedFile() file: UploadedFileData | undefined,
+  ): Promise<QuotationDetail> {
+    void dto;
+    return this.quotations.addSignedCopy(user, id, file);
+  }
+
+  // The other route here that answers with a file, not the JSON envelope.
+  @Get('quotations/:id/signed-copy')
+  @RequirePermission(Q, 'view')
+  async signedCopy(
+    @CurrentUser() user: AuthUser,
+    @Param('id', UUID) id: string,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<StreamableFile> {
+    const file = await this.quotations.openSignedCopy(user, id);
+    for (const [name, value] of Object.entries(DOWNLOAD_SAFETY_HEADERS)) {
+      response.setHeader(name, value);
+    }
+    response.setHeader(
+      'Content-Disposition',
+      contentDisposition(file.filename, false),
+    );
+    return new StreamableFile(file.content, {
+      type: file.contentType,
+      length: file.content.length,
+    });
   }
 
   @Patch('quotations/:id/status')

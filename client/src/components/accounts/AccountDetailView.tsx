@@ -418,7 +418,7 @@ export function AccountDetailView({ id }: { id: string }) {
               <div className="grid min-w-0 gap-4">
                 {canViewFollowUps ? (
                   <RecordFollowUps
-                    key={account.id}
+                    key={`follow-ups-${account.id}`}
                     entity="ACCOUNTS"
                     recordId={account.id}
                     recordName={account.name}
@@ -428,7 +428,7 @@ export function AccountDetailView({ id }: { id: string }) {
                 ) : null}
                 {canReadNotes ? (
                   <RecordNotes
-                    key={account.id}
+                    key={`notes-${account.id}`}
                     entity="ACCOUNTS"
                     recordId={account.id}
                     recordName={account.name}

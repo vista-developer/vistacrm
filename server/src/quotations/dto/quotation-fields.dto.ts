@@ -235,6 +235,11 @@ export class SendQuotationDto {
   @IsOptional()
   @IsBoolean()
   copyMe?: boolean;
+
+  /** Put the online link in the email (plan 19b). Default true. */
+  @IsOptional()
+  @IsBoolean()
+  includeLink?: boolean;
 }
 
 export class DecideQuotationDto {

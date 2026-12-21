@@ -127,7 +127,7 @@ export function DealOverview({
       <div className="grid min-w-0 gap-4">
         {canViewFollowUps ? (
           <RecordFollowUps
-            key={deal.id}
+            key={`follow-ups-${deal.id}`}
             entity="DEALS"
             recordId={deal.id}
             recordName={deal.title}
@@ -137,7 +137,7 @@ export function DealOverview({
         ) : null}
         {canReadNotes ? (
           <RecordNotes
-            key={deal.id}
+            key={`notes-${deal.id}`}
             entity="DEALS"
             recordId={deal.id}
             recordName={deal.title}

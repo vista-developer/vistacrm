@@ -327,10 +327,19 @@ export type AuditPayloads = FileAuditPayloads & {
       vatRate: string;
     };
   };
-  'quotation.accepted': { after: { note: string | null } };
+  'quotation.accepted': {
+    after: { note: string | null; via: 'STAFF' | 'ONLINE' };
+  };
   'quotation.rejected': { after: { note: string | null } };
   'quotation.expired': Record<never, never>;
   'quotation.superseded': Record<never, never>;
+  /** Plan 19b: the online link and the signed copy. No payload key may contain link, url or token. */
+  'quotation.link_created': Record<never, never>;
+  'quotation.link_replaced': Record<never, never>;
+  'quotation.link_turned_off': Record<never, never>;
+  'quotation.signed_copy_added': {
+    after: { kind: 'PDF' | 'IMAGE'; replaced: boolean };
+  };
   /** Quotation templates and brand images (plan 19a, 5.14). */
   'quotationtemplate.created': {
     after: Omit<QuotationTemplateValues, 'changedSections'>;
@@ -485,6 +494,10 @@ export const ACTION_ENTITY: Record<AuditAction, AuditEntity> = {
   'quotation.rejected': AuditEntity.QUOTATION,
   'quotation.expired': AuditEntity.QUOTATION,
   'quotation.superseded': AuditEntity.QUOTATION,
+  'quotation.link_created': AuditEntity.QUOTATION,
+  'quotation.link_replaced': AuditEntity.QUOTATION,
+  'quotation.link_turned_off': AuditEntity.QUOTATION,
+  'quotation.signed_copy_added': AuditEntity.QUOTATION,
   'quotationtemplate.created': AuditEntity.QUOTATION_TEMPLATE,
   'quotationtemplate.updated': AuditEntity.QUOTATION_TEMPLATE,
   'quotationtemplate.archived': AuditEntity.QUOTATION_TEMPLATE,
@@ -712,8 +725,9 @@ export const AUDIT_FIELD_ALLOW_LIST: Partial<
   'quotation.updated': QUOTATION_FIELDS,
   'quotation.deleted': QUOTATION_FIELDS,
   'quotation.sent': ['byEmail', 'contactIds', 'resend', 'total', 'vatRate'],
-  'quotation.accepted': ['note'],
+  'quotation.accepted': ['note', 'via'],
   'quotation.rejected': ['note'],
+  'quotation.signed_copy_added': ['kind', 'replaced'],
   'quotationtemplate.created': QUOTATION_TEMPLATE_FIELDS,
   'quotationtemplate.updated': QUOTATION_TEMPLATE_FIELDS,
   'quotationtemplate.made_default': ['previousDefaultId'],

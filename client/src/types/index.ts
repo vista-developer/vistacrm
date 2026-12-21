@@ -986,7 +986,8 @@ export type DealStageMove = {
   id: string;
   from: StageRef | null;
   to: StageRef;
-  by: UserRef;
+  /** Null: the client moved it by accepting online (feature 19b). */
+  by: UserRef | null;
   at: string;
 };
 
@@ -1214,7 +1215,8 @@ export type ReminderRecipientRole = "ASSIGNEE" | "OWNER" | "REPORTING_MANAGER";
 export type NotificationKind =
   | "FOLLOW_UP_DUE"
   | "QUOTATION_EXPIRY"
-  | "QUOTATION_NO_RESPONSE";
+  | "QUOTATION_NO_RESPONSE"
+  | "QUOTATION_ACCEPTED";
 
 export type ReminderRuleItem = {
   id: string;
@@ -1510,6 +1512,86 @@ export type QuotationListItem = {
 
 export type QuotationPerson = { id: string; name: string };
 
+// Online link and e-signature (feature 19b, part A). Mirrors section 4.5 of plans/19b-online-quotation-and-payment.md.
+export type QuotationDecisionChannel = "STAFF" | "ONLINE";
+
+export type QuotationOnline = {
+  /** The version has a stored document and is SENT or ACCEPTED. */
+  available: boolean;
+  link: {
+    /** Null without QUOTATIONS send. */
+    url: string | null;
+    createdAt: string;
+    firstOpenedAt: string | null;
+  } | null;
+  signature: {
+    name: string;
+    jobTitle: string | null;
+    signedAt: string;
+    ipAddress: string | null;
+  } | null;
+  signedFile: {
+    fileName: string;
+    uploadedBy: QuotationPerson;
+    uploadedAt: string;
+  } | null;
+};
+
+export type PublicSeller = {
+  name: string;
+  email: string | null;
+  phone: string | null;
+};
+
+export type PublicQuotationLine = {
+  name: string;
+  description: string | null;
+  quantity: string;
+  total: string;
+};
+
+/** What the client sees on /q. No id of any record is ever in it. */
+export type PublicQuotation = PublicQuotationEnded | PublicQuotationShown;
+
+/** Only the number and the seller's contact details are returned. */
+export type PublicQuotationEnded = {
+  state: "EXPIRED" | "REPLACED" | "CLOSED";
+  number: string;
+  seller: PublicSeller;
+};
+
+export type PublicQuotationShown = {
+  state: "OPEN" | "ACCEPTED";
+  number: string;
+  version: number;
+  seller: PublicSeller;
+  clientName: string;
+  /** YYYY-MM-DD. */
+  validUntil: string;
+  currency: string;
+  billingInterval: BillingInterval;
+  lines: PublicQuotationLine[];
+  subtotal: string;
+  vatRate: string;
+  vatAmount: string;
+  total: string;
+  /** The document shows a package comparison. */
+  showsPackages: boolean;
+  /** The sentence to tick. Null once accepted. */
+  statement: string | null;
+  acceptedAt: string | null;
+  signedBy: string | null;
+  canDownloadSigned: boolean;
+};
+
+export type AcceptPublicQuotationRequest = {
+  name: string;
+  jobTitle?: string;
+  agree: true;
+  /** Integers in a 600 x 200 box. */
+  strokes: number[][];
+};
+
 export type QuotationDetail = QuotationListItem & {
   attentionName: string | null;
   /** The plain terms of a version sent before the templates; null on every other version. */
@@ -1530,6 +1612,9 @@ export type QuotationDetail = QuotationListItem & {
   decisionNote: string | null;
   expiredAt: string | null;
   supersededAt: string | null;
+  /** Who decided it: a signed-in person, or the client on the public page. */
+  decidedVia: QuotationDecisionChannel | null;
+  online: QuotationOnline;
   /** A send lease is active. */
   sending: boolean;
   /** For If-Match. */
@@ -1544,6 +1629,10 @@ export type QuotationDetail = QuotationListItem & {
     revise: boolean;
     download: boolean;
     changeTemplate: boolean;
+    /** Create, replace or turn off the online link. */
+    link: boolean;
+    /** Add or replace the signed paper copy (accepted by staff only). */
+    addSignedCopy: boolean;
   };
 };
 
@@ -1568,6 +1657,8 @@ export type QuotationSendOptions = {
   subject: string;
   message: string;
   senderEmail: string;
+  /** The sender may include the online link in the email. */
+  canLink: boolean;
 };
 
 export type QuotationResetEvery = "YEAR" | "MONTH" | "NEVER";
@@ -1702,6 +1793,8 @@ export type SendQuotationRequest = {
   subject: string;
   message: string;
   copyMe?: boolean;
+  /** Default true on the server. */
+  includeLink?: boolean;
 };
 
 export type DecideQuotationRequest = {

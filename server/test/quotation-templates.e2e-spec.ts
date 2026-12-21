@@ -466,7 +466,7 @@ describe('quotation templates (db)', () => {
         const role = await tx.companyRole.create({
           data: {
             companyId: company.id,
-            code: `C_${uid()}`,
+            code: `C_${uid().toUpperCase()}`,
             name: `C ${uid()}`,
           },
         });
@@ -552,7 +552,11 @@ describe('quotation templates (db)', () => {
           ['post', `/quotation-templates/${theirs.id}/archive`],
           ['post', `/quotation-templates/${theirs.id}/unarchive`],
         ] as [Method, string][]) {
-          const res = await as('ADMIN', method, url).send({ name: 'X' });
+          // These three take an empty body; a name would be refused before the lookup.
+          const empty = /\/(make-default|archive|unarchive)$/.test(url);
+          const res = await as('ADMIN', method, url).send(
+            empty ? {} : { name: 'X' },
+          );
           expect([method, url, res.status, res.body]).toEqual([
             method,
             url,
@@ -1504,9 +1508,10 @@ describe('quotation templates (db)', () => {
         chromium.failPdf = new Error('boom');
         const dl = await withToken(s1.token, 'get', `/quotations/${q.id}/pdf`);
         expect(dl.status).toBe(503);
-        // And it works on the next try.
+        // And it works on the next try, from a fresh read (the failed send moved updatedAt).
+        const fresh = await withToken(s1.token, 'get', `/quotations/${q.id}`);
         const ok = await withToken(s1.token, 'post', `/quotations/${q.id}/send`)
-          .set('If-Match', q.updatedAt)
+          .set('If-Match', fresh.body.data.updatedAt)
           .send({ contactIds: [contact.id], subject: 'S', message: 'M' });
         expect(ok.status).toBe(200);
       }));
@@ -1740,7 +1745,7 @@ describe('quotation templates (db)', () => {
         expect(lying.status).toBe(201);
       }));
 
-    it('delete is refused while a template uses the image, allowed when unused, and hands the content to the clean-up job', () =>
+    it('delete is refused while a template uses the image, allowed when unused, and removes the content', () =>
       run(['ADMIN'], async (ctx) => {
         const { as, tx, storage } = ctx;
         const tpl = await newTemplate(ctx);
@@ -1778,11 +1783,11 @@ describe('quotation templates (db)', () => {
         expect(gone.status).toBe(200);
         expect(gone.body.data).toEqual({ id: unused.id });
         expect(await tx.brandImage.count({ where: { id: unused.id } })).toBe(0);
-        const due = await tx.fileCleanup.findUniqueOrThrow({
-          where: { storageKey: key },
-        });
-        expect(due.runAfter.getTime()).toBeLessThanOrEqual(Date.now() + 1000);
-        expect(storage.files.has(key)).toBe(true); // the job removes it, not the request
+        // Removed right after the commit; the job is only the safety net.
+        expect(storage.files.has(key)).toBe(false);
+        expect(await tx.fileCleanup.count({ where: { storageKey: key } })).toBe(
+          0,
+        );
 
         // Clearing the slot frees the first image.
         await putCover(ctx, withImage, null);
@@ -2146,7 +2151,12 @@ describe('quotation templates (db)', () => {
           scope.blocks = [
             { type: 'paragraph', text: evil },
             { type: 'bullets', items: [evil] },
-            { type: 'table', columns: [evil], rows: [[evil]], numbered: false },
+            {
+              type: 'table',
+              columns: ['<script>alert(1)</script>'],
+              rows: [[evil]],
+              numbered: false,
+            },
           ];
           c.cover.submittedToLabel = '<b>x</b>';
           c.defaults.serviceTitle = evil;

@@ -84,6 +84,29 @@ export type QuotationDocument = {
   sections: { kind: SectionKind; title: string; enabled: boolean }[];
 };
 
+/** The online link and signature of a version (plan 19b, 4.5), mirrored in client/src/types/index.ts. */
+export type QuotationOnline = {
+  /** The version has a stored document and is SENT or ACCEPTED. */
+  available: boolean;
+  link: {
+    /** Null without QUOTATIONS send. */
+    url: string | null;
+    createdAt: string;
+    firstOpenedAt: string | null;
+  } | null;
+  signature: {
+    name: string;
+    jobTitle: string | null;
+    signedAt: string;
+    ipAddress: string | null;
+  } | null;
+  signedFile: {
+    fileName: string;
+    uploadedBy: { id: string; name: string };
+    uploadedAt: string;
+  } | null;
+};
+
 export type QuotationDetail = QuotationListItem & {
   attentionName: string | null;
   /** Set only on versions sent before plan 19a; newer ones use document.terms. */
@@ -101,6 +124,9 @@ export type QuotationDetail = QuotationListItem & {
   sentByEmail: boolean | null;
   decidedAt: string | null;
   decidedBy: { id: string; name: string } | null;
+  /** Who decided: a signed-in person, or the client on the public page. */
+  decidedVia: 'STAFF' | 'ONLINE' | null;
+  online: QuotationOnline;
   decisionNote: string | null;
   expiredAt: string | null;
   supersededAt: string | null;
@@ -128,6 +154,8 @@ export type QuotationSendOptions = {
     isBillingContact: boolean;
   }[];
   defaultContactIds: string[];
+  /** The reader may put the online link in the email, and the version can have one. */
+  canLink: boolean;
   subject: string;
   message: string;
   senderEmail: string;

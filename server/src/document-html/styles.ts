@@ -2,49 +2,68 @@
  * The stylesheet of the document (plan 19a, 5.4), built from the two brand
  * colours. Colours are written only here, after `assertColor`, and only as
  * custom properties and in the `@page` margin boxes (which cannot read custom
- * properties). Printing is A4 with a 9 mm bottom margin that holds the page
- * number bar; the header, footer, brand strip and watermark are `position:
- * fixed`, which Chromium repeats on every printed page, and the flowing
- * content sits in a one-cell table whose empty `thead` and `tfoot` repeat as
- * spacers so text never runs under them. The cover page has no margin at all.
+ * properties). Printing is A4 without margins, apart from a hairline at the
+ * bottom: Chromium counts pages only in a page margin box, and draws that box
+ * only when its margin is not zero. The box is lifted out of the hairline, so
+ * the page number stands centred at the top of the footer, above the contact
+ * details, whose height is worked out from their number of lines. The header,
+ * footer, brand strip and watermark are `position: fixed`, which Chromium
+ * repeats on every printed page, and the flowing content sits in a one-cell
+ * table whose empty `thead` and `tfoot` repeat as spacers so text never runs
+ * under them. The cover page has no page number.
  */
 import { assertColor, INK, readableOn } from './colors';
 import { fontToken } from './assets';
 
-export const PAGE_BOTTOM_MM = 9;
+/** Just enough margin for the page number box to exist; too thin to see. */
+const PAGE_BOTTOM_MM = 0.1;
+const STRIP_MM = 9;
+const PAGE_NUMBER_MM = 5;
 export const HEADER_SPACER_MM = 26;
-export const FOOTER_HEIGHT_MM = 22;
-export const FOOTER_SPACER_MM = 25;
+/** One line of contact details: 8pt text at a line height of 1.5. */
+const CONTACT_LINE_MM = 4.24;
+/** White space between the contact details and the strip or the paper edge. */
+const CONTACT_GAP_MM = 3;
+const CONTACT_EDGE_MM = 6;
+/** White space between the flowing text and the page number. */
+const FOOTER_CLEARANCE_MM = 3;
 
 const FONT_STACK = "'Noto Sans', 'Segoe UI', Arial, Helvetica, sans-serif";
+
+/** Millimetres with two decimals, without floating point tails. */
+function mm(value: number): number {
+  return Math.round(value * 100) / 100;
+}
 
 export function buildStyles(input: {
   primaryColor: string;
   accentColor: string;
   hasCover: boolean;
+  hasStrip: boolean;
+  /** Lines of contact details in the footer; 0 when there are none. */
+  contactLines: number;
 }): string {
   const primary = assertColor(input.primaryColor);
   const accent = assertColor(input.accentColor);
   const onPrimary = readableOn(primary);
   const onAccent = readableOn(accent);
-  const marginBox = (content: string): string =>
-    `width: 33.3333%; background: ${accent}; ${content}`;
+  // From the paper edge up: strip, gap, contact details, page number.
+  const contactGap = input.hasStrip ? CONTACT_GAP_MM : CONTACT_EDGE_MM;
+  const contactHeight = mm(input.contactLines * CONTACT_LINE_MM);
+  const numberFrom = mm(
+    (input.hasStrip ? STRIP_MM : 0) + contactGap + contactHeight + 1,
+  );
+  const footerHeight = mm(numberFrom + PAGE_NUMBER_MM);
   const coverPage = input.hasCover
     ? `@page :first { margin: 0;
-  @bottom-left { content: none; background: none; }
-  @bottom-center { content: none; background: none; }
-  @bottom-right { content: none; background: none; } }`
+  @bottom-center { content: none; } }`
     : '';
 
   return `
 @font-face { font-family: 'Noto Sans'; font-weight: 400; src: url(${fontToken('noto-sans-regular')}) format('truetype'); }
 @font-face { font-family: 'Noto Sans'; font-weight: 700; src: url(${fontToken('noto-sans-bold')}) format('truetype'); }
 @page { size: A4; margin: 0 0 ${PAGE_BOTTOM_MM}mm 0;
-  @bottom-left { content: ''; ${marginBox('')} }
-  @bottom-center { content: ''; ${marginBox('')} }
-  @bottom-right { content: 'Page ' counter(page) ' of ' counter(pages); ${marginBox(
-    `color: ${onAccent}; font: 7.5pt ${FONT_STACK}; text-align: right; padding-right: 14mm; box-sizing: border-box;`,
-  )} }
+  @bottom-center { content: 'Page ' counter(page) ' of ' counter(pages); color: #000000; font: 8pt ${FONT_STACK}; text-align: center; box-sizing: border-box; height: ${PAGE_NUMBER_MM}mm; margin-top: -${footerHeight}mm; margin-bottom: ${numberFrom}mm; }
 }
 ${coverPage}
 :root { --brand-primary: ${primary}; --brand-accent: ${accent}; --on-primary: ${onPrimary}; --on-accent: ${onAccent}; }
@@ -57,12 +76,14 @@ img { display: block; }
 .run-header { position: fixed; top: 0; left: 0; right: 0; height: 22mm; padding: 7mm 14mm 0; display: flex; justify-content: space-between; align-items: flex-start; z-index: 1; }
 .run-header .logo { max-height: 13mm; max-width: 55mm; object-fit: contain; }
 .run-header .qr { height: 14mm; width: 14mm; object-fit: contain; }
-.run-footer { position: fixed; bottom: ${PAGE_BOTTOM_MM}mm; left: 0; right: 0; height: ${FOOTER_HEIGHT_MM}mm; display: flex; flex-direction: column; justify-content: flex-end; z-index: 1; }
-.run-footer .contact { padding: 0 14mm 2mm; font-size: 7.5pt; line-height: 1.5; color: #333333; }
-.run-footer .contact .row { display: flex; flex-wrap: wrap; column-gap: 5mm; }
-.run-footer .contact .item { display: inline-flex; align-items: center; gap: 1.2mm; }
-.run-footer .contact svg { width: 3mm; height: 3mm; fill: var(--brand-accent); flex: none; }
-.run-footer .strip { width: 100%; height: 9mm; object-fit: cover; }
+.run-footer { position: fixed; bottom: 0; left: 0; right: 0; height: ${footerHeight}mm; display: flex; flex-direction: column; justify-content: flex-end; z-index: 1; }
+.run-footer .contact { display: flex; justify-content: space-between; align-items: flex-start; gap: 6mm; padding: 0 14mm; min-height: ${contactHeight}mm; margin-bottom: ${contactGap}mm; font-size: 8pt; line-height: 1.5; color: ${INK}; }
+.run-footer .contact .col { flex: none; }
+.run-footer .contact .col.wide { flex: 0 1 auto; max-width: 82mm; }
+.run-footer .contact .item { display: flex; align-items: flex-start; gap: 1.8mm; }
+.run-footer .contact .item svg { width: 3.2mm; height: 3.2mm; margin-top: 0.5mm; fill: var(--brand-accent); flex: none; }
+.run-footer .contact .item span { overflow-wrap: anywhere; }
+.run-footer .strip { width: 100%; height: ${STRIP_MM}mm; object-fit: cover; }
 .wm-image { position: fixed; top: 50%; left: 50%; width: 120mm; max-height: 150mm; object-fit: contain; transform: translate(-50%, -50%); opacity: 0.08; z-index: 0; }
 .wm-text { position: fixed; top: 50%; left: 0; right: 0; margin-top: -30mm; text-align: center; font-size: 110pt; font-weight: 700; line-height: 1; color: rgba(120, 120, 120, 0.16); transform: rotate(-35deg); z-index: 50; }
 
@@ -70,7 +91,7 @@ img { display: block; }
 table.flow { width: 100%; border-collapse: collapse; }
 table.flow td { padding: 0; }
 .sp-h { height: ${HEADER_SPACER_MM}mm; }
-.sp-f { height: ${FOOTER_SPACER_MM}mm; }
+.sp-f { height: ${mm(footerHeight + FOOTER_CLEARANCE_MM)}mm; }
 .page-body { padding: 0 14mm; }
 
 /* the cover page */
@@ -142,7 +163,7 @@ table.data .inc { color: #555555; font-size: 8pt; }
   body { background: #E9ECEA; }
   .run-header, .run-footer { position: static; height: auto; }
   .run-header { padding: 6mm 14mm; }
-  .run-footer .strip { height: 9mm; }
+  .run-footer .contact { flex-wrap: wrap; margin-bottom: 4mm; }
   .wm-image { display: none; }
   .wm-text { position: absolute; }
   .doc { width: 210mm; margin: 0 auto; background: #ffffff; }

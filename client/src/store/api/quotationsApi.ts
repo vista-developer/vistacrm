@@ -1,5 +1,6 @@
 import { fileResponseHandler } from "@/lib/file-response";
 import { baseApi } from "@/store/api/baseApi";
+import { UPLOAD_PROGRESS_HEADER } from "@/lib/upload-fetch";
 import type {
   DealQuotations,
   DecideQuotationRequest,
@@ -47,6 +48,15 @@ function afterSend(id: string, dealId: string) {
     dealTag(dealId),
     { type: "Activity" as const, id: `DEALS:${dealId}` },
     "Notification" as const,
+  ];
+}
+
+/** A link change touches the quotation, its deal's list and the send dialog's options. */
+function afterLink(id: string, dealId: string) {
+  return [
+    { type: "Quotation" as const, id },
+    { type: "Quotation" as const, id: `SEND-${id}` },
+    dealTag(dealId),
   ];
 }
 
@@ -241,6 +251,64 @@ export const quotationsApi = baseApi.injectEndpoints({
               "Dashboard" as const,
             ],
     }),
+    /** Makes the online link, or replaces the active one (the old address stops working). */
+    createQuotationLink: builder.mutation<
+      QuotationDetail,
+      { id: string; dealId: string }
+    >({
+      query: ({ id }) => ({
+        url: `/quotations/${id}/link`,
+        method: "POST",
+        body: {},
+      }),
+      invalidatesTags: (_result, _error, { id, dealId }) =>
+        afterLink(id, dealId),
+    }),
+    /** Idempotent. */
+    turnOffQuotationLink: builder.mutation<
+      QuotationDetail,
+      { id: string; dealId: string }
+    >({
+      query: ({ id }) => ({ url: `/quotations/${id}/link`, method: "DELETE" }),
+      invalidatesTags: (_result, _error, { id, dealId }) =>
+        afterLink(id, dealId),
+    }),
+    /**
+     * The paper copy of an acceptance staff recorded. The body is a `FormData` with one part
+     * `file` and no Content-Type, so the browser adds the boundary. Start it with
+     * `initiate(arg, { track: false })`: a `File` is not serializable. `progressKey` comes from
+     * `registerUploadProgress`.
+     */
+    uploadSignedCopy: builder.mutation<
+      QuotationDetail,
+      { id: string; dealId: string; file: File; progressKey?: string }
+    >({
+      query: ({ id, file, progressKey }) => {
+        const body = new FormData();
+        body.append("file", file);
+        return {
+          url: `/quotations/${id}/signed-copy`,
+          method: "POST",
+          body,
+          headers: progressKey
+            ? { [UPLOAD_PROGRESS_HEADER]: progressKey }
+            : undefined,
+        };
+      },
+      invalidatesTags: (_result, _error, { id, dealId }) => [
+        { type: "Quotation" as const, id },
+        dealTag(dealId),
+      ],
+    }),
+    /** The signed PDF (online) or the uploaded copy, as an object URL. Same use as `openQuotationPdf`. */
+    openSignedCopy: builder.mutation<string, string>({
+      query: (id) => ({
+        url: `/quotations/${id}/signed-copy`,
+        method: "GET",
+        responseHandler: fileResponseHandler,
+        cache: "no-store",
+      }),
+    }),
     /**
      * A mutation so nothing is cached: it returns an object URL for the PDF. Start it with
      * `initiate(arg, { track: false })` and revoke the URL when done.
@@ -284,6 +352,8 @@ export const {
   useSendQuotationMutation,
   useMarkQuotationSentMutation,
   useDecideQuotationMutation,
+  useCreateQuotationLinkMutation,
+  useTurnOffQuotationLinkMutation,
   useGetQuotationSettingsQuery,
   useSaveQuotationSettingsMutation,
 } = quotationsApi;

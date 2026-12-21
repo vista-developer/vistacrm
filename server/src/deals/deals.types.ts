@@ -81,7 +81,7 @@ export type DealStageMove = {
   id: string;
   from: StageRef | null;
   to: StageRef;
-  by: UserRef;
+  by: UserRef | null;
   at: string;
 };
 

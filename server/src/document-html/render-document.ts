@@ -9,6 +9,7 @@ import { assertColor } from './colors';
 import { slashDate, longDate } from './format';
 import {
   brandWatermark,
+  footerContactLines,
   renderCover,
   runningFooter,
   runningHeader,
@@ -54,6 +55,8 @@ export function renderDocumentHtml(view: DocumentView): string {
     primaryColor: primary,
     accentColor: accent,
     hasCover,
+    hasStrip: view.images.footerStrip !== null,
+    contactLines: footerContactLines(view),
   });
   const title = `${view.label} ${view.number}`;
   return html`<!DOCTYPE html>

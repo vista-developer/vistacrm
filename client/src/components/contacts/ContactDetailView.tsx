@@ -367,7 +367,7 @@ export function ContactDetailView({ id }: { id: string }) {
               <div className="grid min-w-0 gap-4">
                 {canViewFollowUps ? (
                   <RecordFollowUps
-                    key={contact.id}
+                    key={`follow-ups-${contact.id}`}
                     entity="CONTACTS"
                     recordId={contact.id}
                     recordName={contact.name}
@@ -377,7 +377,7 @@ export function ContactDetailView({ id }: { id: string }) {
                 ) : null}
                 {canReadNotes ? (
                   <RecordNotes
-                    key={contact.id}
+                    key={`notes-${contact.id}`}
                     entity="CONTACTS"
                     recordId={contact.id}
                     recordName={contact.name}

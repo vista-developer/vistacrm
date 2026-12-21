@@ -20,7 +20,6 @@ import { isApiError } from "@/lib/api-error";
 import {
   COMPANY_ADDRESS_LINES_MAX,
   COMPANY_ADDRESS_LINE_MAX_LENGTH,
-  QUOTATION_ADDITIONAL_PHONES_MAX,
 } from "@/lib/constants";
 import { isValidPhone } from "@/lib/phone";
 import { useSaveCompanySettingsMutation } from "@/store/api/settingsApi";
@@ -60,7 +59,11 @@ function toDraft(settings: CompanySettings): Draft {
     addressLines: lines.map((text, key) => ({ key, text })),
     trn: settings.trn ?? "",
     phone: settings.phone ?? "",
-    additionalPhones: settings.additionalPhones.map((text, key) => ({ key, text })),
+    // The second number always has its field, empty or not.
+    additionalPhones: (settings.additionalPhones.length > 0
+      ? settings.additionalPhones
+      : [""]
+    ).map((text, key) => ({ key, text })),
     email: settings.email ?? "",
     website: settings.website ?? "",
     vatRate: settings.vatRate,
@@ -109,7 +112,6 @@ export function CompanySettingsForm({
   );
   const [checking, setChecking] = useState(false);
   const nextKey = useRef(base.addressLines.length);
-  const nextPhoneKey = useRef(base.additionalPhones.length);
   const submitting = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -144,23 +146,10 @@ export function CompanySettingsForm({
     change("addressLines", rest.length > 0 ? rest : [{ key: nextKey.current++, text: "" }]);
   }
 
-  function addPhone() {
-    if (draft.additionalPhones.length >= QUOTATION_ADDITIONAL_PHONES_MAX) return;
-    const key = nextPhoneKey.current++;
-    change("additionalPhones", [...draft.additionalPhones, { key, text: "" }]);
-  }
-
   function changePhone(key: number, text: string) {
     change(
       "additionalPhones",
       draft.additionalPhones.map((line) => (line.key === key ? { ...line, text } : line)),
-    );
-  }
-
-  function removePhone(key: number) {
-    change(
-      "additionalPhones",
-      draft.additionalPhones.filter((line) => line.key !== key),
     );
   }
 
@@ -365,79 +354,24 @@ export function CompanySettingsForm({
               {errorText("phone")}
             </div>
 
-            <fieldset
-              className="grid gap-1.5"
-              aria-describedby={`${uid}-additionalPhones-hint ${uid}-additionalPhones-error`}
-            >
-              <legend className="mb-1.5 text-sm leading-none font-medium">
-                Other phone numbers
-              </legend>
-              {draft.additionalPhones.map((line, index) => (
-                <div key={line.key} className="flex items-end gap-1">
-                  <div className="grid min-w-0 flex-1 gap-1.5">
-                    <Label
-                      htmlFor={`${uid}-phone-extra-${line.key}`}
-                      className="text-xs text-muted-foreground"
-                    >
-                      Other phone number {index + 1}
-                    </Label>
-                    <PhoneInput
-                      id={`${uid}-phone-extra-${line.key}`}
-                      value={line.text}
-                      disabled={pending}
-                      invalid={Boolean(errors.additionalPhones)}
-                      describedBy={
-                        errors.additionalPhones ? `${uid}-additionalPhones-error` : undefined
-                      }
-                      onChange={(value) => changePhone(line.key, value)}
-                    />
-                  </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={`Remove other phone number ${index + 1}`}
-                    disabled={pending}
-                    onClick={() => removePhone(line.key)}
-                  >
-                    <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} />
-                  </Button>
-                </div>
-              ))}
-              <p
-                id={`${uid}-additionalPhones-hint`}
-                className="text-xs text-muted-foreground"
-              >
-                Printed in the quotation footer. Up to {QUOTATION_ADDITIONAL_PHONES_MAX}.
-              </p>
-              {errors.additionalPhones ? (
-                <p
-                  id={`${uid}-additionalPhones-error`}
-                  role="alert"
-                  className="text-sm text-destructive"
-                >
-                  {errors.additionalPhones}
-                </p>
-              ) : null}
-              {draft.additionalPhones.length < QUOTATION_ADDITIONAL_PHONES_MAX ? (
-                <div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={pending}
-                    onClick={addPhone}
-                  >
-                    <HugeiconsIcon
-                      icon={Add01Icon}
-                      strokeWidth={2}
-                      data-icon="inline-start"
-                    />
-                    Add number
-                  </Button>
-                </div>
-              ) : null}
-            </fieldset>
+            {draft.additionalPhones.map((line, index) => (
+              <div key={line.key} className="grid gap-1.5">
+                <Label htmlFor={`${uid}-phone-extra-${line.key}`}>
+                  {index === 0 ? "Second phone" : "Third phone"}
+                </Label>
+                <PhoneInput
+                  id={`${uid}-phone-extra-${line.key}`}
+                  value={line.text}
+                  disabled={pending}
+                  invalid={Boolean(errors.additionalPhones)}
+                  describedBy={
+                    errors.additionalPhones ? `${uid}-additionalPhones-error` : undefined
+                  }
+                  onChange={(value) => changePhone(line.key, value)}
+                />
+              </div>
+            ))}
+            {errorText("additionalPhones")}
 
             <div className="grid gap-1.5">
               <Label htmlFor={`${uid}-email`}>Email</Label>

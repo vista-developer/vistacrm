@@ -22,22 +22,61 @@ describe('validateEnv', () => {
     expect(validateEnv({ ...good, STORAGE_PATH: 'uploads' }).storagePath).toBe(
       resolve('uploads'),
     );
-    expect(messageOf({ ...good, NODE_ENV: 'production' })).toContain(
-      'STORAGE_PATH is required in production',
-    );
     expect(
-      messageOf({ ...good, NODE_ENV: 'production', STORAGE_PATH: 'uploads' }),
+      messageOf({
+        ...good,
+        NODE_ENV: 'production',
+        LINK_SECRET: 'k'.repeat(32),
+      }),
+    ).toContain('STORAGE_PATH is required in production');
+    expect(
+      messageOf({
+        ...good,
+        NODE_ENV: 'production',
+        LINK_SECRET: 'k'.repeat(32),
+        STORAGE_PATH: 'uploads',
+      }),
     ).toContain('STORAGE_PATH must be an absolute path');
     expect(
       validateEnv({
         ...good,
         NODE_ENV: 'production',
+        LINK_SECRET: 'k'.repeat(32),
         SMTP_HOST: 'localhost',
         SMTP_PORT: '25',
         SMTP_FROM: 'dev@example.test',
         STORAGE_PATH: resolve('uploads'),
       }).storagePath,
     ).toBe(resolve('uploads'));
+  });
+
+  describe('LINK_SECRET', () => {
+    it('is derived from the access secret outside production and is stable', () => {
+      const first = validateEnv(good).linkSecret;
+      expect(first).toMatch(/^[0-9a-f]{64}$/);
+      expect(validateEnv(good).linkSecret).toBe(first);
+      expect(first).not.toContain(good.JWT_ACCESS_SECRET);
+      expect(
+        validateEnv({ ...good, JWT_ACCESS_SECRET: 't'.repeat(40) }).linkSecret,
+      ).not.toBe(first);
+    });
+
+    it('uses the variable when it is set', () => {
+      expect(
+        validateEnv({ ...good, LINK_SECRET: 'k'.repeat(32) }).linkSecret,
+      ).toBe('k'.repeat(32));
+    });
+
+    it('is required in production and must be long enough, naming the variable only', () => {
+      const production = { ...good, NODE_ENV: 'production' };
+      expect(messageOf(production)).toContain('LINK_SECRET is required');
+      const short = messageOf({ ...production, LINK_SECRET: 'tooshortvalue' });
+      expect(short).toContain('LINK_SECRET must be at least 32');
+      expect(short).not.toContain('tooshortvalue');
+      expect(messageOf({ ...good, LINK_SECRET: 'tooshortvalue' })).toContain(
+        'LINK_SECRET must be at least 32',
+      );
+    });
   });
 
   it('accepts a valid environment', () => {

@@ -48,3 +48,36 @@ describe('quotationEmail', () => {
     );
   });
 });
+
+describe('quotationEmail with a link (plan 19b)', () => {
+  const link = 'https://app.test/q#token=abc_DEF-1.xyz';
+
+  it('adds a button and the plain address to both parts', () => {
+    const mail = quotationEmail('Subject', 'Hello', link);
+    expect(mail.text).toContain(`View and accept: ${link}`);
+    expect(mail.html).toContain(`href="${link}"`);
+    expect(mail.html).toContain('>View and accept</a>');
+    expect(mail.html).toContain(`Or open this address: ${link}`);
+  });
+
+  it('puts the link after the staff message and before the footer', () => {
+    const mail = quotationEmail('Subject', 'Hello', link);
+    expect(mail.text.indexOf('Hello')).toBeLessThan(mail.text.indexOf(link));
+    expect(mail.text.indexOf(link)).toBeLessThan(mail.text.indexOf('--'));
+  });
+
+  it('escapes the link in the markup', () => {
+    const mail = quotationEmail('S', 'Hi', 'https://x.test/q#a="><script>');
+    expect(mail.html).not.toContain('<script>');
+  });
+
+  it('has no link or button without one', () => {
+    for (const mail of [
+      quotationEmail('S', 'Hello'),
+      quotationEmail('S', 'Hello', null),
+    ]) {
+      expect(mail.html).not.toContain('<a ');
+      expect(mail.text).not.toContain('View and accept');
+    }
+  });
+});

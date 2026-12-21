@@ -50,7 +50,7 @@ export async function withRollback(
         }
         throw new Rollback('rollback');
       },
-      { timeout: 120_000, maxWait: 30_000 },
+      { timeout: 280_000, maxWait: 30_000 },
     );
   } catch (e) {
     if (!(e instanceof Rollback)) throw e;

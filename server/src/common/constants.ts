@@ -330,3 +330,25 @@ export const PDF_BROWSER_WARMUP_MS = 20_000;
 export const PDF_BROWSER_KILL_AFTER_MS = 5_000;
 export const PDF_SHUTDOWN_WAIT_MS = 5_000;
 export const PDF_HTML_MAX_BYTES = 25 * 1024 * 1024;
+
+/** The online quotation link, signature and signed copies (plan 19b, 5.12). */
+export const QUOTATION_LINK_DAYS_AFTER_ACCEPT = 90;
+export const SIGNER_NAME_MIN = 2;
+export const SIGNER_NAME_MAX = 120;
+export const SIGNER_JOB_TITLE_MAX = 120;
+export const SIGNATURE_STROKES_MAX = 60;
+export const SIGNATURE_NUMBERS_MAX = 6000;
+export const SIGNATURE_STROKE_NUMBERS_MAX = 2000;
+export const SIGNATURE_WIDTH = 600;
+export const SIGNATURE_HEIGHT = 200;
+export const SIGNATURE_MIN_WIDTH = 40;
+export const SIGNATURE_IP_MAX = 45;
+export const SIGNATURE_USER_AGENT_MAX = 300;
+export const SIGNED_COPY_MAX_BYTES = 10 * 1024 * 1024;
+/** Public quotation page limits, per IP (plan 19b, 5.10). */
+export const PUBLIC_READ_LIMIT = 60;
+export const PUBLIC_READ_WINDOW_SECONDS = 60;
+export const PUBLIC_ACCEPT_LIMIT = 10;
+export const PUBLIC_ACCEPT_WINDOW_SECONDS = 600;
+/** The header that carries the link token; never a path, query or body. */
+export const QUOTATION_TOKEN_HEADER = 'x-quotation-token';

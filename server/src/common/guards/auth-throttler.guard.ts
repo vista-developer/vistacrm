@@ -4,14 +4,22 @@ import {
   ThrottlerGuard,
   type ThrottlerLimitDetail,
 } from '@nestjs/throttler';
+import { isPublicThrottler } from './throttler-names';
 
 /**
  * Throttler guard for auth routes. Emits a plain `Retry-After` header (the
  * library only emits suffixed per-throttler names) and a message with the
- * remaining block time.
+ * remaining block time. It keeps every limit except the public quotation ones.
  */
 @Injectable()
 export class AuthThrottlerGuard extends ThrottlerGuard {
+  override async onModuleInit(): Promise<void> {
+    await super.onModuleInit();
+    this.throttlers = this.throttlers.filter(
+      (throttler) => !isPublicThrottler(throttler.name),
+    );
+  }
+
   protected throwThrottlingException(
     context: ExecutionContext,
     detail: ThrottlerLimitDetail,

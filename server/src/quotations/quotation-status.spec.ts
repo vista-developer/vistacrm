@@ -24,6 +24,8 @@ function facts(extra: Partial<QuotationFacts> = {}): QuotationFacts {
     deal: { archived: false, stageType: 'OPEN' },
     acceptedVersion: null,
     draftVersion: 1,
+    hasHtml: true,
+    decidedVia: null,
     ...extra,
   };
 }

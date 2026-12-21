@@ -45,10 +45,14 @@ export function QuotationReadOnly({ quotation }: { quotation: QuotationDetail })
       }`,
     });
   }
-  if (quotation.decidedAt && quotation.decidedBy) {
+  if (quotation.decidedAt && (quotation.decidedVia === "ONLINE" || quotation.decidedBy)) {
     status.push({
       label: quotation.status === "ACCEPTED" ? "Accepted" : "Rejected",
-      value: `${quotation.decidedBy.name}, ${dayOf(quotation.decidedAt)}`,
+      // The client has no user: an online acceptance names the channel, not a person.
+      value:
+        quotation.decidedVia === "ONLINE" || !quotation.decidedBy
+          ? `Online by the client, ${dayOf(quotation.decidedAt)}`
+          : `${quotation.decidedBy.name}, ${dayOf(quotation.decidedAt)}`,
     });
     if (quotation.decisionNote) {
       status.push({ label: "Note", value: quotation.decisionNote });

@@ -1,3 +1,4 @@
+import { hkdfSync } from 'node:crypto';
 import { isAbsolute, resolve } from 'node:path';
 
 export type SmtpConfig = {
@@ -14,6 +15,8 @@ export type Env = {
   databaseUrl: string;
   clientUrl: string;
   jwtAccessSecret: string;
+  /** Signs the online quotation links (plan 19b, 5.1). */
+  linkSecret: string;
   trustProxyHops: number;
   port: number;
   /** Absolute folder for private uploads. */
@@ -83,6 +86,38 @@ export function readSmtpConfig(
     auth: isBlank(user) ? null : { user: user, pass: pass as string },
     from: (from as string).trim(),
   };
+}
+
+const MIN_LINK_SECRET_LENGTH = 32;
+
+/**
+ * The key that signs quotation links. 32 characters or more and required in
+ * production. Elsewhere, when unset, it is derived from the access secret with
+ * HKDF so a local setup needs no change. Problems name the variable only.
+ */
+export function readLinkSecret(
+  source: Record<string, string | undefined>,
+  problems: string[] = [],
+): string | null {
+  const raw = source.LINK_SECRET;
+  if (!isBlank(raw)) {
+    if (raw.length < MIN_LINK_SECRET_LENGTH) {
+      problems.push(
+        `LINK_SECRET must be at least ${MIN_LINK_SECRET_LENGTH} characters`,
+      );
+      return null;
+    }
+    return raw;
+  }
+  if (source.NODE_ENV === 'production') {
+    problems.push('LINK_SECRET is required in production');
+    return null;
+  }
+  const base = source.JWT_ACCESS_SECRET;
+  if (isBlank(base) || base.length < MIN_JWT_SECRET_LENGTH) return null;
+  return Buffer.from(
+    hkdfSync('sha256', base, '', 'quotation-link', 32),
+  ).toString('hex');
 }
 
 const DEFAULT_STORAGE_FOLDER = 'private-uploads';
@@ -160,6 +195,7 @@ export function validateEnv(
 
   const smtp = readSmtpConfig(source, problems);
   const storagePath = readStoragePath(source, problems);
+  const linkSecret = readLinkSecret(source, problems);
 
   if (problems.length > 0) {
     throw new Error(`Invalid environment: ${problems.join('; ')}`);
@@ -170,6 +206,7 @@ export function validateEnv(
     databaseUrl: databaseUrl as string,
     clientUrl: (clientUrl as string).trim().replace(/\/+$/, ''),
     jwtAccessSecret: jwtAccessSecret as string,
+    linkSecret: linkSecret as string,
     trustProxyHops,
     port,
     storagePath: storagePath as string,

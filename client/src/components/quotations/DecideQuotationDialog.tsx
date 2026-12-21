@@ -13,6 +13,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { SignedCopyField } from "@/components/quotations/SignedCopyField";
+import { useSignedCopyUpload } from "@/hooks/useSignedCopyUpload";
+import { checkSignedCopy } from "@/lib/attachments";
 import { Textarea } from "@/components/ui/textarea";
 import { isApiError } from "@/lib/api-error";
 import { QUOTATION_DECISION_NOTE_MAX_LENGTH } from "@/lib/constants";
@@ -45,23 +48,52 @@ function DecideForm({
   const [pending, setPending] = useState(false);
   const submitting = useRef(false);
   const accept = mode === "ACCEPTED";
+  const { upload, sending, percent } = useSignedCopyUpload();
+  const [file, setFile] = useState<File | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
+  // Set once the quotation is accepted: from then on only the file can still fail.
+  const [acceptedOnly, setAcceptedOnly] = useState(false);
+
+  async function sendFile(chosen: File): Promise<boolean> {
+    const message = await upload(quotation.id, quotation.deal.id, chosen);
+    if (message) {
+      setFailure({
+        message: `The quotation is accepted, but the file was not saved. ${message}`,
+        stale: false,
+      });
+      return false;
+    }
+    return true;
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (submitting.current) return;
     setFailure(null);
     setNoteError(null);
+    if (accept && file && !acceptedOnly) {
+      const problem = checkSignedCopy(file);
+      if (problem) {
+        setFileError(problem);
+        return;
+      }
+    }
     submitting.current = true;
     setPending(true);
     onBusyChange(true);
     try {
-      await decide({
-        id: quotation.id,
-        dealId: quotation.deal.id,
-        status: mode,
-        note: accept ? undefined : note.trim() || undefined,
-      }).unwrap();
-      toast.success(accept ? "Quotation accepted" : "Quotation rejected");
+      if (!acceptedOnly) {
+        await decide({
+          id: quotation.id,
+          dealId: quotation.deal.id,
+          status: mode,
+          note: accept ? undefined : note.trim() || undefined,
+        }).unwrap();
+        setAcceptedOnly(true);
+        toast.success(accept ? "Quotation accepted" : "Quotation rejected");
+      }
+      // The acceptance stands even when the file does not save; the form stays for a retry.
+      if (accept && file && !(await sendFile(file))) return;
       onClose();
     } catch (error) {
       if (!isApiError(error)) {
@@ -109,6 +141,19 @@ function DecideForm({
           )}
         </div>
       )}
+      {accept ? (
+        <SignedCopyField
+          label="Signed copy (optional)"
+          hint="If the client signed on paper, add the scan or photo. PDF, JPG or PNG, up to 10 MB."
+          error={fileError}
+          disabled={pending || acceptedOnly}
+          uploadPercent={sending ? percent : null}
+          onPick={(picked) => {
+            setFile(picked);
+            setFileError(picked ? checkSignedCopy(picked) : null);
+          }}
+        />
+      ) : null}
       <div aria-live="polite">
         {failure ? (
           <Alert variant="destructive">
@@ -133,19 +178,23 @@ function DecideForm({
       </div>
       <DialogFooter>
         <Button type="button" variant="outline" disabled={pending} onClick={onClose}>
-          Cancel
+          {acceptedOnly ? "Close" : "Cancel"}
         </Button>
-        <Button
-          type="submit"
-          variant={accept ? "default" : "destructive"}
-          disabled={pending}
-        >
-          {pending
-            ? "Saving…"
-            : accept
-              ? "Accept"
-              : "Reject"}
-        </Button>
+        {acceptedOnly && !file ? null : (
+          <Button
+            type="submit"
+            variant={accept ? "default" : "destructive"}
+            disabled={pending}
+          >
+            {pending
+              ? "Saving…"
+              : acceptedOnly
+                ? "Retry upload"
+                : accept
+                  ? "Accept"
+                  : "Reject"}
+          </Button>
+        )}
       </DialogFooter>
       <p className="sr-only">{versionLabel(quotation.number, quotation.version)}</p>
     </form>

@@ -171,10 +171,14 @@ export class NotificationsService {
 
   /**
    * For the reminder engine. `ON CONFLICT (userId, dedupeKey) DO NOTHING`, so
-   * a retry never makes a second one. True when a row was written.
+   * a retry never makes a second one. True when a row was written. With `db`
+   * it joins the caller's transaction (plan 19b, 5.8).
    */
-  async create(input: NewNotification): Promise<boolean> {
-    const result = await this.prisma.notification.createMany({
+  async create(
+    input: NewNotification,
+    db: Pick<Prisma.TransactionClient, 'notification'> = this.prisma,
+  ): Promise<boolean> {
+    const result = await db.notification.createMany({
       data: [
         {
           companyId: input.companyId,

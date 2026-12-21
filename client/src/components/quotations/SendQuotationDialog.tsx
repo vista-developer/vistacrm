@@ -21,6 +21,7 @@ import { FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { isApiError } from "@/lib/api-error";
 import {
@@ -71,6 +72,8 @@ function SendForm({
   const [subject, setSubject] = useState(options.subject);
   const [message, setMessage] = useState(options.message);
   const [copyMe, setCopyMe] = useState(false);
+  const [includeLink, setIncludeLink] = useState(true);
+  const linkOffered = options.canLink && options.mailConfigured;
   const [errors, setErrors] = useState<Errors>({});
   const [failure, setFailure] = useState<{ message: string; stale: boolean } | null>(
     null,
@@ -117,6 +120,7 @@ function SendForm({
           subject: subject.trim(),
           message,
           ...(copyMe ? { copyMe: true } : {}),
+          ...(linkOffered ? { includeLink } : {}),
         },
       }).unwrap();
       toast.success("Quotation sent");
@@ -279,6 +283,24 @@ function SendForm({
           Send me a copy ({options.senderEmail})
         </Label>
       </div>
+
+      {linkOffered ? (
+        <div className="flex items-start gap-3">
+          <Switch
+            id={`${uid}-link`}
+            checked={includeLink}
+            disabled={pending}
+            className="mt-0.5"
+            onCheckedChange={(on) => setIncludeLink(on)}
+          />
+          <div className="grid gap-0.5">
+            <Label htmlFor={`${uid}-link`}>Include the online link</Label>
+            <p className="text-xs text-muted-foreground">
+              The email gets a button to view and accept the quotation.
+            </p>
+          </div>
+        </div>
+      ) : null}
 
       <div className="flex items-center gap-2 rounded-xl bg-muted/60 px-3 py-2 text-sm">
         <HugeiconsIcon

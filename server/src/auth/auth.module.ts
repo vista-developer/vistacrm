@@ -11,6 +11,10 @@ import {
   LOGIN_WINDOW_SECONDS,
   PASSWORD_CHANGE_LIMIT,
   PASSWORD_CHANGE_WINDOW_SECONDS,
+  PUBLIC_ACCEPT_LIMIT,
+  PUBLIC_ACCEPT_WINDOW_SECONDS,
+  PUBLIC_READ_LIMIT,
+  PUBLIC_READ_WINDOW_SECONDS,
   REFRESH_IP_LIMIT,
   RESET_IP_LIMIT,
   RESET_WINDOW_SECONDS,
@@ -109,6 +113,20 @@ function userTracker(req: TrackerRequest): string {
           name: 'resetIp',
           limit: RESET_IP_LIMIT,
           ttl: RESET_WINDOW_SECONDS * MS_PER_SECOND,
+          getTracker: ipTracker,
+        },
+        // The public quotation page. AuthThrottlerGuard drops every public*
+        // name and PublicThrottlerGuard keeps only these (plan 19b, 5.10).
+        {
+          name: 'publicRead',
+          limit: PUBLIC_READ_LIMIT,
+          ttl: PUBLIC_READ_WINDOW_SECONDS * MS_PER_SECOND,
+          getTracker: ipTracker,
+        },
+        {
+          name: 'publicAccept',
+          limit: PUBLIC_ACCEPT_LIMIT,
+          ttl: PUBLIC_ACCEPT_WINDOW_SECONDS * MS_PER_SECOND,
           getTracker: ipTracker,
         },
       ],

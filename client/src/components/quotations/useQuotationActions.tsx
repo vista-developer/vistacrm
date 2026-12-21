@@ -7,6 +7,11 @@ import { FilePreviewDialog } from "@/components/files/FilePreviewDialog";
 import { DecideQuotationDialog, type DecideMode } from "@/components/quotations/DecideQuotationDialog";
 import { DeleteQuotationDialog } from "@/components/quotations/DeleteQuotationDialog";
 import { MarkSentDialog } from "@/components/quotations/MarkSentDialog";
+import {
+  QuotationLinkDialog,
+  type LinkChange,
+} from "@/components/quotations/QuotationLinkDialog";
+import { SignedCopyDialog } from "@/components/quotations/SignedCopyDialog";
 import { SendQuotationDialog } from "@/components/quotations/SendQuotationDialog";
 import { useExitableDialog } from "@/hooks/useExitableDialog";
 import { isApiError } from "@/lib/api-error";
@@ -15,6 +20,7 @@ import { pdfFileName } from "@/lib/quotations";
 import { useAppDispatch } from "@/store";
 import {
   quotationsApi,
+  useCreateQuotationLinkMutation,
   useReviseQuotationMutation,
 } from "@/store/api/quotationsApi";
 import type { QuotationDetail } from "@/types";
@@ -32,7 +38,21 @@ export type QuotationActions = {
   revising: boolean;
   downloading: boolean;
   viewing: boolean;
-  /** The four dialogs; render them once, anywhere in the page. */
+  /** Copies the online link to the clipboard. */
+  copyLink: (quotation: QuotationDetail) => Promise<void>;
+  /** Makes the first link of a version that has none. */
+  createLink: (quotation: QuotationDetail) => Promise<void>;
+  /** Asks first, then makes a new link; the old one stops working. */
+  replaceLink: (quotation: QuotationDetail) => void;
+  /** Asks first, then turns the link off. */
+  turnOffLink: (quotation: QuotationDetail) => void;
+  /** Opens the add or replace dialog for the signed paper copy. */
+  addSignedCopy: (quotation: QuotationDetail) => void;
+  /** Downloads the signed PDF, or the uploaded signed copy. */
+  downloadSigned: (quotation: QuotationDetail) => Promise<void>;
+  creatingLink: boolean;
+  downloadingSigned: boolean;
+  /** The dialogs; render them once, anywhere in the page. */
   dialogs: ReactNode;
 };
 
@@ -58,6 +78,14 @@ export function useQuotationActions({
     mode: DecideMode;
   }>();
   const deleteDialog = useExitableDialog<QuotationDetail>();
+  const linkDialog = useExitableDialog<{
+    quotation: QuotationDetail;
+    mode: LinkChange;
+  }>();
+  const signedCopyDialog = useExitableDialog<QuotationDetail>();
+  const [createLinkMutation] = useCreateQuotationLinkMutation();
+  const [creatingLink, setCreatingLink] = useState(false);
+  const [downloadingSigned, setDownloadingSigned] = useState(false);
   const [revising, setRevising] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [viewing, setViewing] = useState(false);
@@ -70,6 +98,8 @@ export function useQuotationActions({
   const { hide: hideMarkSent } = markSentDialog;
   const { hide: hideDecide } = decideDialog;
   const { hide: hideDelete } = deleteDialog;
+  const { hide: hideLink } = linkDialog;
+  const { hide: hideSignedCopy } = signedCopyDialog;
 
   // The page can stay mounted but hidden; close any dialog when it is hidden.
   useEffect(
@@ -78,8 +108,10 @@ export function useQuotationActions({
       hideMarkSent();
       hideDecide();
       hideDelete();
+      hideLink();
+      hideSignedCopy();
     },
-    [hideSend, hideMarkSent, hideDecide, hideDelete],
+    [hideSend, hideMarkSent, hideDecide, hideDelete, hideLink, hideSignedCopy],
   );
 
   async function download(quotation: QuotationDetail) {
@@ -156,6 +188,70 @@ export function useQuotationActions({
     }
   }
 
+  async function copyLink(quotation: QuotationDetail) {
+    const url = quotation.online.link?.url;
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success("Link copied");
+    } catch {
+      // Clipboard blocked (an insecure page or a denied permission).
+      toast.error("Could not copy the link. Allow clipboard access and try again.");
+    }
+  }
+
+  async function createLink(quotation: QuotationDetail) {
+    if (busy.current) return;
+    busy.current = true;
+    setCreatingLink(true);
+    try {
+      await createLinkMutation({
+        id: quotation.id,
+        dealId: quotation.deal.id,
+      }).unwrap();
+      toast.success("Link made");
+    } catch (failure) {
+      toast.error(
+        isApiError(failure)
+          ? failure.message
+          : "Could not make the link. Try again.",
+      );
+    } finally {
+      busy.current = false;
+      setCreatingLink(false);
+    }
+  }
+
+  async function downloadSigned(quotation: QuotationDetail) {
+    if (busy.current) return;
+    busy.current = true;
+    setDownloadingSigned(true);
+    try {
+      const url = await dispatch(
+        quotationsApi.endpoints.openSignedCopy.initiate(quotation.id, {
+          track: false,
+        }),
+      ).unwrap();
+      downloadObjectUrl(
+        url,
+        quotation.online.signedFile?.fileName ??
+          pdfFileName(quotation.number, quotation.version).replace(
+            /\.pdf$/,
+            "-signed.pdf",
+          ),
+      );
+    } catch (failure) {
+      toast.error(
+        isApiError(failure)
+          ? failure.message
+          : "The signed copy could not be downloaded. Try again.",
+      );
+    } finally {
+      busy.current = false;
+      setDownloadingSigned(false);
+    }
+  }
+
   async function revise(quotation: QuotationDetail) {
     if (busy.current) return;
     busy.current = true;
@@ -221,6 +317,20 @@ export function useQuotationActions({
         onExited={deleteDialog.clear}
         onDeleted={onDeleted}
       />
+      <QuotationLinkDialog
+        open={linkDialog.open}
+        session={linkDialog.session}
+        value={linkDialog.value}
+        onClose={linkDialog.hide}
+        onExited={linkDialog.clear}
+      />
+      <SignedCopyDialog
+        open={signedCopyDialog.open}
+        session={signedCopyDialog.session}
+        quotation={signedCopyDialog.value}
+        onClose={signedCopyDialog.hide}
+        onExited={signedCopyDialog.clear}
+      />
       <FilePreviewDialog
         preview={preview}
         onClose={closePreview}
@@ -238,6 +348,14 @@ export function useQuotationActions({
     reject: (quotation) => decideDialog.show({ quotation, mode: "REJECTED" }),
     remove: (quotation) => deleteDialog.show(quotation),
     revise,
+    copyLink,
+    createLink,
+    replaceLink: (quotation) => linkDialog.show({ quotation, mode: "REPLACE" }),
+    turnOffLink: (quotation) => linkDialog.show({ quotation, mode: "OFF" }),
+    addSignedCopy: (quotation) => signedCopyDialog.show(quotation),
+    downloadSigned,
+    creatingLink,
+    downloadingSigned,
     download,
     view,
     revising,

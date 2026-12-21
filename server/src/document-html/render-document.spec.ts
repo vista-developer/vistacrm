@@ -459,7 +459,7 @@ describe('renderDocumentHtml: content', () => {
     const out = renderDocumentHtml(view());
     expect(out).toContain('+971 41234567');
     expect(out).toContain('info@vista.test');
-    expect(out).toContain('Office 1, Dubai');
+    expect(out).toContain('Office 1<br>Dubai');
   });
 
   it('is deterministic: the same view gives the same HTML', () => {

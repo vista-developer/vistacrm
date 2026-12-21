@@ -18,12 +18,20 @@ type ApiBaseQuery = BaseQueryFn<RequestArg, unknown, ApiError>;
 
 let rawQuery: ReturnType<typeof fetchBaseQuery> | undefined;
 
+/** `/public/...` is the customer page: no login, no refresh, no redirect, whatever the answer. */
+function isPublicRequest(arg: RequestArg): boolean {
+  const url = typeof arg === "string" ? arg : arg.url;
+  return url.startsWith("/public/");
+}
+
 function getRawQuery() {
   rawQuery ??= fetchBaseQuery({
     baseUrl: getApiBaseUrl(),
     credentials: "include",
     fetchFn: uploadAwareFetch,
-    prepareHeaders: (headers, { getState }) => {
+    prepareHeaders: (headers, { getState, arg }) => {
+      // The public pages never send a staff login, even in a browser that has one.
+      if (isPublicRequest(arg)) return headers;
       const token = (getState() as RootState).auth.accessToken;
       if (token) headers.set("Authorization", `Bearer ${token}`);
       return headers;
@@ -122,6 +130,7 @@ function requestUrl(arg: RequestArg): string {
 }
 
 const baseQueryWithReauth: ApiBaseQuery = async (arg, api, extra) => {
+  if (isPublicRequest(arg)) return unwrappedQuery(arg, api, extra);
   const result = await runWithReauth(arg, api, extra);
   // A 403 usually means permissions changed; refresh them so the UI catches up.
   if (result.error?.status === 403 && requestUrl(arg) !== "/auth/me") {

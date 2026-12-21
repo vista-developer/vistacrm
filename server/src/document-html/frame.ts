@@ -58,30 +58,76 @@ const ICON_PIN = html`<svg viewBox="0 0 16 16" aria-hidden="true">
   />
 </svg>`;
 
-function contactItem(icon: SafeHtml, text: string): SafeHtml {
-  return html`<span class="item">${icon}<span>${text}</span></span>`;
+function contactItem(icon: SafeHtml, text: SafeHtml | string): SafeHtml {
+  return html`<div class="item">${icon}<span>${text}</span></div>`;
 }
 
-/** Phones, email, website, then the address; nothing for a missing detail. */
+function contactColumn(items: SafeHtml[], className = 'col'): SafeHtml[] {
+  return items.length === 0
+    ? []
+    : [html`<div class="${className}">${items}</div>`];
+}
+
+/** At most this many address lines keep their own line; more run together. */
+const ADDRESS_LINES_APART = 3;
+/** Characters that surely fit on one line of the address column. */
+const ADDRESS_LINE_CHARS = 56;
+
+/** The tallest column in lines, so the page number can stand above it. */
+export function footerContactLines(view: DocumentView): number {
+  const { seller } = view;
+  const phones =
+    (seller.phone === null ? 0 : 1) + seller.additionalPhones.length;
+  const online =
+    (seller.email === null ? 0 : 1) + (seller.website === null ? 0 : 1);
+  const lines = seller.addressLines;
+  const printed =
+    lines.length <= ADDRESS_LINES_APART ? lines : [lines.join(', ')];
+  const address = printed.reduce(
+    (sum, line) =>
+      sum + Math.max(1, Math.ceil(line.length / ADDRESS_LINE_CHARS)),
+    0,
+  );
+  return Math.max(phones, online, address);
+}
+
+/**
+ * Three columns: phones, then email and website, then the address. A missing
+ * detail leaves nothing behind, and a column with nothing in it is left out.
+ */
 function footerContact(view: DocumentView): SafeHtml {
   const { seller } = view;
   const phones = [seller.phone, ...seller.additionalPhones].filter(
     (phone): phone is string => phone !== null,
   );
-  const first: SafeHtml[] = [
-    ...phones.map((phone, i) =>
-      contactItem(
-        i === 0 ? ICON_PHONE : ICON_MOBILE,
-        internationalPhone(phone),
+  const lines = seller.addressLines;
+  const address: SafeHtml | string =
+    lines.length <= ADDRESS_LINES_APART
+      ? html`${lines.map((line, i) => html`${i === 0 ? '' : SafeHtml.raw('<br>')}${line}`)}`
+      : lines.join(', ');
+  const columns = [
+    ...contactColumn(
+      phones.map((phone, i) =>
+        contactItem(
+          i === 0 ? ICON_PHONE : ICON_MOBILE,
+          internationalPhone(phone),
+        ),
       ),
     ),
-    ...(seller.email === null ? [] : [contactItem(ICON_MAIL, seller.email)]),
-    ...(seller.website === null ? [] : [contactItem(ICON_WEB, seller.website)]),
+    ...contactColumn([
+      ...(seller.email === null ? [] : [contactItem(ICON_MAIL, seller.email)]),
+      ...(seller.website === null
+        ? []
+        : [contactItem(ICON_WEB, seller.website)]),
+    ]),
+    ...contactColumn(
+      lines.length === 0 ? [] : [contactItem(ICON_PIN, address)],
+      'col wide',
+    ),
   ];
-  const address = seller.addressLines.join(', ');
-  return html`<div class="contact">
-    ${first.length === 0 ? '' : html`<div class="row">${first}</div>`}${address === '' ? '' : html`<div class="row">${contactItem(ICON_PIN, address)}</div>`}
-  </div>`;
+  return columns.length === 0
+    ? SafeHtml.raw('')
+    : html`<div class="contact">${columns}</div>`;
 }
 
 export function runningHeader(view: DocumentView): SafeHtml {

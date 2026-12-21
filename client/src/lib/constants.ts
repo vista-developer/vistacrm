@@ -28,6 +28,7 @@ export function getApiBaseUrl(): string {
 /** Single list of RTK Query tag types (code-standards.md). */
 export const TAG_TYPES = [
   "Quotation",
+  "PublicQuotation",
   "QuotationTemplate",
   "BrandImage",
   "Proforma",
@@ -179,7 +180,19 @@ export const BLOCK_TABLE_CELL_MAX_LENGTH = 500;
 export const BLOCK_NUMBER_START_MAX = 999;
 export const QUOTATION_NUMBER_PATTERN_MAX_LENGTH = 40;
 export const QUOTATION_NUMBER_NEXT_MAX = 999_999;
-export const QUOTATION_ADDITIONAL_PHONES_MAX = 2;
 export const BRAND_IMAGES_PAGE_SIZE = 12;
 /** What the native colour input shows while the hex text is not a valid colour. */
 export const COLOR_INPUT_FALLBACK = "#000000";
+
+// Mirrors server constants (feature 19b).
+export const SIGNER_NAME_MIN = 2;
+export const SIGNER_NAME_MAX = 120;
+export const SIGNER_JOB_TITLE_MAX = 120;
+export const SIGNATURE_STROKES_MAX = 60;
+export const SIGNATURE_NUMBERS_MAX = 6000;
+export const SIGNATURE_STROKE_NUMBERS_MAX = 2000;
+export const SIGNATURE_WIDTH = 600;
+export const SIGNATURE_HEIGHT = 200;
+/** The drawing must be at least this wide, in the 600 x 200 box. */
+export const SIGNATURE_MIN_WIDTH = 40;
+export const SIGNED_COPY_MAX_BYTES = 10 * 1024 * 1024;

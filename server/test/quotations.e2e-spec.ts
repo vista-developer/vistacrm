@@ -968,7 +968,7 @@ describe('quotations (db)', () => {
         expect(created.status).toBe(201);
         const v1 = created.body.data;
         expect(v1).toMatchObject({
-          number: `QT-${YEAR}-0001`,
+          number: `VAT-${YEAR}-0001`,
           version: 1,
           status: 'DRAFT',
           currency: 'AED',
@@ -1127,8 +1127,9 @@ describe('quotations (db)', () => {
           sentAt: null,
           pdfStorageKey: null,
         });
+        // The PDF and the stored HTML.
         expect(storage.files.size).toBe(0);
-        expect(storage.deleted).toHaveLength(1);
+        expect(storage.deleted).toHaveLength(2);
         expect(
           await tx.fileCleanup.count({
             where: { storageKey: { startsWith: `documents/${company.id}/` } },
@@ -1824,6 +1825,7 @@ describe('quotations (db)', () => {
             status: 'REJECTED',
             decidedAt: new Date(),
             decidedById: s2.id,
+            decidedVia: 'STAFF',
           },
         });
         await planner.planSubject('QUOTATION_EXPIRY', q.id, {
@@ -1916,7 +1918,7 @@ describe('quotations (db)', () => {
         expect(JSON.stringify(audit)).not.toContain('branding/');
         expect(JSON.stringify(audit)).not.toContain('logo.png');
 
-        // Replace with a JPEG: the old row is unused, so it is deleted and its key is due now for the job.
+        // Replace with a JPEG: the old row is unused, so the row, its content and the clean-up row are all gone.
         const replaced = await upload(ctx, jpeg(), 'new.JPG', 'image/jpeg');
         expect(replaced.status).toBe(200);
         expect(replaced.body.data.logo.contentType).toBe('image/jpeg');
@@ -1927,12 +1929,9 @@ describe('quotations (db)', () => {
           }),
         ).toBe(1);
         expect(await tx.fileCleanup.count({ where: { storageKey: key } })).toBe(
-          1,
+          0,
         );
-        const due = await tx.fileCleanup.findUniqueOrThrow({
-          where: { storageKey: key },
-        });
-        expect(due.runAfter.getTime()).toBeLessThanOrEqual(Date.now() + 1000);
+        expect(storage.files.has(key)).toBe(false);
 
         // Remove: idempotent, and the preview is a 404 again.
         const removed = await as(

@@ -39,7 +39,7 @@ export function QuotationTotals({
       aria-label="Totals"
       aria-live="polite"
       aria-busy={pending}
-      className={cn("grid gap-2 text-sm", className)}
+      className={cn("grid content-start gap-2 text-sm", className)}
     >
       {totals ? (
         <dl

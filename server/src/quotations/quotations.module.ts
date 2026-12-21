@@ -1,4 +1,8 @@
-import { Module } from '@nestjs/common';
+import {
+  Module,
+  type MiddlewareConsumer,
+  type NestModule,
+} from '@nestjs/common';
 import { ActivitiesModule } from '../activities/activities.module';
 import { AuditModule } from '../audit/audit.module';
 import { BrandingModule } from '../branding/branding.module';
@@ -10,7 +14,18 @@ import { PdfModule } from '../pdf/pdf.module';
 import { QuotationTemplatesModule } from '../quotation-templates/quotation-templates.module';
 import { RemindersModule } from '../reminders/reminders.module';
 import { SettingsModule } from '../settings/settings.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 import { StorageModule } from '../storage/storage.module';
+import { UsersModule } from '../users/users.module';
+import { CLIENT_URL } from '../auth/auth.tokens';
+import { validateEnv } from '../common/config/env';
+import { PublicThrottlerGuard } from '../common/guards/public-throttler.guard';
+import { LINK_SECRET } from './online/online.tokens';
+import { publicHeaders } from './online/public-headers.middleware';
+import { PublicQuotationController } from './online/public-quotation.controller';
+import { PublicQuotationService } from './online/public-quotation.service';
+import { QuotationLinksService } from './online/quotation-links.service';
+import { SignedCopyService } from './online/signed-copy.service';
 import { QuotationExpiryService } from './quotation-expiry.service';
 import {
   QuotationExpiryResolver,
@@ -39,13 +54,32 @@ import { QuotationsService } from './quotations.service';
     RemindersModule,
     SettingsModule,
     StorageModule,
+    UsersModule,
+    NotificationsModule,
   ],
-  controllers: [QuotationsController],
+  controllers: [QuotationsController, PublicQuotationController],
   providers: [
     QuotationsService,
+    QuotationLinksService,
+    PublicQuotationService,
+    SignedCopyService,
+    PublicThrottlerGuard,
+    {
+      provide: CLIENT_URL,
+      useFactory: () => validateEnv(process.env).clientUrl,
+    },
+    {
+      provide: LINK_SECRET,
+      useFactory: () => validateEnv(process.env).linkSecret,
+    },
     QuotationExpiryService,
     QuotationExpiryResolver,
     QuotationNoResponseResolver,
   ],
 })
-export class QuotationsModule {}
+export class QuotationsModule implements NestModule {
+  /** Every public answer, errors included, carries the private-page headers. */
+  configure(consumer: MiddlewareConsumer): void {
+    consumer.apply(publicHeaders).forRoutes(PublicQuotationController);
+  }
+}

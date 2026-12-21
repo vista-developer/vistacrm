@@ -31,7 +31,7 @@ import {
 import { CatalogService } from '../catalog/catalog.service';
 import type { CatalogSnapshots } from '../catalog/catalog.types';
 import { hasPermission } from '../common/authorization/has-permission';
-import { isInScope, ownerScope } from '../common/authorization/owner-scope';
+import { isInScope } from '../common/authorization/owner-scope';
 import { addLocalDays, companyClock, companyDay } from '../common/company-time';
 import {
   DEFAULT_TX_OPTIONS,
@@ -73,6 +73,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { currencyDecimals } from '../settings/currencies';
 import type { QuotationSettingsDto } from '../settings/dto/quotation-settings.dto';
 import { SettingsService } from '../settings/settings.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { FileCleanupService } from '../storage/file-cleanup.service';
 import { settleFailedUpload } from '../storage/settle-upload';
 import {
@@ -100,6 +101,21 @@ import {
 } from './quotation-content';
 import type { DocumentView } from '../document-html/types';
 import { buildQuotationDocument } from './quotation-document';
+import { acceptWithin, lockSeriesById } from './quotation-decision';
+import {
+  dateOnly,
+  factsOf,
+  FULL,
+  LIST,
+  quotationScope,
+  toDate,
+  type FullRow,
+  type ItemRow,
+  type ListRow,
+} from './quotation-rows';
+import { QuotationLinksService } from './online/quotation-links.service';
+import { SignedCopyService } from './online/signed-copy.service';
+import type { UploadedFileData } from '../attachments/attachments.types';
 import {
   allocateNumberValue,
   formatNumber,
@@ -114,9 +130,7 @@ import {
   assertCanEdit,
   assertCanRevise,
   assertCanSend,
-  leaseActive,
   quotationActions,
-  type QuotationFacts,
 } from './quotation-status';
 import {
   quotationTotals,
@@ -129,6 +143,7 @@ import type {
   QuotationDetail,
   QuotationLine,
   QuotationListItem,
+  QuotationOnline,
   QuotationPdf,
   QuotationSendOptions,
   QuotationSettings,
@@ -171,83 +186,6 @@ const MSG_SETTINGS_FAILED = 'Failed to load the quotation settings';
 const MODULE = PermissionModule.QUOTATIONS;
 const DEALS = PermissionModule.DEALS;
 
-const DEAL_SELECT = {
-  id: true,
-  title: true,
-  ownerId: true,
-  archivedAt: true,
-  primaryContactId: true,
-  owner: { select: { name: true } },
-  account: { select: { id: true, name: true, city: true, country: true } },
-  stage: { select: { type: true } },
-  quotations: { select: { version: true, status: true } },
-} satisfies Prisma.DealSelect;
-
-const LIST = {
-  id: true,
-  number: true,
-  version: true,
-  status: true,
-  currency: true,
-  billingInterval: true,
-  total: true,
-  validUntil: true,
-  sentAt: true,
-  createdAt: true,
-  revisedTo: { select: { id: true } },
-  deal: { select: DEAL_SELECT },
-} satisfies Prisma.QuotationSelect;
-
-const FULL = {
-  ...LIST,
-  dealId: true,
-  attentionName: true,
-  terms: true,
-  templateId: true,
-  content: true,
-  htmlStorageKey: true,
-  template: { select: { archivedAt: true } },
-  images: { select: { slot: true, brandImageId: true } },
-  vatRate: true,
-  subtotal: true,
-  discountTotal: true,
-  vatAmount: true,
-  revisedFromId: true,
-  sendStartedAt: true,
-  sentByEmail: true,
-  pdfStorageKey: true,
-  decidedAt: true,
-  decisionNote: true,
-  expiredAt: true,
-  supersededAt: true,
-  updatedAt: true,
-  createdBy: { select: { id: true, name: true } },
-  sentBy: { select: { id: true, name: true } },
-  decidedBy: { select: { id: true, name: true } },
-  items: {
-    orderBy: { position: 'asc' },
-    select: {
-      id: true,
-      serviceId: true,
-      packageId: true,
-      name: true,
-      description: true,
-      includes: true,
-      quantity: true,
-      unitPrice: true,
-      vatMode: true,
-      discount: true,
-      vatRate: true,
-      netAmount: true,
-      vatAmount: true,
-      totalAmount: true,
-    },
-  },
-} satisfies Prisma.QuotationSelect;
-
-type ListRow = Prisma.QuotationGetPayload<{ select: typeof LIST }>;
-type FullRow = Prisma.QuotationGetPayload<{ select: typeof FULL }>;
-type ItemRow = FullRow['items'][number];
 type Include = { name: string; included: boolean; note: string | null };
 
 /** A line as it will be stored, before the totals are known. */
@@ -264,14 +202,6 @@ type DraftLine = {
 };
 
 type Recipient = { id: string; name: string };
-
-function dateOnly(value: Date): string {
-  return value.toISOString().slice(0, 10);
-}
-
-function toDate(day: string): Date {
-  return new Date(`${day}T00:00:00.000Z`);
-}
 
 function readIncludes(value: Prisma.JsonValue | null): Include[] | null {
   if (!Array.isArray(value)) return null;
@@ -407,6 +337,9 @@ export class QuotationsService implements OnModuleInit {
     private readonly mail: MailService,
     private readonly cleanup: FileCleanupService,
     private readonly stored: StoredContentRegistry,
+    private readonly links: QuotationLinksService,
+    private readonly signedCopies: SignedCopyService,
+    private readonly notifications: NotificationsService,
     @Inject(STORAGE_PROVIDER) private readonly storage: StorageProvider,
   ) {}
 
@@ -422,6 +355,16 @@ export class QuotationsService implements OnModuleInit {
           where: {
             OR: [{ pdfStorageKey: storageKey }, { htmlStorageKey: storageKey }],
           },
+          select: { id: true },
+        })) !== null ||
+        // The signed copies (plan 19b, 5.6): without these the clean-up job
+        // would delete what a client signed.
+        (await this.prisma.quotationSignature.findFirst({
+          where: { signedPdfStorageKey: storageKey },
+          select: { id: true },
+        })) !== null ||
+        (await this.prisma.quotationSignedFile.findFirst({
+          where: { storageKey },
           select: { id: true },
         })) !== null,
     });
@@ -610,6 +553,9 @@ export class QuotationsService implements OnModuleInit {
         mailConfigured: this.mail.isConfigured(),
         contacts: options,
         defaultContactIds: primary === undefined ? [] : [primary.id],
+        canLink:
+          hasPermission(user, MODULE, 'send') &&
+          (row.status === 'DRAFT' || row.htmlStorageKey !== null),
         subject: fillPlaceholders(setting.emailSubject, values),
         message: fillPlaceholders(setting.emailMessage, values),
         senderEmail: user.email,
@@ -1435,27 +1381,33 @@ export class QuotationsService implements OnModuleInit {
         const today = companyDay(new Date(), user.company.timezone);
         assertCanDecide(facts, dto.status, today);
         const note = dto.note ?? null;
-        const written = await tx.quotation.updateMany({
-          where: { id, status: 'SENT' },
-          data: {
-            status: dto.status,
-            decidedAt: new Date(),
-            decidedById: user.id,
-            decisionNote: note,
-          },
-        });
-        if (written.count !== 1) throw new ConflictException(MSG_VERSION);
         if (dto.status === 'ACCEPTED') {
-          await this.deals.moveToAwaitingPayment(
+          const accepted = await acceptWithin(
             tx,
-            user.companyId,
-            user.id,
-            row.dealId,
+            {
+              deals: this.deals,
+              audit: this.audit,
+              notifications: this.notifications,
+            },
+            {
+              row: { id, companyId: user.companyId, dealId: row.dealId },
+              now: new Date(),
+              by: { via: 'STAFF', actor: user, note },
+            },
           );
-          await this.audit.record(tx, user, [
-            { action: 'quotation.accepted', entityId: id, after: { note } },
-          ]);
+          if (!accepted) throw new ConflictException(MSG_VERSION);
         } else {
+          const written = await tx.quotation.updateMany({
+            where: { id, status: 'SENT' },
+            data: {
+              status: dto.status,
+              decidedAt: new Date(),
+              decidedVia: 'STAFF',
+              decidedById: user.id,
+              decisionNote: note,
+            },
+          });
+          if (written.count !== 1) throw new ConflictException(MSG_VERSION);
           await this.audit.record(tx, user, [
             { action: 'quotation.rejected', entityId: id, after: { note } },
           ]);
@@ -1564,7 +1516,14 @@ export class QuotationsService implements OnModuleInit {
         }
       }
       if (dto !== null) {
-        await this.email(user, row, dto, claimed.emails, content);
+        await this.email(
+          user,
+          row,
+          dto,
+          claimed.emails,
+          content,
+          claimed.linkId === null ? null : this.links.urlOf(claimed.linkId),
+        );
       }
 
       // Step B.
@@ -1598,6 +1557,8 @@ export class QuotationsService implements OnModuleInit {
     lease: Date | null;
     emails: string[];
     recipients: Recipient[];
+    /** The active link, made here when there is none; null when the email carries none. */
+    linkId: string | null;
   }> {
     const { row, facts, deal } = await this.lockSeries(tx, user, id);
     if (!sameVersion(ifMatch, row.updatedAt)) {
@@ -1625,7 +1586,17 @@ export class QuotationsService implements OnModuleInit {
         name: option.name,
       }));
     }
-    if (row.status !== 'DRAFT') return { lease: null, emails, recipients };
+    // The URL exists before the email goes out. It answers 404 until step B
+    // marks the version SENT, and a failed send leaves it for the next try.
+    // Versions sent before plan 19a have no stored document, so no link.
+    const wantsLink = dto === null || dto.includeLink !== false;
+    const linkId =
+      wantsLink && (row.status === 'DRAFT' || row.htmlStorageKey !== null)
+        ? await this.links.ensureWithin(tx, user, id)
+        : null;
+    if (row.status !== 'DRAFT') {
+      return { lease: null, emails, recipients, linkId };
+    }
 
     // The draft is priced again at the current rate and the rate is frozen with it.
     const rate = await this.settings.vatRate(user.companyId, tx);
@@ -1661,7 +1632,7 @@ export class QuotationsService implements OnModuleInit {
       },
       select: { id: true },
     });
-    return { lease, emails, recipients };
+    return { lease, emails, recipients, linkId };
   }
 
   /**
@@ -1726,8 +1697,9 @@ export class QuotationsService implements OnModuleInit {
     dto: SendQuotationDto,
     to: string[],
     content: Buffer,
+    link: string | null,
   ): Promise<void> {
-    const message = quotationEmail(dto.subject, dto.message);
+    const message = quotationEmail(dto.subject, dto.message, link);
     try {
       await this.mail.send({
         to: to.join(', '),
@@ -1963,63 +1935,70 @@ export class QuotationsService implements OnModuleInit {
     }
   }
 
+  // --- the online link and signed copies (plan 19b) ------------------------------
+
+  /** Makes a link, or replaces the active one (the old one stops working). */
+  async createLink(user: AuthUser, id: string): Promise<QuotationDetail> {
+    try {
+      await this.links.replace(user, id);
+      return await this.get(user, id);
+    } catch (error) {
+      throw this.fail('link', error, MSG_SAVE_FAILED);
+    }
+  }
+
+  /** Turns the link off. Safe to repeat. */
+  async turnOffLink(user: AuthUser, id: string): Promise<QuotationDetail> {
+    try {
+      await this.links.turnOff(user, id);
+      return await this.get(user, id);
+    } catch (error) {
+      throw this.fail('link', error, MSG_SAVE_FAILED);
+    }
+  }
+
+  async addSignedCopy(
+    user: AuthUser,
+    id: string,
+    file: UploadedFileData | undefined,
+  ): Promise<QuotationDetail> {
+    try {
+      await this.signedCopies.addOffline(user, id, file);
+      return await this.get(user, id);
+    } catch (error) {
+      throw this.fail('signedCopy', error, MSG_SAVE_FAILED);
+    }
+  }
+
+  async openSignedCopy(
+    user: AuthUser,
+    id: string,
+  ): ReturnType<SignedCopyService['open']> {
+    try {
+      return await this.signedCopies.open(user, id);
+    } catch (error) {
+      throw this.fail('signedCopy', error, MSG_LOAD_FAILED);
+    }
+  }
+
   // --- helpers ---------------------------------------------------------------
 
   /**
    * Lock order: the deal, then every quotation row of the deal by version,
    * then the full row in the reader's scope (404 when it is out of scope).
    */
-  private async lockSeries(
+  private lockSeries(
     tx: Prisma.TransactionClient,
     user: AuthUser,
     id: string,
-  ): Promise<{
-    row: FullRow;
-    facts: QuotationFacts;
-    deal: QuotationDealFacts;
-  }> {
-    const companyId = user.companyId;
-    const probe = await tx.quotation.findFirst({
-      where: { id, ...this.scopeWhere(user) },
-      select: { dealId: true },
-    });
-    if (!probe) throw new NotFoundException(MSG_NOT_FOUND);
-    const deal = await this.deals.lockForQuotationWrite(
+  ): ReturnType<typeof lockSeriesById> {
+    return lockSeriesById(
       tx,
-      companyId,
-      probe.dealId,
+      this.deals,
+      user.companyId,
+      id,
+      this.scopeWhere(user),
     );
-    if (deal === null) throw new NotFoundException(MSG_NOT_FOUND);
-    await tx.$queryRaw`
-      SELECT "id" FROM "Quotation"
-      WHERE "dealId" = ${probe.dealId}::uuid AND "companyId" = ${companyId}::uuid
-      ORDER BY "version" FOR UPDATE`;
-    const row = await tx.quotation.findFirst({
-      where: { id, ...this.scopeWhere(user) },
-      select: FULL,
-    });
-    if (!row) throw new NotFoundException(MSG_NOT_FOUND);
-    return { row, facts: this.factsOf(row, new Date()), deal };
-  }
-
-  private factsOf(row: FullRow, now: Date): QuotationFacts {
-    const series = row.deal.quotations;
-    return {
-      status: row.status,
-      version: row.version,
-      latestVersion: Math.max(...series.map((entry) => entry.version)),
-      validUntil: dateOnly(row.validUntil),
-      sending: leaseActive(row.sendStartedAt, now),
-      itemCount: row.items.length,
-      deal: {
-        archived: row.deal.archivedAt !== null,
-        stageType: row.deal.stage.type,
-      },
-      acceptedVersion:
-        series.find((entry) => entry.status === 'ACCEPTED')?.version ?? null,
-      draftVersion:
-        series.find((entry) => entry.status === 'DRAFT')?.version ?? null,
-    };
   }
 
   private async insertItems(
@@ -2071,10 +2050,7 @@ export class QuotationsService implements OnModuleInit {
 
   /** QUOTATIONS scope, applied to the deal's owner. */
   private scopeWhere(user: AuthUser): Prisma.QuotationWhereInput {
-    return {
-      companyId: user.companyId,
-      deal: ownerScope(user, MODULE, 'ownerId'),
-    };
+    return quotationScope(user);
   }
 
   /** Builds the document of the row, loads its images, and prints it. */
@@ -2248,7 +2224,7 @@ export class QuotationsService implements OnModuleInit {
       };
     });
     const now = new Date();
-    const facts = this.factsOf(row, now);
+    const facts = factsOf(row, now);
     return {
       ...this.toListItem(user, row),
       attentionName: row.attentionName,
@@ -2270,6 +2246,8 @@ export class QuotationsService implements OnModuleInit {
       sentByEmail: row.sentByEmail,
       decidedAt: row.decidedAt?.toISOString() ?? null,
       decidedBy: row.decidedBy,
+      decidedVia: row.decidedVia,
+      online: this.onlineOf(user, row),
       decisionNote: row.decisionNote,
       expiredAt: row.expiredAt?.toISOString() ?? null,
       supersededAt: row.supersededAt?.toISOString() ?? null,
@@ -2285,6 +2263,43 @@ export class QuotationsService implements OnModuleInit {
         },
         companyDay(now, user.company.timezone),
       ),
+    };
+  }
+
+  /** The online link and signature as staff see them. The URL needs QUOTATIONS send. */
+  private onlineOf(user: AuthUser, row: FullRow): QuotationOnline {
+    const link = row.links[0] ?? null;
+    return {
+      available:
+        row.htmlStorageKey !== null &&
+        (row.status === 'SENT' || row.status === 'ACCEPTED'),
+      link:
+        link === null
+          ? null
+          : {
+              url: hasPermission(user, MODULE, 'send')
+                ? this.links.urlOf(link.id)
+                : null,
+              createdAt: link.createdAt.toISOString(),
+              firstOpenedAt: link.firstOpenedAt?.toISOString() ?? null,
+            },
+      signature:
+        row.signature === null
+          ? null
+          : {
+              name: row.signature.signerName,
+              jobTitle: row.signature.signerJobTitle,
+              signedAt: row.signature.signedAt.toISOString(),
+              ipAddress: row.signature.ipAddress,
+            },
+      signedFile:
+        row.signedFile === null
+          ? null
+          : {
+              fileName: row.signedFile.fileName,
+              uploadedBy: row.signedFile.uploadedBy,
+              uploadedAt: row.signedFile.createdAt.toISOString(),
+            },
     };
   }
 

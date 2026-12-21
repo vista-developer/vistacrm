@@ -95,8 +95,14 @@ export function DealStageHistory({ id }: { id: string }) {
                 </span>
               </p>
               <p className="ps-4 text-xs text-muted-foreground">
-                {move.from ? "Moved" : "Added"} by {move.by.name}
-                {move.by.isActive ? "" : " (inactive)"}
+                {move.by ? (
+                  <>
+                    {move.from ? "Moved" : "Added"} by {move.by.name}
+                    {move.by.isActive ? "" : " (inactive)"}
+                  </>
+                ) : (
+                  "Moved by the client, online"
+                )}
                 {" · "}
                 <time dateTime={move.at} title={fullDateTime(move.at)}>
                   {relativeTime(move.at)}

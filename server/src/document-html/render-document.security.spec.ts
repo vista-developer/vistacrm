@@ -336,7 +336,7 @@ describe('renderDocumentHtml: the footer phone numbers', () => {
     expect(html).toContain('tax@TheVistaCorp.com');
     expect(html).toContain('www.TheVistaCorp.com');
     expect(html).toContain(
-      '2001 - 2007, 20th Floor, The Exchange Tower, Business Bay, Dubai, P.O. Box 71706',
+      '2001 - 2007, 20th Floor, The Exchange Tower<br>Business Bay, Dubai<br>P.O. Box 71706',
     );
   });
 

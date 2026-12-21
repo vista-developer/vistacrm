@@ -240,6 +240,7 @@ type Q = {
   sentByEmail: boolean | null;
   pdfStorageKey: string | null;
   decidedAt: Date | null;
+  decidedVia: 'STAFF' | 'ONLINE' | null;
   decisionNote: string | null;
   expiredAt: Date | null;
   supersededAt: Date | null;
@@ -308,6 +309,7 @@ function quote(extra: Partial<Q> = {}): Q {
     sentByEmail: null,
     pdfStorageKey: null,
     decidedAt: null,
+    decidedVia: null,
     decisionNote: null,
     expiredAt: null,
     supersededAt: null,
@@ -331,7 +333,12 @@ function sent(extra: Partial<Q> = {}): Q {
 }
 
 function accepted(extra: Partial<Q> = {}): Q {
-  return sent({ status: 'ACCEPTED', decidedAt: new Date(), ...extra });
+  return sent({
+    status: 'ACCEPTED',
+    decidedAt: new Date(),
+    decidedVia: 'STAFF',
+    ...extra,
+  });
 }
 
 type Setup = {
@@ -418,6 +425,10 @@ function build(setup: Setup = {}) {
     createdBy: { id: SALES_ID, name: 'Sales' },
     sentBy: q.sentById ? { id: q.sentById, name: 'Sender' } : null,
     decidedBy: null,
+    decidedVia: q.decidedVia ?? null,
+    links: [],
+    signature: null,
+    signedFile: null,
     items: q.items,
   });
 
@@ -792,6 +803,13 @@ function build(setup: Setup = {}) {
     }),
     open: jest.fn(() => Promise.reject(new Error('not stored'))),
   };
+  const links = {
+    ensureWithin: jest.fn(() => Promise.resolve('link-1')),
+    urlOf: jest.fn((id: string) => `https://app.test/q#token=${id}`),
+    replace: jest.fn(() => Promise.resolve()),
+    turnOff: jest.fn(() => Promise.resolve()),
+  };
+  const notifications = { create: jest.fn(() => Promise.resolve(true)) };
   const service = new QuotationsService(
     prisma as any,
     audit as any,
@@ -807,6 +825,9 @@ function build(setup: Setup = {}) {
     mail as any,
     cleanup as any,
     { register: jest.fn() } as any,
+    links as any,
+    {} as any,
+    notifications as any,
     storage as any,
   );
   return {
@@ -827,6 +848,8 @@ function build(setup: Setup = {}) {
     mail,
     cleanup,
     storage,
+    links,
+    notifications,
     calls,
     who: setup.user ?? SALES,
   };
@@ -1542,11 +1565,12 @@ describe('QuotationsService.decide', () => {
       {
         action: 'quotation.accepted',
         entityId: 'q1',
-        after: { note: 'Signed' },
+        after: { note: 'Signed', via: 'STAFF' },
       },
     ]);
     const q = h.quotes.get('q1') as Q;
     expect(q.decidedAt).toBeInstanceOf(Date);
+    expect(q.decidedVia).toBe('STAFF');
     expect(q.decisionNote).toBe('Signed');
   });
 
@@ -2326,7 +2350,13 @@ describe('QuotationsService.revise', () => {
 
   it('can revise a rejected version', async () => {
     const h = build({
-      quotes: [sent({ status: 'REJECTED', decidedAt: new Date() })],
+      quotes: [
+        sent({
+          status: 'REJECTED',
+          decidedAt: new Date(),
+          decidedVia: 'STAFF',
+        }),
+      ],
     });
     expect((await h.service.revise(h.who, 'q1')).version).toBe(2);
   });

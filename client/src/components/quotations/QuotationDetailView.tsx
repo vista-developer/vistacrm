@@ -15,6 +15,7 @@ import { MoneyValue } from "@/components/common/MoneyValue";
 import { ContentSurface } from "@/components/layout/ContentSurface";
 import { DocumentStatusBadge } from "@/components/quotations/DocumentStatusBadge";
 import { QuotationEditor } from "@/components/quotations/QuotationEditor";
+import { QuotationOnlineSection } from "@/components/quotations/QuotationOnlineSection";
 import { QuotationReadOnly } from "@/components/quotations/QuotationReadOnly";
 import { useQuotationActions } from "@/components/quotations/useQuotationActions";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -61,10 +62,18 @@ export function QuotationDetailView({ id }: { id: string }) {
   const fromDeal = useSearchParams().get("from") === "deal";
   // While a send is running the page asks again every few seconds.
   const [pollMs, setPollMs] = useState(0);
+  // Back on the tab, a sent version is read again, so an online acceptance shows at once. A draft
+  // is not: its editor holds unsaved edits.
+  const [focusRefetch, setFocusRefetch] = useState(false);
   const { currentData, error, isLoading, isFetching, refetch } =
-    useGetQuotationQuery(id, { pollingInterval: pollMs });
+    useGetQuotationQuery(id, {
+      pollingInterval: pollMs,
+      refetchOnFocus: focusRefetch,
+    });
   const wantedPoll = currentData?.sending ? POLL_MS : 0;
   if (wantedPoll !== pollMs) setPollMs(wantedPoll);
+  const wantedFocus = currentData ? currentData.status !== "DRAFT" : false;
+  if (wantedFocus !== focusRefetch) setFocusRefetch(wantedFocus);
   const missing =
     isApiError(error) && (error.status === 404 || error.status === 400);
   const quotation = currentData;
@@ -146,7 +155,12 @@ export function QuotationDetailView({ id }: { id: string }) {
                 onReload={() => void refetch()}
               />
             ) : (
-              <QuotationReadOnly quotation={quotation} />
+              <div className="grid min-w-0 gap-8">
+                {quotation.status === "SENT" || quotation.status === "ACCEPTED" ? (
+                  <QuotationOnlineSection quotation={quotation} actions={actions} />
+                ) : null}
+                <QuotationReadOnly quotation={quotation} />
+              </div>
             )}
           </ContentSurface>
         </>

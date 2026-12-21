@@ -6,7 +6,7 @@ import {
   Pdf01Icon,
   Xls01Icon,
 } from "@hugeicons/core-free-icons";
-import { ATTACHMENT_MAX_BYTES } from "@/lib/constants";
+import { ATTACHMENT_MAX_BYTES, SIGNED_COPY_MAX_BYTES } from "@/lib/constants";
 
 type HugeIcon = typeof File02Icon;
 
@@ -98,4 +98,17 @@ export function splitFileName(name: string): { base: string; ext: string } {
   return dot <= 0
     ? { base: name, ext: "" }
     : { base: name.slice(0, dot), ext: name.slice(dot + 1) };
+}
+
+export const SIGNED_COPY_ACCEPT =
+  "application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png";
+export const SIGNED_COPY_TYPE_MESSAGE = "Use a PDF, JPG or PNG file";
+
+/** The first problem with a signed copy before it is sent, or null. PDF, JPG and PNG up to 10 MB. */
+export function checkSignedCopy(file: File): string | null {
+  if (file.size === 0) return FILE_EMPTY_MESSAGE;
+  if (file.size > SIGNED_COPY_MAX_BYTES) return FILE_SIZE_MESSAGE;
+  if (!["pdf", "jpg", "jpeg", "png"].includes(fileExtension(file.name)))
+    return SIGNED_COPY_TYPE_MESSAGE;
+  return null;
 }

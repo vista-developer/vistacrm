@@ -11,6 +11,7 @@ import {
   UpdateQuotationDto,
 } from './quotation-fields.dto';
 import { ListQuotationsDto } from './list-quotations.dto';
+import { AcceptQuotationDto } from '../online/dto/accept-quotation.dto';
 import { CompanySettingsDto } from '../../settings/dto/company-settings.dto';
 import { QuotationSettingsDto } from '../../settings/dto/quotation-settings.dto';
 
@@ -710,4 +711,93 @@ describe('CompanySettingsDto', () => {
       ).toBeUndefined();
     },
   );
+});
+
+describe('SendQuotationDto includeLink (plan 19b)', () => {
+  const send = {
+    contactIds: [ID],
+    subject: 'Quotation',
+    message: 'Please see attached',
+  };
+
+  it('is optional and boolean', async () => {
+    expect(await errorsOf(SendQuotationDto, send)).toEqual({});
+    expect(
+      await errorsOf(SendQuotationDto, { ...send, includeLink: false }),
+    ).toEqual({});
+    expect(
+      (await errorsOf(SendQuotationDto, { ...send, includeLink: 'yes' }))
+        .includeLink,
+    ).toBeDefined();
+  });
+});
+
+describe('AcceptQuotationDto (plan 19b, 4.4)', () => {
+  const ok = {
+    name: 'Sara Khan',
+    agree: true,
+    strokes: [[10, 10, 60, 40]],
+  };
+
+  it('accepts a name, the ticked box and strokes', async () => {
+    expect(await errorsOf(AcceptQuotationDto, ok)).toEqual({});
+    expect(
+      await errorsOf(AcceptQuotationDto, { ...ok, jobTitle: 'Manager' }),
+    ).toEqual({});
+  });
+
+  it('collapses spaces and drops hidden characters in the name and job title', () => {
+    const dto = plainToInstance(AcceptQuotationDto, {
+      ...ok,
+      name: '  Sara \u202E  Khan\u0000 ',
+      jobTitle: '   ',
+    });
+    expect(dto.name).toBe('Sara Khan');
+    expect(dto.jobTitle).toBeNull();
+  });
+
+  it('refuses a name under 2 or over 120 characters', async () => {
+    expect(
+      (await errorsOf(AcceptQuotationDto, { ...ok, name: 'S' })).name,
+    ).toBeDefined();
+    expect(
+      (await errorsOf(AcceptQuotationDto, { ...ok, name: 'x'.repeat(121) }))
+        .name,
+    ).toBeDefined();
+    expect(
+      (await errorsOf(AcceptQuotationDto, { ...ok, name: undefined })).name,
+    ).toBeDefined();
+  });
+
+  it('refuses a job title over 120 characters', async () => {
+    expect(
+      (await errorsOf(AcceptQuotationDto, { ...ok, jobTitle: 'x'.repeat(121) }))
+        .jobTitle,
+    ).toBeDefined();
+  });
+
+  it('needs the box ticked, with a plain message', async () => {
+    for (const agree of [false, 'true', undefined, 1]) {
+      expect(
+        (await errorsOf(AcceptQuotationDto, { ...ok, agree })).agree,
+      ).toEqual(['Tick the box to accept']);
+    }
+  });
+
+  it('needs 1 to 60 strokes in a list', async () => {
+    expect(
+      (await errorsOf(AcceptQuotationDto, { ...ok, strokes: [] })).strokes,
+    ).toBeDefined();
+    expect(
+      (await errorsOf(AcceptQuotationDto, { ...ok, strokes: 'x' })).strokes,
+    ).toBeDefined();
+    expect(
+      (
+        await errorsOf(AcceptQuotationDto, {
+          ...ok,
+          strokes: Array.from({ length: 61 }, () => [1, 2]),
+        })
+      ).strokes,
+    ).toBeDefined();
+  });
 });

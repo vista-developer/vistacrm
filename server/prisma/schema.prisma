@@ -85,6 +85,9 @@ model Company {
   brandImages          BrandImage[]
   quotationTemplates   QuotationTemplate[]
   quotationImages      QuotationImage[]
+  quotationLinks       QuotationLink[]
+  quotationSignatures  QuotationSignature[]
+  quotationSignedFiles QuotationSignedFile[]
 }
 
 model CompanyRole {
@@ -149,41 +152,44 @@ model User {
   createdAt          DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
 
-  company                   Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  companyRole               CompanyRole          @relation(fields: [companyRoleId], references: [id], onDelete: Restrict)
-  team                      Team?                @relation("TeamMembers", fields: [teamId], references: [id], onDelete: SetNull)
-  reportingManager          User?                @relation("UserReportingManager", fields: [reportingManagerId], references: [id], onDelete: Restrict)
-  directReports             User[]               @relation("UserReportingManager")
-  managedTeams              Team[]               @relation("TeamManager")
-  refreshSessions           RefreshSession[]
-  passwordResetTokens       PasswordResetToken[]
-  ownedAccounts             Account[]            @relation("AccountOwner")
-  createdAccounts           Account[]            @relation("AccountCreator")
-  ownedContacts             Contact[]            @relation("ContactOwner")
-  createdContacts           Contact[]            @relation("ContactCreator")
-  createdTags               Tag[]                @relation("TagCreator")
-  auditActions              AuditLog[]           @relation("AuditActor")
-  createdLeadSources        LeadSource[]         @relation("LeadSourceCreator")
-  ownedLeads                Lead[]               @relation("LeadOwner")
-  createdLeads              Lead[]               @relation("LeadCreator")
-  activities                Activity[]           @relation("ActivityAuthor")
-  uploadedAttachments       Attachment[]         @relation("AttachmentUploader")
-  ownedDeals                Deal[]               @relation("DealOwner")
-  createdDeals              Deal[]               @relation("DealCreator")
-  dealStageChanges          DealStageHistory[]   @relation("DealStageChanger")
-  assignedFollowUps         FollowUp[]           @relation("FollowUpAssignee")
-  createdFollowUps          FollowUp[]           @relation("FollowUpCreator")
-  closedFollowUps           FollowUp[]           @relation("FollowUpCloser")
-  createdReminderRules      ReminderRule[]       @relation("ReminderRuleCreator")
-  reminderEvents            ReminderEvent[]      @relation("ReminderRecipient")
-  notifications             Notification[]       @relation("NotificationUser")
-  createdServices           Service[]            @relation("ServiceCreator")
-  createdServicePackages    ServicePackage[]     @relation("ServicePackageCreator")
-  createdQuotations         Quotation[]          @relation("QuotationCreator")
-  sentQuotations            Quotation[]          @relation("QuotationSender")
-  decidedQuotations         Quotation[]          @relation("QuotationDecider")
-  createdBrandImages        BrandImage[]         @relation("BrandImageCreator")
-  createdQuotationTemplates QuotationTemplate[]  @relation("QuotationTemplateCreator")
+  company                      Company               @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  companyRole                  CompanyRole           @relation(fields: [companyRoleId], references: [id], onDelete: Restrict)
+  team                         Team?                 @relation("TeamMembers", fields: [teamId], references: [id], onDelete: SetNull)
+  reportingManager             User?                 @relation("UserReportingManager", fields: [reportingManagerId], references: [id], onDelete: Restrict)
+  directReports                User[]                @relation("UserReportingManager")
+  managedTeams                 Team[]                @relation("TeamManager")
+  refreshSessions              RefreshSession[]
+  passwordResetTokens          PasswordResetToken[]
+  ownedAccounts                Account[]             @relation("AccountOwner")
+  createdAccounts              Account[]             @relation("AccountCreator")
+  ownedContacts                Contact[]             @relation("ContactOwner")
+  createdContacts              Contact[]             @relation("ContactCreator")
+  createdTags                  Tag[]                 @relation("TagCreator")
+  auditActions                 AuditLog[]            @relation("AuditActor")
+  createdLeadSources           LeadSource[]          @relation("LeadSourceCreator")
+  ownedLeads                   Lead[]                @relation("LeadOwner")
+  createdLeads                 Lead[]                @relation("LeadCreator")
+  activities                   Activity[]            @relation("ActivityAuthor")
+  uploadedAttachments          Attachment[]          @relation("AttachmentUploader")
+  ownedDeals                   Deal[]                @relation("DealOwner")
+  createdDeals                 Deal[]                @relation("DealCreator")
+  dealStageChanges             DealStageHistory[]    @relation("DealStageChanger")
+  assignedFollowUps            FollowUp[]            @relation("FollowUpAssignee")
+  createdFollowUps             FollowUp[]            @relation("FollowUpCreator")
+  closedFollowUps              FollowUp[]            @relation("FollowUpCloser")
+  createdReminderRules         ReminderRule[]        @relation("ReminderRuleCreator")
+  reminderEvents               ReminderEvent[]       @relation("ReminderRecipient")
+  notifications                Notification[]        @relation("NotificationUser")
+  createdServices              Service[]             @relation("ServiceCreator")
+  createdServicePackages       ServicePackage[]      @relation("ServicePackageCreator")
+  createdQuotations            Quotation[]           @relation("QuotationCreator")
+  sentQuotations               Quotation[]           @relation("QuotationSender")
+  decidedQuotations            Quotation[]           @relation("QuotationDecider")
+  createdQuotationLinks        QuotationLink[]       @relation("QuotationLinkCreator")
+  revokedQuotationLinks        QuotationLink[]       @relation("QuotationLinkRevoker")
+  uploadedQuotationSignedFiles QuotationSignedFile[] @relation("QuotationSignedFileUploader")
+  createdBrandImages           BrandImage[]          @relation("BrandImageCreator")
+  createdQuotationTemplates    QuotationTemplate[]   @relation("QuotationTemplateCreator")
 
   @@index([companyId, isActive])
   @@index([companyRoleId])
@@ -790,14 +796,15 @@ model DealStageHistory {
   // Null on the first row, written when the deal is created.
   fromStageId String?  @db.Uuid
   toStageId   String   @db.Uuid
-  changedById String   @db.Uuid
+  // Null: the client moved the deal by accepting a quotation online.
+  changedById String?  @db.Uuid
   changedAt   DateTime @default(now()) @db.Timestamptz(3)
 
   company   Company        @relation(fields: [companyId], references: [id], onDelete: Restrict)
   deal      Deal           @relation(fields: [dealId], references: [id], onDelete: Restrict)
   fromStage PipelineStage? @relation("DealStageFrom", fields: [fromStageId], references: [id], onDelete: Restrict)
   toStage   PipelineStage  @relation("DealStageTo", fields: [toStageId], references: [id], onDelete: Restrict)
-  changedBy User           @relation("DealStageChanger", fields: [changedById], references: [id], onDelete: Restrict)
+  changedBy User?          @relation("DealStageChanger", fields: [changedById], references: [id], onDelete: Restrict)
 
   @@index([dealId, changedAt])
   @@index([companyId, changedAt])
@@ -953,6 +960,7 @@ enum NotificationKind {
   FOLLOW_UP_DUE
   QUOTATION_EXPIRY
   QUOTATION_NO_RESPONSE
+  QUOTATION_ACCEPTED
 }
 
 // CHECK constraints (timing fields, non-empty lists, versions) are raw SQL in the migration.
@@ -1222,63 +1230,68 @@ model NumberSequence {
 // (trigger "Quotation_frozen"). CHECKs, partial unique indexes (one ACCEPTED, one DRAFT per deal)
 // and the triggers are raw SQL in the migration. No ownerId: scope follows the deal's owner.
 model Quotation {
-  id              String          @id @default(uuid()) @db.Uuid
-  companyId       String          @db.Uuid
-  dealId          String          @db.Uuid
+  id              String                    @id @default(uuid()) @db.Uuid
+  companyId       String                    @db.Uuid
+  dealId          String                    @db.Uuid
   // "QT-2026-0001": shared by every version of the series; allocated with version 1.
   number          String
   version         Int
-  status          QuotationStatus @default(DRAFT)
-  currency        String          @db.Char(3)
+  status          QuotationStatus           @default(DRAFT)
+  currency        String                    @db.Char(3)
   billingInterval BillingInterval
-  validUntil      DateTime        @db.Date
+  validUntil      DateTime                  @db.Date
   // "Attention: <name>", prefilled from the deal's primary contact; a copy, no FK.
   attentionName   String?
   // Plain-text terms of versions sent before 19a; drafts and newer versions use content (CHECK: not both).
   terms           String?
-  templateId      String?         @db.Uuid
+  templateId      String?                   @db.Uuid
   // QuotationContent (plan 19a 4.3). Null only on versions sent before 19a.
   content         Json?
   // The stored HTML of a version sent after 19a.
-  htmlStorageKey  String?         @unique
+  htmlStorageKey  String?                   @unique
   // The VAT rate used by every line (percent). Refreshed on every draft save, frozen when sent.
-  vatRate         Decimal         @db.Decimal(5, 2)
+  vatRate         Decimal                   @db.Decimal(5, 2)
   // Server totals: sums of the lines. total = subtotal + vatAmount (CHECK).
-  subtotal        Decimal         @db.Decimal(14, 2)
-  discountTotal   Decimal         @db.Decimal(14, 2)
-  vatAmount       Decimal         @db.Decimal(14, 2)
-  total           Decimal         @db.Decimal(14, 2)
+  subtotal        Decimal                   @db.Decimal(14, 2)
+  discountTotal   Decimal                   @db.Decimal(14, 2)
+  vatAmount       Decimal                   @db.Decimal(14, 2)
+  total           Decimal                   @db.Decimal(14, 2)
   // The version this one was revised from; null on version 1.
-  revisedFromId   String?         @unique @db.Uuid
-  createdById     String          @db.Uuid
+  revisedFromId   String?                   @unique @db.Uuid
+  createdById     String                    @db.Uuid
   // Send lease: set while the PDF is rendered and the email goes out.
-  sendStartedAt   DateTime?       @db.Timestamptz(3)
-  sentAt          DateTime?       @db.Timestamptz(3)
-  sentById        String?         @db.Uuid
+  sendStartedAt   DateTime?                 @db.Timestamptz(3)
+  sentAt          DateTime?                 @db.Timestamptz(3)
+  sentById        String?                   @db.Uuid
   // false: marked as sent by hand (no email from the app).
   sentByEmail     Boolean?
   // The stored PDF of the sent version. Null while DRAFT.
-  pdfStorageKey   String?         @unique
+  pdfStorageKey   String?                   @unique
   // ACCEPTED or REJECTED
-  decidedAt       DateTime?       @db.Timestamptz(3)
-  decidedById     String?         @db.Uuid
+  decidedAt       DateTime?                 @db.Timestamptz(3)
+  // Set exactly when decidedAt is. decidedById is set only for STAFF (CHECK).
+  decidedVia      QuotationDecisionChannel?
+  decidedById     String?                   @db.Uuid
   decisionNote    String?
-  expiredAt       DateTime?       @db.Timestamptz(3)
-  supersededAt    DateTime?       @db.Timestamptz(3)
-  createdAt       DateTime        @default(now()) @db.Timestamptz(3)
-  updatedAt       DateTime        @updatedAt @db.Timestamptz(3)
+  expiredAt       DateTime?                 @db.Timestamptz(3)
+  supersededAt    DateTime?                 @db.Timestamptz(3)
+  createdAt       DateTime                  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime                  @updatedAt @db.Timestamptz(3)
 
-  company        Company            @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  deal           Deal               @relation(fields: [dealId], references: [id], onDelete: Restrict)
-  revisedFrom    Quotation?         @relation("QuotationRevision", fields: [revisedFromId], references: [id], onDelete: Restrict)
-  revisedTo      Quotation?         @relation("QuotationRevision")
-  createdBy      User               @relation("QuotationCreator", fields: [createdById], references: [id], onDelete: Restrict)
-  sentBy         User?              @relation("QuotationSender", fields: [sentById], references: [id], onDelete: Restrict)
-  decidedBy      User?              @relation("QuotationDecider", fields: [decidedById], references: [id], onDelete: Restrict)
-  template       QuotationTemplate? @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  company        Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  deal           Deal                 @relation(fields: [dealId], references: [id], onDelete: Restrict)
+  revisedFrom    Quotation?           @relation("QuotationRevision", fields: [revisedFromId], references: [id], onDelete: Restrict)
+  revisedTo      Quotation?           @relation("QuotationRevision")
+  createdBy      User                 @relation("QuotationCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  sentBy         User?                @relation("QuotationSender", fields: [sentById], references: [id], onDelete: Restrict)
+  decidedBy      User?                @relation("QuotationDecider", fields: [decidedById], references: [id], onDelete: Restrict)
+  template       QuotationTemplate?   @relation(fields: [templateId], references: [id], onDelete: Restrict)
   items          QuotationItem[]
   images         QuotationImage[]
   reminderEvents ReminderEvent[]
+  links          QuotationLink[]
+  signature      QuotationSignature?
+  signedFile     QuotationSignedFile?
 
   @@unique([dealId, version])
   @@unique([companyId, number, version])
@@ -1290,6 +1303,86 @@ model Quotation {
   @@index([sentById])
   @@index([decidedById])
   @@index([templateId])
+}
+
+enum QuotationDecisionChannel {
+  // A signed-in person marked it.
+  STAFF
+  // The client signed on the public page.
+  ONLINE
+}
+
+// One row per link. The token is derived from id and LINK_SECRET and is never stored.
+// CHECK ("revokedAt" and "revokedById" together) and the one-active-link partial unique index are raw SQL.
+model QuotationLink {
+  id            String    @id @default(uuid()) @db.Uuid
+  companyId     String    @db.Uuid
+  quotationId   String    @db.Uuid
+  createdById   String    @db.Uuid
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  firstOpenedAt DateTime? @db.Timestamptz(3)
+  revokedAt     DateTime? @db.Timestamptz(3)
+  revokedById   String?   @db.Uuid
+
+  company    Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  // Cascade only ever matters for a draft whose first send failed.
+  quotation  Quotation            @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  createdBy  User                 @relation("QuotationLinkCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  revokedBy  User?                @relation("QuotationLinkRevoker", fields: [revokedById], references: [id], onDelete: Restrict)
+  signatures QuotationSignature[]
+
+  @@index([quotationId])
+  @@index([companyId])
+  @@index([createdById])
+  @@index([revokedById])
+}
+
+// Append-only except signedPdfStorageKey, which is set once (trigger "QuotationSignature_frozen").
+model QuotationSignature {
+  id                  String   @id @default(uuid()) @db.Uuid
+  companyId           String   @db.Uuid
+  quotationId         String   @unique @db.Uuid
+  linkId              String   @db.Uuid
+  signerName          String
+  signerJobTitle      String?
+  // [[x,y,x,y,...], ...] integers in a 600 x 200 box.
+  strokes             Json
+  // The exact sentence the client ticked.
+  statement           String
+  ipAddress           String?
+  userAgent           String?
+  // SHA-256 of the stored PDF and HTML at the moment of signing.
+  pdfSha256           String
+  htmlSha256          String
+  signedAt            DateTime @db.Timestamptz(3)
+  signedPdfStorageKey String?  @unique
+
+  company   Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  quotation Quotation     @relation(fields: [quotationId], references: [id], onDelete: Restrict)
+  link      QuotationLink @relation(fields: [linkId], references: [id], onDelete: Restrict)
+
+  @@index([companyId])
+  @@index([linkId])
+}
+
+// The paper copy staff upload for an acceptance they recorded themselves.
+model QuotationSignedFile {
+  id           String   @id @default(uuid()) @db.Uuid
+  companyId    String   @db.Uuid
+  quotationId  String   @unique @db.Uuid
+  storageKey   String   @unique
+  fileName     String
+  contentType  String
+  byteSize     Int
+  uploadedById String   @db.Uuid
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+
+  company    Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  quotation  Quotation @relation(fields: [quotationId], references: [id], onDelete: Restrict)
+  uploadedBy User      @relation("QuotationSignedFileUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+
+  @@index([companyId])
+  @@index([uploadedById])
 }
 
 model QuotationItem {

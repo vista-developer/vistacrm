@@ -576,7 +576,7 @@ export class DealsService implements OwnedRecords, RecordAccess, OnModuleInit {
   async moveToAwaitingPayment(
     tx: Prisma.TransactionClient,
     companyId: string,
-    actorId: string,
+    actorId: string | null,
     dealId: string,
   ): Promise<void> {
     const deal = await tx.deal.findFirst({
