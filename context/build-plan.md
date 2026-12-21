@@ -150,7 +150,7 @@ Implementation order: Database schema → Auth → Roles & permissions → Users
 - Customer link, typed name plus drawn signature with an audit trail, offline signed upload on Accept (developer decision, 2026-12-19).
 - Stripe hosted Checkout from our own quotation page; the payment link goes out with the quotation (developer decision, 2026-12-21). This replaces "manual payment link after acceptance". The quotation link pays the first period only; later periods are paid through proforma invoices (feature 20). No Stripe subscription.
 - Built in two parts, each with its own migration, manual test and commit. Part A: link, public page, online signature, signed PDF, offline signed copy, no Stripe. Part B: Stripe payment on top of Part A.
-- [~] In progress. Part A done (committed `00ef454`, 2026-12-21; the developer replied "commit and start Stripe"). Part B (Stripe) in progress since 2026-12-21. Part A records: `progress-tracker.md` (2026-12-21, Feature 19b Part A). Plan: `context/plans/19b-online-quotation-and-payment.md`.
+- [x] Done (2026-12-21). Part A done (committed `00ef454`, 2026-12-21; the developer replied "commit and start Stripe"). Part B (Stripe) built and committed as `6bb3c10` (2026-12-21); the developer's test with a Stripe sandbox worked (no per-item results). The invariant-reviewer reported one blocker and 6 should-fix; all fixed and confirmed closed in a second pass. Server and client builds pass. Part A records: `progress-tracker.md` (2026-12-21, Feature 19b Part A). Part B records: `progress-tracker.md` (2026-12-21, Feature 19b Part B). Plan: `context/plans/19b-online-quotation-and-payment.md`.
 
 ### 20 Proforma Invoices
 - From quotation or deal, own numbering, PDF, send

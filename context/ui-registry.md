@@ -3392,6 +3392,74 @@ Last updated: 2026-12-21
 
 **Pattern notes:** The layout for the pages a client opens from an email or WhatsApp, outside `(protected)`. Metadata: title "Quotation" (no number, client name or company), `robots` noindex and nofollow, `referrer: no-referrer`. Keep it free of anything from `(protected)` and of `PermissionGate`. The page headers for `/q` are set in `client/next.config.ts`. The payment return page (`/q/return`) comes with 19b Part B.
 
+### PaymentStatusBadge
+
+Files: `client/src/components/quotations/PaymentStatusBadge.tsx`
+Last updated: 2026-12-21
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `Badge` with `w-fit`; Paid `bg-stage-won text-stage-foreground`, Payment processing `bg-lead-atc text-lead-foreground`; the Test badge is `Badge variant="outline"` |
+| Primary text | Label "Paid" or "Payment processing" (inherits the badge text colour) |
+| Secondary text | "Test" badge text, shown only for a test payment |
+| Spacing | Badge defaults; icon `data-icon="inline-start"` |
+| Interactive states | None; the badge is not a control |
+| Feedback | Label and icon together: CheckmarkCircle02Icon (Paid), Clock01Icon (processing); icons `aria-hidden`. Renders nothing without a payment |
+| Accent | Solid fill: `--stage-won` for Paid, `--lead-atc` for processing |
+
+**Pattern notes:** Shown beside a quotation's status in the list, on the deal's Quotations tab and on the quotation page. Anything other than PAID shows "Payment processing", so the label never says paid early. Keep the label and icon, because colour is never the only signal. Do not add a payment colour anywhere else.
+
+### OnlinePaymentList
+
+Files: `client/src/components/quotations/OnlinePaymentList.tsx`
+Last updated: 2026-12-21
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None; rows `divide-y divide-border/60` in a `ul` |
+| Primary text | Status label with its icon (`PAYMENT_STATUS_LABEL`), `font-medium`; amount `font-medium tabular-nums` |
+| Secondary text | Date and time `text-muted-foreground` (company time zone); reference `break-all text-muted-foreground`; refund footnote `text-xs text-muted-foreground` |
+| Spacing | Rows `grid gap-2 py-2`; row line `flex flex-wrap items-center gap-x-3 gap-y-1 text-sm` |
+| Interactive states | "Show earlier attempts (n)" is `ghost sm` with `aria-expanded`, shown for attempts that took no money (open, failed, not completed); the copy button for the reference is `ghost icon-xs` with `aria-label="Copy payment reference"` |
+| Feedback | An issue shows as a destructive `Alert` with `PAYMENT_ISSUE_TEXT`; copy success and failure are toasts; the list is `aria-label="Online payments"` (earlier: "Earlier payment attempts") |
+| Accent | Test badge `Badge variant="outline"` |
+
+**Pattern notes:** The payment attempts of one quotation, newest first, drawn under the online section. It renders nothing with no payments. The amount shown for a paid row is the amount received when it differs from the quoted one, so the issue is visible. The footnote says refunds are made in the Stripe dashboard, which this list does not show. Do not add refund or retry actions here.
+
+### PayPanel and usePaymentCheck
+
+Files: `client/src/components/public-quotation/PayPanel.tsx`, `client/src/components/public-quotation/usePaymentCheck.ts`
+Last updated: 2026-12-21
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `section` `rounded-2xl bg-card text-card-foreground ring-1 ring-foreground/10`, `p-5 sm:p-6`, `id="pay"` |
+| Primary text | `h2` `text-lg font-semibold`: "Pay online", "Payment being confirmed" or "Payment received" |
+| Secondary text | "You pay on Stripe's secure page. We never see your card details." `text-sm text-muted-foreground`; bank transfer line with `SellerContact` |
+| Spacing | `grid gap-4` (inside: `grid gap-3` for the pay step) |
+| Interactive states | Pay button `size="lg"`, full width below `sm` (`h-auto min-h-10 whitespace-normal`), label "Pay <amount> <period>"; disabled while starting, leaving or checking. The browser only sends the client to the Checkout URL, and only when it is https |
+| Feedback | Test payment: `Alert role="status"` "Test payment. No money is taken."; checking, timed-out and "Nothing was paid. You can try again." are `role="status"` paragraphs; a start failure in an `aria-live="polite"` destructive `Alert`; "Paid on <date>. Thank you." and "Your payment is being confirmed." `role="status"` |
+| Accent | Paid check `text-stage-won` |
+
+**Pattern notes:** The payment step of the public quotation page, under the acceptance. It renders nothing when payments are off or after the client has accepted in person (`OFF`, `AFTER_ACCEPT`). The button never says "paid": the server decides the state, and the return page only reports what it found. `usePaymentCheck` polls the server every 3 seconds for one minute after the client returns with `?result=done`, and stops early once the server says paid. Polling only watches; the signed webhook settles the payment. A Back-button restore (`pageshow`) refreshes the page and clears "opening". Use these two together, and keep the amount from the server.
+
+### View and icon-only download (signed copies)
+
+Files: `client/src/components/quotations/QuotationOnlineSection.tsx` (the pair; preview through `FilePreviewDialog`, opened by `useQuotationActions.viewSigned`)
+Last updated: 2026-12-21
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `Button variant="outline"`; the icon-only button is `size="icon"` |
+| Primary text | "View" (`Button`, with ViewIcon as `data-icon="inline-start"`) |
+| Secondary text | "Opening…" while the preview is being made |
+| Spacing | Group `flex flex-wrap gap-2`, the "Add signed copy" or "Replace signed copy" button beside them |
+| Interactive states | View is disabled while either the view or the download is running. Icon-only button: `aria-label="Download signed copy"`, disabled while either is running, Download04Icon, with a `Tooltip` "Download signed copy" |
+| Feedback | The pair shows only when there is a signature or a signed copy. The preview is `FilePreviewDialog` (PDF or image); a download is the signed PDF or the uploaded copy, with its file name |
+| Accent | Outline only |
+
+**Pattern notes:** The View button and the icon-only download are a pair for the signed copy of an accepted quotation. Keep the label on View and the `aria-label` and tooltip on the icon, so the icon has a name. Do not make the download a second text button, because the pair would stop fitting on a phone. The viewer is `FilePreviewDialog`, not a new dialog; the object URL is made and revoked by the caller.
+
 ## Planned patterns (register when built)
 
 - `StatusBadge` — maps lead/deal/task state to `status-*` tokens

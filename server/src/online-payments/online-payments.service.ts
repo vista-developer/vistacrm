@@ -299,6 +299,8 @@ export class OnlinePaymentsService implements OnModuleInit {
         return null;
       case 'UNAVAILABLE':
         await this.closeQuietly(row.id, session.id);
+        // The same key would replay this closed session; a later start needs a new row.
+        await this.failUnstarted(row.id);
         throw new ConflictException(MSG_UNAVAILABLE);
       default: {
         const unreachable: never = saved;
