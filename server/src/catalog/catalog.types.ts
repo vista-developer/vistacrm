@@ -30,7 +30,12 @@ export type ServiceItem = {
   archivedAt: string | null;
   version: number;
   updatedAt: string;
-  usage: { packages: number; deals: number; quotations: number };
+  usage: {
+    packages: number;
+    deals: number;
+    quotations: number;
+    proformas: number;
+  };
   actions: { edit: boolean; archive: boolean; delete: boolean };
 };
 
@@ -60,7 +65,7 @@ export type ServicePackageItem = {
   archivedAt: string | null;
   version: number;
   updatedAt: string;
-  usage: { deals: number; quotations: number };
+  usage: { deals: number; quotations: number; proformas: number };
   actions: { edit: boolean; archive: boolean; delete: boolean };
 };
 

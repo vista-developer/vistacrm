@@ -42,16 +42,18 @@ const LINK_LABEL = 'View and accept';
 const LINK_LABEL_PAY = 'View, accept and pay';
 
 /**
- * Plain text and escaped HTML of the staff message. With a link (plan 19b) a
- * button and the plain URL follow the message, in both parts.
+ * Plain text and escaped HTML of a staff message that carries a document
+ * (plan 19, 5.5; plan 20, 5.5). With a link (plan 19b) a button with the given
+ * label and the plain URL follow the message, in both parts. The footer line
+ * is the product name unless the caller names another.
  */
-export function quotationEmail(
+export function documentEmail(
   subject: string,
   message: string,
-  link: string | null = null,
-  payOnline = false,
+  link: string | null,
+  label: string,
+  footer: string = BRAND_NAME,
 ): { subject: string; text: string; html: string } {
-  const label = payOnline ? LINK_LABEL_PAY : LINK_LABEL;
   const text = message.replace(/\r\n/g, '\n');
   const html = text
     .split('\n\n')
@@ -66,7 +68,22 @@ export function quotationEmail(
       : `\n<p><a href="${escapeHtml(link)}" style="display:inline-block;padding:10px 18px;background:#1d4ed8;color:#ffffff;text-decoration:none;border-radius:6px">${label}</a></p>\n<p style="color:#666666;font-size:12px">Or open this address: ${escapeHtml(link)}</p>`;
   return {
     subject,
-    text: `${text}${textLink}\n\n--\n${BRAND_NAME}`,
-    html: `${html}${htmlLink}\n<p style="color:#666666">${escapeHtml(BRAND_NAME)}</p>`,
+    text: `${text}${textLink}\n\n--\n${footer}`,
+    html: `${html}${htmlLink}\n<p style="color:#666666">${escapeHtml(footer)}</p>`,
   };
+}
+
+/** The quotation email: the same message with the quotation's button labels. */
+export function quotationEmail(
+  subject: string,
+  message: string,
+  link: string | null = null,
+  payOnline = false,
+): { subject: string; text: string; html: string } {
+  return documentEmail(
+    subject,
+    message,
+    link,
+    payOnline ? LINK_LABEL_PAY : LINK_LABEL,
+  );
 }

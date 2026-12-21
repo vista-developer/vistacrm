@@ -148,7 +148,7 @@ function totalsBlock(view: DocumentView): SafeHtml {
       <span>Total amount</span><span>${money(totals.total, currency)}</span>
     </div>
     ${
-      period === null
+      period === null || view.heading !== undefined
         ? ''
         : html`<div class="note">All prices are ${period}.</div>`
     }

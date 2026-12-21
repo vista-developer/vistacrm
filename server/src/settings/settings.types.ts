@@ -28,6 +28,31 @@ export type QuotationSettingsRead = {
   updatedAt: string | null;
 };
 
+/** The PROFORMAS setting as the settings page reads it (plan 20, 4.5), before the number preview. */
+export type ProformaSettingsRead = {
+  prefix: string;
+  numberPattern: string;
+  sequenceDigits: number;
+  resetEvery: 'YEAR' | 'MONTH' | 'NEVER';
+  dueDays: number;
+  emailSubject: string;
+  emailMessage: string;
+  /** Null until the first save. */
+  updatedAt: string | null;
+};
+
+/** The bank details a proforma prints (plan 20, 4.5). Mirrored in client/src/types/index.ts. */
+export type CompanyBank = {
+  bank: {
+    accountName: string;
+    bankName: string;
+    iban: string;
+    swift: string | null;
+  } | null;
+  /** Null until the first save. */
+  updatedAt: string | null;
+};
+
 /** The logo as the API shows it: never the storage key. */
 export type LogoInfo = {
   contentType: 'image/png' | 'image/jpeg';

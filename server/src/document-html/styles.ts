@@ -14,6 +14,7 @@
  */
 import { assertColor, INK, readableOn } from './colors';
 import { fontToken } from './assets';
+import { PROFORMA_CSS } from './proforma-blocks';
 
 /** Just enough margin for the page number box to exist; too thin to see. */
 const PAGE_BOTTOM_MM = 0.1;
@@ -42,6 +43,8 @@ export function buildStyles(input: {
   hasStrip: boolean;
   /** Lines of contact details in the footer; 0 when there are none. */
   contactLines: number;
+  /** Adds the proforma heading and payment rules; false leaves the quotation CSS as it was. */
+  proforma?: boolean;
 }): string {
   const primary = assertColor(input.primaryColor);
   const accent = assertColor(input.accentColor);
@@ -171,5 +174,5 @@ table.data .inc { color: #555555; font-size: 8pt; }
   .sp-h, .sp-f { height: 4mm; }
   .page-body { padding-top: 4mm; }
 }
-`;
+${input.proforma === true ? PROFORMA_CSS : ''}`;
 }

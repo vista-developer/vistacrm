@@ -5,10 +5,10 @@ import {
   assertCanEdit,
   assertCanRevise,
   assertCanSend,
-  leaseActive,
   quotationActions,
   type QuotationFacts,
 } from './quotation-status';
+import { leaseActive } from '../sales-documents/lease';
 
 const TODAY = '2026-12-19';
 const ALL = { create: true, edit: true, delete: true, send: true };

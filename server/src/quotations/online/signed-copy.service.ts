@@ -45,7 +45,7 @@ import { assertCanAddSignedCopy } from '../quotation-status';
 import { MSG_NOT_SIGNED_ONLINE } from './public-state';
 import type { PublicFile } from './public.types';
 import { parseStrokes, strokesPath } from './signature-strokes';
-import { readStoredFile } from './stored-read';
+import { readStoredFile } from '../../sales-documents/stored-read';
 
 const MSG_NOT_FOUND = 'Quotation not found';
 const MSG_NO_COPY = 'There is no signed copy';

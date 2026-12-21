@@ -16,6 +16,7 @@ import { ConversionModule } from './conversion/conversion.module';
 import { DealsModule } from './deals/deals.module';
 import { FollowUpsModule } from './follow-ups/follow-ups.module';
 import { QuotationsModule } from './quotations/quotations.module';
+import { ProformasModule } from './proformas/proformas.module';
 import { QuotationTemplatesModule } from './quotation-templates/quotation-templates.module';
 import { BrandingModule } from './branding/branding.module';
 import { LeadsModule } from './leads/leads.module';
@@ -54,6 +55,7 @@ import { UsersModule } from './users/users.module';
     QuotationTemplatesModule,
     OnlinePaymentsModule,
     QuotationsModule,
+    ProformasModule,
     OwnershipModule,
     NotificationsModule,
     RemindersModule,

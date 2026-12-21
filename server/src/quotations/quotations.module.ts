@@ -13,6 +13,7 @@ import { MailModule } from '../mail/mail.module';
 import { PdfModule } from '../pdf/pdf.module';
 import { QuotationTemplatesModule } from '../quotation-templates/quotation-templates.module';
 import { RemindersModule } from '../reminders/reminders.module';
+import { SalesDocumentsModule } from '../sales-documents/sales-documents.module';
 import { SettingsModule } from '../settings/settings.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { OnlinePaymentsModule } from '../online-payments/online-payments.module';
@@ -22,7 +23,7 @@ import { CLIENT_URL } from '../auth/auth.tokens';
 import { validateEnv } from '../common/config/env';
 import { PublicThrottlerGuard } from '../common/guards/public-throttler.guard';
 import { LINK_SECRET } from './online/online.tokens';
-import { publicHeaders } from './online/public-headers.middleware';
+import { publicHeaders } from '../sales-documents/public-headers.middleware';
 import { PublicQuotationController } from './online/public-quotation.controller';
 import { PublicQuotationService } from './online/public-quotation.service';
 import { QuotationPaymentSubject } from './online/quotation-payment.subject';
@@ -33,14 +34,17 @@ import {
   QuotationExpiryResolver,
   QuotationNoResponseResolver,
 } from './quotation-reminders.resolver';
+import { QuotationSourceService } from './quotation-source.service';
 import { QuotationsController } from './quotations.controller';
 import { QuotationsService } from './quotations.service';
 
 /**
  * Quotations (plan 19). Deals, contacts, catalog and activities are used
- * through their exported services; nothing here reads their tables. Nothing
- * imports this module except `AppModule`: the reminder engine and the catalog
- * reach it through their registries.
+ * through their exported services; nothing here reads their tables. Only
+ * `AppModule` and `ProformasModule` import this module, and the proformas
+ * module uses one read-only export, `QuotationSourceService` (plan 20, 5.1).
+ * The reminder engine and the catalog reach quotations through their
+ * registries. Quotations never import proformas.
  */
 @Module({
   imports: [
@@ -55,14 +59,17 @@ import { QuotationsService } from './quotations.service';
     PdfModule,
     QuotationTemplatesModule,
     RemindersModule,
+    SalesDocumentsModule,
     SettingsModule,
     StorageModule,
     UsersModule,
     NotificationsModule,
   ],
+  exports: [QuotationSourceService],
   controllers: [QuotationsController, PublicQuotationController],
   providers: [
     QuotationsService,
+    QuotationSourceService,
     QuotationLinksService,
     PublicQuotationService,
     SignedCopyService,

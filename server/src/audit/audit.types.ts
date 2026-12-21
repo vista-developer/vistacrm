@@ -127,6 +127,18 @@ export type QuotationValues = {
   changedSections: string[];
 };
 
+/** A proforma invoice in a payload (plan 20, 5.12). No contact names, emails or deal titles. */
+export type ProformaValues = {
+  number: string;
+  purpose: string;
+  periodStart: string | null;
+  periodEnd: string | null;
+  dueOn: string;
+  currency: string;
+  total: string;
+  lines: QuotationLineValues[];
+};
+
 /** A quotation template in a payload: settings and structure, never the text itself (plan 19a, 5.14). */
 export type QuotationTemplateValues = {
   name: string;
@@ -352,6 +364,31 @@ export type AuditPayloads = FileAuditPayloads & {
       issue: 'AMOUNT_MISMATCH' | 'DUPLICATE' | 'DEAL_CLOSED' | null;
     };
   };
+  /** Proforma invoices (plan 20, 5.12): ids, codes and figures only. */
+  'proforma.created': { after: ProformaValues };
+  'proforma.updated': {
+    before: Partial<ProformaValues>;
+    after: Partial<ProformaValues>;
+  };
+  'proforma.deleted': {
+    before: Pick<ProformaValues, 'number' | 'purpose' | 'total'>;
+  };
+  'proforma.sent': {
+    after: {
+      byEmail: boolean;
+      contactIds: string[];
+      resend: boolean;
+      total: string;
+      vatRate: string;
+    };
+  };
+  'proforma.cancelled': Record<never, never>;
+  'proforma.paid_by_hand': {
+    after: { paidOn: string; method: string; reference: string | null };
+  };
+  'proforma.paid_mark_cleared': {
+    before: { paidOn: string; method: string; reference: string | null };
+  };
   /** Quotation templates and brand images (plan 19a, 5.14). */
   'quotationtemplate.created': {
     after: Omit<QuotationTemplateValues, 'changedSections'>;
@@ -512,6 +549,13 @@ export const ACTION_ENTITY: Record<AuditAction, AuditEntity> = {
   'quotation.signed_copy_added': AuditEntity.QUOTATION,
   'quotation.payment_switched': AuditEntity.QUOTATION,
   'quotation.payment_received': AuditEntity.QUOTATION,
+  'proforma.created': AuditEntity.PROFORMA,
+  'proforma.updated': AuditEntity.PROFORMA,
+  'proforma.deleted': AuditEntity.PROFORMA,
+  'proforma.sent': AuditEntity.PROFORMA,
+  'proforma.cancelled': AuditEntity.PROFORMA,
+  'proforma.paid_by_hand': AuditEntity.PROFORMA,
+  'proforma.paid_mark_cleared': AuditEntity.PROFORMA,
   'quotationtemplate.created': AuditEntity.QUOTATION_TEMPLATE,
   'quotationtemplate.updated': AuditEntity.QUOTATION_TEMPLATE,
   'quotationtemplate.archived': AuditEntity.QUOTATION_TEMPLATE,
@@ -599,6 +643,17 @@ const QUOTATION_FIELDS: readonly string[] = [
   'serviceTitle',
   'contractPeriod',
   'changedSections',
+];
+
+const PROFORMA_FIELDS: readonly string[] = [
+  'number',
+  'purpose',
+  'periodStart',
+  'periodEnd',
+  'dueOn',
+  'currency',
+  'total',
+  'lines',
 ];
 
 const QUOTATION_TEMPLATE_FIELDS: readonly string[] = [
@@ -727,6 +782,10 @@ export const AUDIT_FIELD_ALLOW_LIST: Partial<
     'resetEvery',
     'nextSequence',
     'additionalPhones',
+    // Proforma numbering and bank details (plan 20, 5.12): only that the bank changed and its last four characters.
+    'dueDays',
+    'bank',
+    'ibanEnd',
   ],
   'followup.updated': ['type', 'dueAt', 'allDay'],
   'service.created': SERVICE_FIELDS,
@@ -751,6 +810,12 @@ export const AUDIT_FIELD_ALLOW_LIST: Partial<
     'testMode',
     'issue',
   ],
+  'proforma.created': PROFORMA_FIELDS,
+  'proforma.updated': PROFORMA_FIELDS,
+  'proforma.deleted': PROFORMA_FIELDS,
+  'proforma.sent': ['byEmail', 'contactIds', 'resend', 'total', 'vatRate'],
+  'proforma.paid_by_hand': ['paidOn', 'method', 'reference'],
+  'proforma.paid_mark_cleared': ['paidOn', 'method', 'reference'],
   'quotationtemplate.created': QUOTATION_TEMPLATE_FIELDS,
   'quotationtemplate.updated': QUOTATION_TEMPLATE_FIELDS,
   'quotationtemplate.made_default': ['previousDefaultId'],

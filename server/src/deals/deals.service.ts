@@ -446,17 +446,19 @@ export class DealsService implements OwnedRecords, RecordAccess, OnModuleInit {
    * For a new quotation: locks the deal FOR NO KEY UPDATE and returns what the
    * quotation copies. The deal must be visible under DEALS and its owner in
    * the reader's QUOTATIONS scope as well; 404 otherwise (plan 19, 5.2).
+   * Proformas pass PROFORMAS as `module` (plan 20, 5.1).
    */
   async lockForQuotation(
     tx: Prisma.TransactionClient,
     user: AuthUser,
     dealId: string,
+    module: PermissionModule = PermissionModule.QUOTATIONS,
   ): Promise<QuotationDealFacts> {
     if (!hasPermission(user, MODULE, 'view')) {
       throw new NotFoundException(MSG_NOT_FOUND);
     }
     const dealOwners = scopeUserIds(user, MODULE);
-    const quotationOwners = scopeUserIds(user, PermissionModule.QUOTATIONS);
+    const quotationOwners = scopeUserIds(user, module);
     const allowed = intersect(dealOwners, quotationOwners);
     if (allowed?.length === 0) throw new NotFoundException(MSG_NOT_FOUND);
     const facts = await this.lockQuotationFacts(
@@ -489,8 +491,9 @@ export class DealsService implements OwnedRecords, RecordAccess, OnModuleInit {
   async quotationDealRead(
     user: AuthUser,
     dealId: string,
+    module: PermissionModule = PermissionModule.QUOTATIONS,
   ): Promise<QuotationDealFacts | null> {
-    const owners = scopeUserIds(user, PermissionModule.QUOTATIONS);
+    const owners = scopeUserIds(user, module);
     if (owners?.length === 0) return null;
     return this.lockQuotationFacts(
       this.prisma,
@@ -696,6 +699,7 @@ export class DealsService implements OwnedRecords, RecordAccess, OnModuleInit {
             // to a deal (one home), so only the deal's own count.
             attachments: { where: notFromLead(ctx.leadId) },
             quotations: true,
+            proformas: true,
             followUps: {
               where: {
                 OR: [
@@ -727,6 +731,7 @@ export class DealsService implements OwnedRecords, RecordAccess, OnModuleInit {
         row._count.activities > 0 ||
         row._count.attachments > 0 ||
         row._count.quotations > 0 ||
+        row._count.proformas > 0 ||
         row._count.followUps > 0,
     };
   }

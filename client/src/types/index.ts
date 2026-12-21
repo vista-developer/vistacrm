@@ -1319,7 +1319,7 @@ export type ServiceItem = {
   archivedAt: string | null;
   version: number;
   updatedAt: string;
-  usage: { packages: number; deals: number; quotations: number };
+  usage: { packages: number; deals: number; quotations: number; proformas: number };
   actions: { edit: boolean; archive: boolean; delete: boolean };
 };
 
@@ -1349,7 +1349,7 @@ export type ServicePackageItem = {
   archivedAt: string | null;
   version: number;
   updatedAt: string;
-  usage: { deals: number; quotations: number };
+  usage: { deals: number; quotations: number; proformas: number };
   actions: { edit: boolean; archive: boolean; delete: boolean };
 };
 
@@ -1929,7 +1929,7 @@ export type BrandImageRef = {
 };
 
 export type BrandImageItem = BrandImageRef & {
-  usage: { templates: number; quotations: number };
+  usage: { templates: number; quotations: number; proformas: number };
   /** Usage is zero. */
   canDelete: boolean;
 };
@@ -2029,4 +2029,218 @@ export type QuotationDocument = {
   scope: TemplateBlock[] | null;
   terms: TemplateBlock[] | null;
   sections: QuotationDocumentSection[];
+};
+
+// Proforma invoices (feature 20, part A). Mirrors sections 4.1 to 4.5 of plans/20-proforma-invoices.md.
+// Money is a decimal string; the client never adds, multiplies or rounds it.
+export type PaymentMethod =
+  | "BANK_TRANSFER"
+  | "CARD"
+  | "CASH"
+  | "CHEQUE"
+  | "OTHER";
+
+export type ProformaState =
+  | "DRAFT"
+  | "DUE"
+  | "OVERDUE"
+  | "PROCESSING"
+  | "PAID"
+  | "CANCELLED";
+
+export type ProformaPurpose = "FIRST_PAYMENT" | "LATER_PERIOD";
+
+export type ProformaListItem = {
+  id: string;
+  number: string;
+  state: ProformaState;
+  /** A test payment settled it (Part B). */
+  testMode: boolean;
+  purpose: ProformaPurpose;
+  /** YYYY-MM-DD; null for a first payment. */
+  periodStart: string | null;
+  periodEnd: string | null;
+  billingInterval: BillingInterval;
+  currency: string;
+  total: string;
+  /** Company days, YYYY-MM-DD. */
+  dueOn: string;
+  paidOn: string | null;
+  sentAt: string | null;
+  createdAt: string;
+  deal: QuotationDealRef;
+};
+
+export type ProformaDetail = ProformaListItem & {
+  /** For If-Match. */
+  updatedAt: string;
+  /** A send lease is active. */
+  sending: boolean;
+  attentionName: string | null;
+  note: string | null;
+  /** The lines are the accepted quotation's and can't be changed. */
+  linesLocked: boolean;
+  items: QuotationLine[];
+  totals: QuotationTotals;
+  quotation: {
+    id: string;
+    number: string;
+    version: number;
+    total: string;
+    canOpen: boolean;
+  } | null;
+  createdBy: QuotationPerson;
+  sentBy: QuotationPerson | null;
+  sentByEmail: boolean | null;
+  cancelled: { at: string; by: QuotationPerson } | null;
+  paidByHand: {
+    on: string;
+    method: PaymentMethod;
+    reference: string | null;
+    by: QuotationPerson;
+  } | null;
+  hasBankDetails: boolean;
+  /** Set when the first payment is paid or being confirmed through the quotation. */
+  paidThrough: { kind: "QUOTATION"; number: string } | null;
+  actions: {
+    edit: boolean;
+    delete: boolean;
+    send: boolean;
+    markSent: boolean;
+    cancel: boolean;
+    markPaid: boolean;
+    clearPaid: boolean;
+    download: boolean;
+    /** Part B; false in Part A. */
+    link: boolean;
+    togglePayment: boolean;
+  };
+  /** Part B. In Part A: gateway OFF, no link, no payments. */
+  online: {
+    gateway: OnlinePaymentGateway;
+    link: {
+      url: string | null;
+      createdAt: string;
+      firstOpenedAt: string | null;
+      allowPayment: boolean;
+    } | null;
+    payments: QuotationPayment[];
+  };
+};
+
+export type DealProformas = {
+  /** Newest first. */
+  items: ProformaListItem[];
+  create: {
+    /** False: `reason` says why in words, or null when it is only a missing permission. */
+    allowed: boolean;
+    reason: string | null;
+    source:
+      | { kind: "QUOTATION"; number: string; version: number }
+      | { kind: "DEAL" };
+    billingInterval: BillingInterval;
+    currency: string;
+    first: { available: boolean; reason: string | null };
+    later: {
+      available: boolean;
+      reason: string | null;
+      suggestedStart: string | null;
+    };
+    /** Company day the first payment arrived. */
+    firstPaidOn: string | null;
+  };
+};
+
+export type ProformaSendOptions = QuotationSendOptions;
+
+export type CompanyBankDetails = {
+  accountName: string;
+  bankName: string;
+  iban: string;
+  swift: string | null;
+};
+
+export type CompanyBank = {
+  bank: CompanyBankDetails | null;
+  updatedAt: string | null;
+};
+
+export type SaveCompanyBankRequest = {
+  /** Null removes the bank details. */
+  bank: CompanyBankDetails | null;
+  updatedAt: string | null;
+};
+
+export type ProformaSettings = {
+  prefix: string;
+  numberPattern: string;
+  sequenceDigits: number;
+  resetEvery: QuotationResetEvery;
+  nextSequence: number;
+  dueDays: number;
+  emailSubject: string;
+  emailMessage: string;
+  /** Preview only ("PI-2026-0001"). */
+  nextNumber: string;
+  updatedAt: string | null;
+};
+
+export type SaveProformaSettingsRequest = {
+  prefix: string;
+  numberPattern: string;
+  sequenceDigits: number;
+  resetEvery: QuotationResetEvery;
+  /** Sent only when raised; it can only go up. */
+  nextSequence?: number;
+  dueDays: number;
+  emailSubject: string;
+  emailMessage: string;
+  updatedAt: string | null;
+};
+
+export type ProformaSort =
+  | "number"
+  | "-number"
+  | "createdAt"
+  | "-createdAt"
+  | "dueOn"
+  | "-dueOn"
+  | "sentAt"
+  | "-sentAt";
+
+export type ListProformasParams = {
+  page?: number;
+  limit?: number;
+  search?: string;
+  /** Comma-separated states and owner ids. */
+  states?: string;
+  ownerIds?: string;
+  sort?: ProformaSort;
+};
+
+export type CreateProformaRequest = {
+  purpose: ProformaPurpose;
+  /** Required for a later period, refused for a first payment. */
+  periodStart?: string;
+};
+
+export type UpdateProformaRequest = {
+  periodStart?: string;
+  dueOn?: string;
+  attentionName?: string | null;
+  note?: string | null;
+  items?: QuotationLineInput[];
+};
+
+export type SendProformaRequest = {
+  contactIds: string[];
+  subject: string;
+  message: string;
+  copyMe?: boolean;
+};
+
+export type MarkProformaPaidRequest = {
+  paidOn: string;
+  method: PaymentMethod;
+  reference?: string | null;
 };

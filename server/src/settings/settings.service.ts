@@ -63,14 +63,29 @@ import {
   parseQuotationSettings,
   type QuotationSetting,
 } from './quotation-settings';
+import {
+  ibanEnd,
+  parseCompanyBank,
+  type CompanyBankDetails,
+} from './company-bank';
+import {
+  DEFAULT_PROFORMA_SETTINGS,
+  copyOfProformaSettings,
+  parseProformaSettings,
+  type ProformaSetting,
+} from './proforma-settings';
+import type { SaveCompanyBankDto } from './dto/company-bank.dto';
+import type { SaveProformaSettingsDto } from './dto/proforma-settings.dto';
 import type { CompanySettingsDto } from './dto/company-settings.dto';
 import type { QuotationSettingsDto } from './dto/quotation-settings.dto';
 import type { FollowUpPlanDto } from './dto/follow-up-plan.dto';
 import type {
+  CompanyBank,
   CompanySettings,
   CurrencySettings,
   FollowUpPlanSettings,
   LogoDownload,
+  ProformaSettingsRead,
   QuotationSettingsRead,
   UploadedLogoFile,
 } from './settings.types';
@@ -79,10 +94,16 @@ const KEY = 'CURRENCY';
 const PLAN_KEY = 'FOLLOW_UP_PLAN';
 const VAT_KEY = 'VAT';
 const QUOTATIONS_KEY = 'QUOTATIONS';
+const PROFORMAS_KEY = 'PROFORMAS';
+const BANK_KEY = 'COMPANY_BANK';
 const PROFILE_KEY = 'COMPANY_PROFILE';
 const BRANDING_KEY = 'COMPANY_BRANDING';
 const MSG_QUOTATIONS_LOAD_FAILED = 'Failed to load the quotation settings';
 const MSG_QUOTATIONS_SAVE_FAILED = 'Failed to save the quotation settings';
+const MSG_PROFORMAS_LOAD_FAILED = 'Failed to load the proforma settings';
+const MSG_PROFORMAS_SAVE_FAILED = 'Failed to save the proforma settings';
+const MSG_BANK_LOAD_FAILED = 'Failed to load the bank details';
+const MSG_BANK_SAVE_FAILED = 'Failed to save the bank details';
 const MSG_COMPANY_LOAD_FAILED = 'Failed to load the company settings';
 const MSG_COMPANY_SAVE_FAILED = 'Failed to save the company settings';
 const MSG_SETTINGS_CHANGED =
@@ -514,6 +535,311 @@ export class SettingsService {
       `[settings:quotationSettings] actor=${user.id} changes=${Object.keys(after).join(',')}`,
     );
     return { ...next, updatedAt };
+  }
+
+  // --- proforma settings and bank details (plan 20, 3.4) -------------------------------
+
+  /** The PROFORMAS setting. Missing row: the defaults. Invalid value: 500, logged. */
+  async proformaSettings(
+    companyId: string,
+    db: SettingsDb = this.prisma,
+  ): Promise<ProformaSetting> {
+    const row = await db.setting.findUnique({
+      where: { companyId_key: { companyId, key: PROFORMAS_KEY } },
+      select: { value: true },
+    });
+    if (row === null) return copyOfProformaSettings(DEFAULT_PROFORMA_SETTINGS);
+    const parsed = parseProformaSettings(row.value);
+    if (parsed === null) {
+      this.logger.error(
+        `[settings:proformaSettings] invalid value key=${PROFORMAS_KEY} company=${companyId}`,
+      );
+      throw new InternalServerErrorException(MSG_PROFORMAS_LOAD_FAILED);
+    }
+    return parsed;
+  }
+
+  async getProformaSettings(user: AuthUser): Promise<ProformaSettingsRead> {
+    try {
+      const row = await this.prisma.setting.findUnique({
+        where: {
+          companyId_key: { companyId: user.companyId, key: PROFORMAS_KEY },
+        },
+        select: { updatedAt: true },
+      });
+      const setting = await this.proformaSettings(user.companyId);
+      return { ...setting, updatedAt: row?.updatedAt.toISOString() ?? null };
+    } catch (error) {
+      throw this.fail('getProformaSettings', error, MSG_PROFORMAS_LOAD_FAILED);
+    }
+  }
+
+  async saveProformaSettings(
+    user: AuthUser,
+    dto: SaveProformaSettingsDto,
+  ): Promise<ProformaSettingsRead> {
+    const next = parseProformaSettings({
+      prefix: dto.prefix,
+      numberPattern: dto.numberPattern,
+      sequenceDigits: dto.sequenceDigits,
+      resetEvery: dto.resetEvery,
+      dueDays: dto.dueDays,
+      emailSubject: dto.emailSubject,
+      emailMessage: dto.emailMessage,
+    });
+    if (next === null) {
+      const problem = numberPatternProblem(dto.numberPattern, dto.resetEvery);
+      if (problem !== null) throw fieldError('numberPattern', problem);
+      throw new BadRequestException('Check the proforma settings');
+    }
+    // The longest number this format can make must still fit the 40 character limit.
+    const longest = formatNumber(
+      {
+        pattern: next.numberPattern,
+        prefix: 'XXXXXXXXXX',
+        digits: next.sequenceDigits,
+      },
+      '2026-12-31',
+      999_999,
+    );
+    if (longest.length > QUOTATION_NUMBER_MAX) {
+      throw fieldError(
+        'numberPattern',
+        'This format makes numbers longer than 40 characters',
+      );
+    }
+    try {
+      return await this.inTransaction((tx) =>
+        this.saveProformaSettingsWithin(
+          tx,
+          user,
+          dto.updatedAt ?? null,
+          next,
+          dto.nextSequence,
+        ),
+      );
+    } catch (error) {
+      throw this.fail('saveProformaSettings', error, MSG_PROFORMAS_SAVE_FAILED);
+    }
+  }
+
+  private async saveProformaSettingsWithin(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    expected: string | null,
+    next: ProformaSetting,
+    nextSequence: number | undefined,
+  ): Promise<ProformaSettingsRead> {
+    await lockCompany(tx, `${user.companyId}:settings`);
+    const row = await tx.setting.findUnique({
+      where: {
+        companyId_key: { companyId: user.companyId, key: PROFORMAS_KEY },
+      },
+      select: { id: true, value: true, updatedAt: true },
+    });
+    const stamp = row?.updatedAt.toISOString() ?? null;
+    if (expected !== stamp) throw new ConflictException(MSG_SETTINGS_CHANGED);
+    const current =
+      row === null
+        ? copyOfProformaSettings(DEFAULT_PROFORMA_SETTINGS)
+        : (parseProformaSettings(row.value) ??
+          copyOfProformaSettings(DEFAULT_PROFORMA_SETTINGS));
+
+    // The counter of the current period goes first, so a refusal changes nothing.
+    let raised: number | null = null;
+    if (nextSequence !== undefined) {
+      const period = periodOf(
+        new Date(),
+        user.company.timezone,
+        next.resetEvery,
+      );
+      const before = await peekNumberValue(
+        tx,
+        user.companyId,
+        period,
+        'PROFORMA',
+      );
+      if (nextSequence !== before) {
+        if (
+          !(await raiseNextValue(
+            tx,
+            user.companyId,
+            period,
+            nextSequence,
+            'PROFORMA',
+          ))
+        ) {
+          throw fieldError(
+            'nextSequence',
+            `Numbers up to ${before - 1} are already used. Choose ${before} or more`,
+          );
+        }
+        raised = nextSequence;
+      }
+    }
+
+    const unchanged =
+      row !== null && JSON.stringify(current) === JSON.stringify(next);
+    let settingId = row?.id ?? null;
+    let updatedAt = stamp;
+    if (!unchanged) {
+      const saved = await tx.setting.upsert({
+        where: {
+          companyId_key: { companyId: user.companyId, key: PROFORMAS_KEY },
+        },
+        create: { companyId: user.companyId, key: PROFORMAS_KEY, value: next },
+        update: { value: next },
+        select: { id: true, updatedAt: true },
+      });
+      settingId = saved.id;
+      updatedAt = saved.updatedAt.toISOString();
+    }
+    const summary = (setting: ProformaSetting): Record<string, unknown> => ({
+      prefix: setting.prefix,
+      numberPattern: setting.numberPattern,
+      sequenceDigits: String(setting.sequenceDigits),
+      resetEvery: setting.resetEvery,
+      dueDays: String(setting.dueDays),
+      emailSubject: setting.emailSubject,
+      emailMessage: setting.emailMessage,
+    });
+    const diff = diffFields(UPDATE_FIELDS, summary(current), summary(next));
+    const after = {
+      ...(diff?.after ?? {}),
+      ...(raised === null ? {} : { nextSequence: String(raised) }),
+    };
+    if (settingId !== null && Object.keys(after).length > 0) {
+      await this.audit.record(tx, user, [
+        {
+          action: 'setting.updated',
+          entityId: settingId,
+          before: diff?.before ?? {},
+          after,
+        },
+      ]);
+    }
+    this.logger.log(
+      `[settings:proformaSettings] actor=${user.id} changes=${Object.keys(after).join(',')}`,
+    );
+    return { ...next, updatedAt };
+  }
+
+  /**
+   * The bank details a proforma prints, or null when none were saved. Never
+   * throws for a value that does not parse: the document is then made without
+   * a bank block, and the error is logged (the staff see "no bank details").
+   */
+  async companyBank(
+    companyId: string,
+    db: SettingsDb = this.prisma,
+  ): Promise<CompanyBankDetails | null> {
+    const row = await db.setting.findUnique({
+      where: { companyId_key: { companyId, key: BANK_KEY } },
+      select: { value: true },
+    });
+    if (row === null) return null;
+    const parsed = parseCompanyBank(row.value);
+    if (parsed === null) {
+      this.logger.error(
+        `[settings:companyBank] invalid value key=${BANK_KEY} company=${companyId}`,
+      );
+    }
+    return parsed;
+  }
+
+  async getCompanyBank(user: AuthUser): Promise<CompanyBank> {
+    try {
+      const row = await this.prisma.setting.findUnique({
+        where: { companyId_key: { companyId: user.companyId, key: BANK_KEY } },
+        select: { updatedAt: true },
+      });
+      return {
+        bank: await this.companyBank(user.companyId),
+        updatedAt: row?.updatedAt.toISOString() ?? null,
+      };
+    } catch (error) {
+      throw this.fail('getCompanyBank', error, MSG_BANK_LOAD_FAILED);
+    }
+  }
+
+  async saveCompanyBank(
+    user: AuthUser,
+    dto: SaveCompanyBankDto,
+  ): Promise<CompanyBank> {
+    const next: CompanyBankDetails | null =
+      dto.bank === null
+        ? null
+        : {
+            accountName: dto.bank.accountName,
+            bankName: dto.bank.bankName,
+            iban: dto.bank.iban,
+            swift: dto.bank.swift ?? null,
+          };
+    if (next !== null && parseCompanyBank(next) === null) {
+      throw new BadRequestException('Check the bank details');
+    }
+    try {
+      return await this.inTransaction(async (tx) => {
+        await lockCompany(tx, `${user.companyId}:settings`);
+        const row = await tx.setting.findUnique({
+          where: {
+            companyId_key: { companyId: user.companyId, key: BANK_KEY },
+          },
+          select: { id: true, value: true, updatedAt: true },
+        });
+        const stamp = row?.updatedAt.toISOString() ?? null;
+        if ((dto.updatedAt ?? null) !== stamp) {
+          throw new ConflictException(MSG_SETTINGS_CHANGED);
+        }
+        const current = row === null ? null : parseCompanyBank(row.value);
+        if (JSON.stringify(current) === JSON.stringify(next) && row !== null) {
+          return { bank: current, updatedAt: stamp };
+        }
+        if (next === null && row === null) {
+          return { bank: null, updatedAt: null };
+        }
+        const saved =
+          next === null
+            ? null
+            : await tx.setting.upsert({
+                where: {
+                  companyId_key: { companyId: user.companyId, key: BANK_KEY },
+                },
+                create: {
+                  companyId: user.companyId,
+                  key: BANK_KEY,
+                  value: next,
+                },
+                update: { value: next },
+                select: { id: true, updatedAt: true },
+              });
+        if (next === null && row !== null) {
+          await tx.setting.delete({ where: { id: row.id } });
+        }
+        // Only that it changed and the last four characters; never the number.
+        await this.audit.record(tx, user, [
+          {
+            action: 'setting.updated',
+            entityId: saved?.id ?? row?.id ?? user.companyId,
+            before: {
+              bank: current === null ? 'none' : 'saved',
+              ibanEnd: current === null ? null : ibanEnd(current.iban),
+            },
+            after: {
+              bank: next === null ? 'none' : 'saved',
+              ibanEnd: next === null ? null : ibanEnd(next.iban),
+            },
+          },
+        ]);
+        this.logger.log(`[settings:companyBank] actor=${user.id} changed`);
+        return {
+          bank: next,
+          updatedAt: saved?.updatedAt.toISOString() ?? null,
+        };
+      });
+    } catch (error) {
+      throw this.fail('saveCompanyBank', error, MSG_BANK_SAVE_FAILED);
+    }
   }
 
   // --- company profile, VAT rate and logo (plan 19 4.1, plan 19a 5.8) -------------------

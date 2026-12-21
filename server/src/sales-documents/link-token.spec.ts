@@ -1,7 +1,16 @@
-import { makeLinkToken, readLinkToken } from './link-token';
+import {
+  PROFORMA_LINK_LABEL,
+  QUOTATION_LINK_LABEL,
+  makeLinkToken as make,
+  readLinkToken as read,
+} from './link-token';
 
 const SECRET = 'a'.repeat(40);
 const ID = '3f2b6c1e-8a4d-4c1b-9e0a-1b2c3d4e5f60';
+const makeLinkToken = (id: string, secret: string): string =>
+  make(id, secret, QUOTATION_LINK_LABEL);
+const readLinkToken = (token: unknown, secret: string): string | null =>
+  read(token, secret, QUOTATION_LINK_LABEL);
 const OTHER_ID = '3f2b6c1e-8a4d-4c1b-9e0a-1b2c3d4e5f61';
 
 describe('link token', () => {
@@ -55,5 +64,14 @@ describe('link token', () => {
   it('only makes a token for a canonical lowercase id', () => {
     expect(() => makeLinkToken('not-an-id', SECRET)).toThrow(TypeError);
     expect(() => makeLinkToken(ID.toUpperCase(), SECRET)).toThrow(TypeError);
+  });
+
+  it('a quotation token fails on the proforma label and the other way round', () => {
+    const quotation = make(ID, SECRET, QUOTATION_LINK_LABEL);
+    const proforma = make(ID, SECRET, PROFORMA_LINK_LABEL);
+    expect(quotation).not.toBe(proforma);
+    expect(read(quotation, SECRET, PROFORMA_LINK_LABEL)).toBeNull();
+    expect(read(proforma, SECRET, QUOTATION_LINK_LABEL)).toBeNull();
+    expect(read(proforma, SECRET, PROFORMA_LINK_LABEL)).toBe(ID);
   });
 });

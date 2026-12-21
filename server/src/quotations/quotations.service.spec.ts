@@ -18,6 +18,7 @@ import {
 } from '../quotation-templates/quotation-snapshot';
 import { STANDARD_TEMPLATES } from '../quotation-templates/standard-templates';
 import { DEFAULT_QUOTATION_SETTINGS } from '../settings/quotation-settings';
+import { SalesLinesService } from '../sales-documents/sales-lines.service';
 import { QuotationsService } from './quotations.service';
 
 beforeAll(() => Logger.overrideLogger(false));
@@ -839,6 +840,7 @@ function build(setup: Setup = {}) {
     notifications as any,
     storage as any,
     payments as any,
+    new SalesLinesService(catalog as any),
   );
   return {
     service,

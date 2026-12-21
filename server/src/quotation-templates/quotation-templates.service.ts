@@ -39,7 +39,8 @@ import { Prisma, type BillingInterval } from '../generated/prisma/client';
 import { PdfService } from '../pdf/pdf.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { formatNumber, peekNumberValue, periodOf } from '../common/numbering';
-import { quotationTotals } from '../quotations/quotation-totals';
+import type { DocumentLook } from '../sales-documents/document-look';
+import { quotationTotals } from '../sales-documents/quotation-totals';
 import { SettingsService } from '../settings/settings.service';
 import type {
   CreateQuotationTemplateDto,
@@ -702,6 +703,53 @@ export class QuotationTemplatesService {
         select: { id: true },
       });
     }
+  }
+
+  /**
+   * The look a proforma borrows when it has no accepted quotation (plan 20,
+   * 5.6): the colours, pricing style and the watermark, footer strip and QR
+   * images of the company's default template. A read only: with no template
+   * at all it answers with the standard default's colours and no images.
+   */
+  async defaultLook(
+    db: Pick<Prisma.TransactionClient, 'quotationTemplate'>,
+    companyId: string,
+  ): Promise<DocumentLook> {
+    const row =
+      (await db.quotationTemplate.findFirst({
+        where: { companyId, isDefault: true, archivedAt: null },
+        select: FULL,
+      })) ??
+      (await db.quotationTemplate.findFirst({
+        where: { companyId, archivedAt: null },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        select: FULL,
+      }));
+    if (row !== null) {
+      return {
+        theme: {
+          primaryColor: row.primaryColor,
+          accentColor: row.accentColor,
+          pricingStyle: row.pricingStyle,
+        },
+        images: {
+          watermark: row.watermarkImageId,
+          footerStrip: row.footerStripImageId,
+          qrCode: row.qrCodeImageId,
+        },
+      };
+    }
+    const standard =
+      STANDARD_TEMPLATES.find((template) => template.isDefault) ??
+      STANDARD_TEMPLATES[0];
+    return {
+      theme: {
+        primaryColor: standard?.primaryColor ?? '#1F4E79',
+        accentColor: standard?.accentColor ?? '#2E75B6',
+        pricingStyle: standard?.pricingStyle ?? 'DETAILED',
+      },
+      images: { watermark: null, footerStrip: null, qrCode: null },
+    };
   }
 
   // --- the snapshot a quotation takes -------------------------------------------------------

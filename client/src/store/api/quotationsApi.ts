@@ -94,10 +94,16 @@ export const quotationsApi = baseApi.injectEndpoints({
     /** Worked out by the server; nothing is stored. The editor never does this maths itself. */
     previewQuotationTotals: builder.query<
       QuotationTotals,
-      PreviewQuotationTotalsRequest
+      PreviewQuotationTotalsRequest & {
+        /** Only chooses the URL; it is not sent. Default QUOTATION. */
+        document?: "QUOTATION" | "PROFORMA";
+      }
     >({
-      query: (body) => ({
-        url: "/quotations/preview-totals",
+      query: ({ document, ...body }) => ({
+        url:
+          document === "PROFORMA"
+            ? "/proformas/preview-totals"
+            : "/quotations/preview-totals",
         method: "POST",
         body,
       }),

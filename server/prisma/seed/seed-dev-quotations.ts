@@ -7,7 +7,7 @@ import {
 } from '../../src/common/numbering';
 import { parseTemplateContent } from '../../src/document-html/content';
 import { buildQuotationContent } from '../../src/quotation-templates/quotation-snapshot';
-import { quotationTotals } from '../../src/quotations/quotation-totals';
+import { quotationTotals } from '../../src/sales-documents/quotation-totals';
 import {
   DEFAULT_QUOTATION_SETTINGS,
   parseQuotationSettings,

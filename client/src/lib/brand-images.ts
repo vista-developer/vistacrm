@@ -91,13 +91,15 @@ function formatLimit(bytes: number): string {
   return bytes >= 1024 * 1024 ? `${bytes / (1024 * 1024)} MB` : `${bytes / 1024} kB`;
 }
 
-/** "Used by 2 templates and 5 quotations". */
-export function usageText(usage: { templates: number; quotations: number }): string {
+/** "Used by 2 templates, 5 quotations and 2 proformas". */
+export function usageText(usage: { templates: number; quotations: number; proformas: number }): string {
   const parts: string[] = [];
   if (usage.templates > 0)
     parts.push(`${usage.templates} ${usage.templates === 1 ? "template" : "templates"}`);
   if (usage.quotations > 0)
     parts.push(`${usage.quotations} ${usage.quotations === 1 ? "quotation" : "quotations"}`);
+  if (usage.proformas > 0)
+    parts.push(`${usage.proformas} ${usage.proformas === 1 ? "proforma" : "proformas"}`);
   return parts.length > 0 ? `Used by ${parts.join(" and ")}` : "Not used";
 }
 

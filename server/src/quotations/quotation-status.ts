@@ -3,7 +3,6 @@
  * loads the facts, this module says what is allowed and with which words.
  */
 import { ConflictException } from '@nestjs/common';
-import { QUOTATION_SEND_LEASE_MS } from '../common/constants';
 import type {
   PipelineStageType,
   QuotationDecisionChannel,
@@ -119,14 +118,6 @@ export type OnlineActionFacts = {
   gateway: 'OFF' | 'TEST' | 'LIVE';
   hasLink: boolean;
 };
-
-/** A lease set less than `QUOTATION_SEND_LEASE_MS` ago is still held. */
-export function leaseActive(sendStartedAt: Date | null, now: Date): boolean {
-  return (
-    sendStartedAt !== null &&
-    now.getTime() - sendStartedAt.getTime() < QUOTATION_SEND_LEASE_MS
-  );
-}
 
 function dealOpen(deal: DealFacts): boolean {
   return deal.stageType === 'OPEN';

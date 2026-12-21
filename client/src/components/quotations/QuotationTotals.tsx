@@ -18,6 +18,7 @@ export function QuotationTotals({
   pending = false,
   failed = false,
   incomplete = false,
+  showPeriod = true,
   className,
 }: {
   totals: Totals | undefined;
@@ -28,9 +29,11 @@ export function QuotationTotals({
   failed?: boolean;
   /** A line is missing a price or has a bad quantity, so nothing can be worked out yet. */
   incomplete?: boolean;
+  /** The "per month" line under the total. A proforma says what it is for elsewhere, so it turns it off. */
+  showPeriod?: boolean;
   className?: string;
 }) {
-  const period = periodWords(interval);
+  const period = showPeriod ? periodWords(interval) : null;
   const money = (amount: string) => formatMoneyExact(amount, currency);
   // A string test for "not zero": the discount row stays out when nothing was discounted.
   const hasDiscount = totals ? /[1-9]/.test(totals.discountTotal) : false;

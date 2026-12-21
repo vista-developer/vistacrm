@@ -45,15 +45,22 @@ export const MSG_IMAGE_TYPE = 'Use a PNG or JPEG image';
 export const MSG_IMAGE_NOT_FOUND = 'Image not found';
 export const MSG_IMAGE_NOT_SAVED = 'The image could not be saved. Try again';
 
-/** "This image is used by 2 templates and 5 quotations". */
-export function usageMessage(templates: number, quotations: number): string {
+/** "This image is used by 2 templates, 5 quotations and 1 proforma". */
+export function usageMessage(
+  templates: number,
+  quotations: number,
+  proformas = 0,
+): string {
   const part = (count: number, one: string, many: string): string | null =>
     count === 0 ? null : `${count} ${count === 1 ? one : many}`;
   const parts = [
     part(templates, 'template', 'templates'),
     part(quotations, 'quotation', 'quotations'),
+    part(proformas, 'proforma', 'proformas'),
   ].filter((entry): entry is string => entry !== null);
+  if (parts.length === 0) return 'This image is in use';
+  const last = parts.pop();
   return parts.length === 0
-    ? 'This image is in use'
-    : `This image is used by ${parts.join(' and ')}`;
+    ? `This image is used by ${last ?? ''}`
+    : `This image is used by ${parts.join(', ')} and ${last ?? ''}`;
 }

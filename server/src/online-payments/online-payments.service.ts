@@ -115,6 +115,25 @@ export class OnlinePaymentsService implements OnModuleInit {
     return this.gateway.mode !== 'OFF' && canPayOnline(amount, currency);
   }
 
+  /**
+   * Relation filters for list queries (plan 20, 5.7): which payments count as
+   * paid, or as being confirmed, under the current gateway. A test payment
+   * does not count once the gateway is live. One place for the rule.
+   */
+  paidWhere(): Prisma.OnlinePaymentWhereInput {
+    return {
+      status: 'PAID',
+      ...(this.gateway.mode === 'LIVE' ? { livemode: true } : {}),
+    };
+  }
+
+  processingWhere(): Prisma.OnlinePaymentWhereInput {
+    return {
+      status: 'PROCESSING',
+      ...(this.gateway.mode === 'LIVE' ? { livemode: true } : {}),
+    };
+  }
+
   // --- reads for the staff and the client views --------------------------------------
 
   /** Every attempt of each subject, newest first. One query for any number of subjects. */

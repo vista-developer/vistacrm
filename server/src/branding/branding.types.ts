@@ -13,7 +13,7 @@ export type BrandImageRef = {
 };
 
 export type BrandImageItem = BrandImageRef & {
-  usage: { templates: number; quotations: number };
+  usage: { templates: number; quotations: number; proformas: number };
   /** Usage is zero. */
   canDelete: boolean;
 };

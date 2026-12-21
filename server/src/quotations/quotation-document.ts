@@ -9,7 +9,7 @@ import type { DocumentImages, DocumentView } from '../document-html/types';
 import type { BillingInterval, VatMode } from '../generated/prisma/client';
 import type { CompanyProfile } from '../settings/company-profile';
 import { currencyDecimals } from '../settings/currencies';
-import { sameVatMode } from './quotation-totals';
+import { sameVatMode } from '../sales-documents/quotation-totals';
 
 type Money = { toFixed(places: number): string };
 

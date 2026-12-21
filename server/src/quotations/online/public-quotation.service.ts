@@ -67,7 +67,7 @@ import {
 } from './quotation-links.service';
 import { SignedCopyService } from './signed-copy.service';
 import { parseStrokes } from './signature-strokes';
-import { readStoredFile } from './stored-read';
+import { readStoredFile } from '../../sales-documents/stored-read';
 
 const MSG_SIGN = 'Draw your signature';
 const MSG_FAILED = 'Something went wrong. Try again in a minute';

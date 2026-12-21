@@ -8,6 +8,7 @@ import { DealFormSheet } from "@/components/deals/DealFormSheet";
 import { DealHeader } from "@/components/deals/DealHeader";
 import { DealOverview } from "@/components/deals/DealOverview";
 import { LoseDealDialog } from "@/components/deals/LoseDealDialog";
+import { DealProformasTab } from "@/components/proformas/DealProformasTab";
 import { DealQuotationsTab } from "@/components/quotations/DealQuotationsTab";
 import { ContentSurface } from "@/components/layout/ContentSurface";
 import { ReassignDialog } from "@/components/ownership/ReassignDialog";
@@ -27,18 +28,25 @@ import { useGetDealQuery } from "@/store/api/dealsApi";
 import { useListStageOptionsQuery } from "@/store/api/pipelinesApi";
 import type { DealDetail, StageRef } from "@/types";
 
-type Tab = "overview" | "quotations" | "activity";
+type Tab = "overview" | "quotations" | "proformas" | "activity";
 
 function toTab(value: unknown): Tab {
-  return value === "activity" || value === "quotations" ? value : "overview";
+  return value === "activity" || value === "quotations" || value === "proformas"
+    ? value
+    : "overview";
 }
 
 export function DealDetailView({ id }: { id: string }) {
   const back = useListReturnUrl("/deals");
   const [tab, setTab] = useState<Tab>("overview");
   const canSeeQuotations = usePermission("QUOTATIONS", "view");
+  const canSeeProformas = usePermission("PROFORMAS", "view");
   // A reader without access (or a stale tab) falls back to Overview.
-  const shownTab: Tab = tab === "quotations" && !canSeeQuotations ? "overview" : tab;
+  const shownTab: Tab =
+    (tab === "quotations" && !canSeeQuotations) ||
+    (tab === "proformas" && !canSeeProformas)
+      ? "overview"
+      : tab;
   const {
     currentData: deal,
     error,
@@ -71,6 +79,11 @@ export function DealDetailView({ id }: { id: string }) {
             {canSeeQuotations ? (
               <TabsTrigger value="quotations" className="px-3">
                 Quotations
+              </TabsTrigger>
+            ) : null}
+            {canSeeProformas ? (
+              <TabsTrigger value="proformas" className="px-3">
+                Proformas
               </TabsTrigger>
             ) : null}
             <TabsTrigger value="activity" className="px-3">
@@ -139,6 +152,13 @@ export function DealDetailView({ id }: { id: string }) {
             <TabsContent value="quotations" className="min-w-0">
               <ContentSurface>
                 <DealQuotationsTab key={deal.id} deal={deal} />
+              </ContentSurface>
+            </TabsContent>
+          ) : null}
+          {canSeeProformas ? (
+            <TabsContent value="proformas" className="min-w-0">
+              <ContentSurface>
+                <DealProformasTab key={deal.id} deal={deal} />
               </ContentSurface>
             </TabsContent>
           ) : null}

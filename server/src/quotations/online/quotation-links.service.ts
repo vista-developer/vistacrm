@@ -11,7 +11,11 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { lockSeriesById } from '../quotation-decision';
 import { quotationScope } from '../quotation-rows';
 import { assertCanLink } from '../quotation-status';
-import { makeLinkToken, readLinkToken } from './link-token';
+import {
+  QUOTATION_LINK_LABEL,
+  makeLinkToken,
+  readLinkToken,
+} from '../../sales-documents/link-token';
 import { LINK_SECRET } from './online.tokens';
 
 const MSG_NO_LINK = 'Make a link first';
@@ -47,7 +51,7 @@ export class QuotationLinksService {
 
   /** `https://app/q#token=...`: the fragment is never sent to a server. */
   urlOf(linkId: string): string {
-    return `${this.clientUrl}/q#token=${makeLinkToken(linkId, this.secret)}`;
+    return `${this.clientUrl}/q#token=${makeLinkToken(linkId, this.secret, QUOTATION_LINK_LABEL)}`;
   }
 
   /**
@@ -56,7 +60,7 @@ export class QuotationLinksService {
    * that fails checks no database.
    */
   async resolve(token: unknown): Promise<ResolvedLink | null> {
-    const id = readLinkToken(token, this.secret);
+    const id = readLinkToken(token, this.secret, QUOTATION_LINK_LABEL);
     if (id === null) return null;
     const row = await this.prisma.quotationLink.findUnique({
       where: { id },

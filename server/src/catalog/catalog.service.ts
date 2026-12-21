@@ -1255,6 +1255,12 @@ export class CatalogService {
         `This ${kind === 'SERVICE' ? 'service' : 'package'} is on ${plural(quotations, 'quotation')}. Archive it instead`,
       );
     }
+    const proformas = this.usageOf(result, 'proformas', kind, id);
+    if (proformas > 0) {
+      throw new ConflictException(
+        `This ${kind === 'SERVICE' ? 'service' : 'package'} is on ${plural(proformas, 'proforma')}. Archive it instead`,
+      );
+    }
     if (this.otherUses(result, kind, id) > 0) {
       throw new ConflictException(MSG_IN_USE);
     }
@@ -1273,7 +1279,7 @@ export class CatalogService {
     );
   }
 
-  /** Uses by every registered counter except deals and quotations, which have their own words (client services, rules later). */
+  /** Uses by every registered counter except deals, quotations and proformas, which have their own words (client services, rules later). */
   private otherUses(
     result: CatalogUsageResult,
     kind: CatalogKind,
@@ -1281,7 +1287,7 @@ export class CatalogService {
   ): number {
     let total = 0;
     for (const key of result.keys()) {
-      if (key !== 'deals' && key !== 'quotations') {
+      if (key !== 'deals' && key !== 'quotations' && key !== 'proformas') {
         total += this.usageOf(result, key, kind, id);
       }
     }
@@ -1602,6 +1608,7 @@ export class CatalogService {
       const packages = lines.get(row.id) ?? 0;
       const deals = this.usageOf(counted, 'deals', 'SERVICE', row.id);
       const quotations = this.usageOf(counted, 'quotations', 'SERVICE', row.id);
+      const proformas = this.usageOf(counted, 'proformas', 'SERVICE', row.id);
       const elsewhere = this.otherUses(counted, 'SERVICE', row.id);
       return {
         id: row.id,
@@ -1614,10 +1621,10 @@ export class CatalogService {
         archivedAt: row.archivedAt?.toISOString() ?? null,
         version: row.version,
         updatedAt: row.updatedAt.toISOString(),
-        usage: { packages, deals, quotations },
+        usage: { packages, deals, quotations, proformas },
         actions: catalogActions(
           user,
-          packages + deals + quotations + elsewhere,
+          packages + deals + quotations + proformas + elsewhere,
         ),
       };
     });
@@ -1641,6 +1648,7 @@ export class CatalogService {
       const currency = this.currencyOf(row.prices, ctx);
       const deals = this.usageOf(counted, 'deals', 'PACKAGE', row.id);
       const quotations = this.usageOf(counted, 'quotations', 'PACKAGE', row.id);
+      const proformas = this.usageOf(counted, 'proformas', 'PACKAGE', row.id);
       const elsewhere = this.otherUses(counted, 'PACKAGE', row.id);
       const services: PackageLine[] = row.services.map((line) => ({
         serviceId: line.serviceId,
@@ -1668,8 +1676,11 @@ export class CatalogService {
         archivedAt: row.archivedAt?.toISOString() ?? null,
         version: row.version,
         updatedAt: row.updatedAt.toISOString(),
-        usage: { deals, quotations },
-        actions: catalogActions(user, deals + quotations + elsewhere),
+        usage: { deals, quotations, proformas },
+        actions: catalogActions(
+          user,
+          deals + quotations + proformas + elsewhere,
+        ),
       };
     });
   }

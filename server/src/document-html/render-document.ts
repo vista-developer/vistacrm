@@ -16,6 +16,7 @@ import {
   textWatermark,
 } from './frame';
 import type { Placeholders } from './marks';
+import { renderHeading, renderPayment } from './proforma-blocks';
 import { renderSection, trailingSignature } from './sections';
 import { html, SafeHtml } from './safe-html';
 import { buildStyles } from './styles';
@@ -47,8 +48,8 @@ export function renderDocumentHtml(view: DocumentView): string {
   const hasSignature = body.some((section) => section.kind === 'SIGNATURE');
   const hasPricing = body.some((section) => section.kind === 'PRICING');
 
-  const content = html`${body.map((section) => renderSection(section, view, placeholders))}${
-    hasSignature ? '' : trailingSignature()
+  const content = html`${renderHeading(view)}${body.map((section) => renderSection(section, view, placeholders))}${renderPayment(view)}${
+    hasSignature || view.signature === false ? '' : trailingSignature()
   }${hasPricing ? '' : SafeHtml.raw(PAY_NOW_SLOT)}`;
 
   const styles = buildStyles({
@@ -57,6 +58,7 @@ export function renderDocumentHtml(view: DocumentView): string {
     hasCover,
     hasStrip: view.images.footerStrip !== null,
     contactLines: footerContactLines(view),
+    proforma: view.heading !== undefined || view.payment !== undefined,
   });
   const title = `${view.label} ${view.number}`;
   return html`<!DOCTYPE html>

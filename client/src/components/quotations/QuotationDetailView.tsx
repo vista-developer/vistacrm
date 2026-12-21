@@ -13,6 +13,7 @@ import {
 import { BackButton } from "@/components/common/BackButton";
 import { MoneyValue } from "@/components/common/MoneyValue";
 import { ContentSurface } from "@/components/layout/ContentSurface";
+import { CreateProformaButton } from "@/components/proformas/CreateProformaButton";
 import { DocumentStatusBadge } from "@/components/quotations/DocumentStatusBadge";
 import { PaymentStatusBadge } from "@/components/quotations/PaymentStatusBadge";
 import { QuotationEditor } from "@/components/quotations/QuotationEditor";
@@ -268,6 +269,9 @@ function QuotationHeader({
             >
               {actions.revising ? "Creating…" : "Revise"}
             </Button>
+          ) : null}
+          {quotation.status === "ACCEPTED" ? (
+            <CreateProformaButton dealId={quotation.deal.id} />
           ) : null}
           {a.download ? (
             <>

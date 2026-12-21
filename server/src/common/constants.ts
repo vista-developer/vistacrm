@@ -355,6 +355,15 @@ export const PUBLIC_CHECKOUT_WINDOW_SECONDS = 600;
 /** The header that carries the link token; never a path, query or body. */
 export const QUOTATION_TOKEN_HEADER = 'x-quotation-token';
 
+/** Proforma invoices (plan 20, 5.14). The rest reuses the QUOTATION_* limits. */
+export const PROFORMA_LINK_DAYS_AFTER_DUE = 180;
+export const PROFORMA_NOTE_MAX = 1000;
+export const PROFORMA_CONTENT_MAX_BYTES = 20_000;
+export const PROFORMA_TOKEN_HEADER = 'x-proforma-token';
+export const PROFORMA_LIST_MAX_LIMIT = 100;
+export const PROFORMA_DUE_DAYS_MAX = 365;
+export const PROFORMA_PAID_REFERENCE_MAX = 120;
+
 /**
  * Online payment through the gateway (plan 19b, 5.7). The minimum is set a
  * little above the gateway's own so a settlement-currency rule never refuses a

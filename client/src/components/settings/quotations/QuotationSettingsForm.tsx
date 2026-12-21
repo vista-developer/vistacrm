@@ -3,8 +3,12 @@
 import { useId, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { ChoiceButtons } from "@/components/common/ChoiceButtons";
 import { SettingRow } from "@/components/common/SettingRow";
+import {
+  NumberingFields,
+  checkNumbering,
+  type NumberingDraft,
+} from "@/components/settings/quotations/NumberingFields";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,24 +24,11 @@ import { isApiError } from "@/lib/api-error";
 import {
   QUOTATION_EMAIL_MESSAGE_MAX_LENGTH,
   QUOTATION_EMAIL_SUBJECT_MAX_LENGTH,
-  QUOTATION_NUMBER_NEXT_MAX,
-  QUOTATION_NUMBER_PATTERN_MAX_LENGTH,
 } from "@/lib/constants";
-import { useCompanyToday } from "@/hooks/useCompanyToday";
-import {
-  NUMBER_TOKENS,
-  checkNumberPattern,
-  previewNumber,
-} from "@/lib/quotation-numbering";
 import { useSaveQuotationSettingsMutation } from "@/store/api/quotationsApi";
-import type { QuotationResetEvery, QuotationSettings } from "@/types";
+import type { QuotationSettings } from "@/types";
 
-type Draft = {
-  prefix: string;
-  numberPattern: string;
-  sequenceDigits: string;
-  resetEvery: QuotationResetEvery;
-  nextSequence: string;
+type Draft = NumberingDraft & {
   validityDays: string;
   emailSubject: string;
   emailMessage: string;
@@ -45,12 +36,6 @@ type Draft = {
 type FieldKey = keyof Draft;
 type Errors = Partial<Record<FieldKey, string>>;
 
-const PREFIX_PATTERN = /^[A-Z0-9]{1,10}$/;
-const RESET_CHOICES = [
-  { value: "YEAR", label: "Every year" },
-  { value: "MONTH", label: "Every month" },
-  { value: "NEVER", label: "Never" },
-] as const;
 const PLACEHOLDERS = "{number}, {company}, {name}, {validUntil} and {sender}";
 
 function toDraft(settings: QuotationSettings): Draft {
@@ -67,26 +52,7 @@ function toDraft(settings: QuotationSettings): Draft {
 }
 
 function check(draft: Draft, currentNext: number): Errors {
-  const errors: Errors = {};
-  if (!PREFIX_PATTERN.test(draft.prefix)) {
-    errors.prefix = "Use up to 10 letters or digits";
-  }
-  const patternProblem = checkNumberPattern(draft.numberPattern, draft.resetEvery);
-  if (patternProblem) errors.numberPattern = patternProblem;
-  const digits = Number(draft.sequenceDigits);
-  if (!/^\d$/.test(draft.sequenceDigits.trim()) || digits < 1 || digits > 6) {
-    errors.sequenceDigits = "Enter a number from 1 to 6";
-  }
-  const next = Number(draft.nextSequence);
-  if (
-    !/^\d{1,6}$/.test(draft.nextSequence.trim()) ||
-    next < 1 ||
-    next > QUOTATION_NUMBER_NEXT_MAX
-  ) {
-    errors.nextSequence = `Enter a number from 1 to ${QUOTATION_NUMBER_NEXT_MAX.toLocaleString("en-US")}`;
-  } else if (next < currentNext) {
-    errors.nextSequence = `Numbers up to ${currentNext - 1} are already used. Choose ${currentNext} or more`;
-  }
+  const errors: Errors = checkNumbering(draft, currentNext);
   const days = Number(draft.validityDays);
   if (
     !/^\d{1,3}$/.test(draft.validityDays.trim()) ||
@@ -114,7 +80,6 @@ export function QuotationSettingsForm({
   onReload: () => void;
 }) {
   const uid = useId();
-  const today = useCompanyToday();
   const [save, { isLoading }] = useSaveQuotationSettingsMutation();
   const [base] = useState(() => toDraft(settings));
   const [draft, setDraft] = useState<Draft>(base);
@@ -133,28 +98,6 @@ export function QuotationSettingsForm({
     setDraft((prev) => ({ ...prev, [key]: value }));
     setErrors((prev) => (prev[key] ? { ...prev, [key]: undefined } : prev));
   }
-
-  // While the numbering fields are as saved, the server's own "next number" is shown. After an
-  // edit a local preview takes its place, labelled as such; the server makes the real one.
-  const numberingChanged =
-    draft.prefix !== base.prefix ||
-    draft.numberPattern.trim() !== base.numberPattern ||
-    draft.sequenceDigits.trim() !== base.sequenceDigits ||
-    draft.resetEvery !== base.resetEvery ||
-    draft.nextSequence.trim() !== base.nextSequence;
-  const typedDigits = Number(draft.sequenceDigits);
-  const typedNext = Number(draft.nextSequence);
-  const previewable =
-    PREFIX_PATTERN.test(draft.prefix) &&
-    !checkNumberPattern(draft.numberPattern, draft.resetEvery) &&
-    Number.isInteger(typedDigits) &&
-    typedDigits >= 1 &&
-    typedDigits <= 6 &&
-    Number.isInteger(typedNext) &&
-    typedNext >= 1;
-  const preview = previewable
-    ? previewNumber(draft.numberPattern, draft.prefix, typedDigits, typedNext, today)
-    : null;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -226,93 +169,22 @@ export function QuotationSettingsForm({
           title="Numbering"
           hint="How quotation numbers are made. A template can use its own prefix. A change applies to the next number; numbers already made never change."
         >
-          <div className="grid max-w-xl gap-4">
-            <div className="grid max-w-xs gap-1.5">
-              <Label htmlFor={`${uid}-prefix`}>Number prefix</Label>
-              <Input
-                id={`${uid}-prefix`}
-                value={draft.prefix}
-                maxLength={10}
-                disabled={isLoading}
-                autoCapitalize="characters"
-                className="uppercase"
-                {...invalid("prefix")}
-                onChange={(e) => change("prefix", e.target.value.toUpperCase())}
-              />
-              {errorText("prefix")}
-            </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor={`${uid}-numberPattern`}>Number format</Label>
-              <Input
-                id={`${uid}-numberPattern`}
-                value={draft.numberPattern}
-                maxLength={QUOTATION_NUMBER_PATTERN_MAX_LENGTH}
-                disabled={isLoading}
-                autoCapitalize="characters"
-                spellCheck={false}
-                className="max-w-sm uppercase tabular-nums"
-                {...invalid("numberPattern")}
-                onChange={(e) => change("numberPattern", e.target.value.toUpperCase())}
-              />
-              {errorText("numberPattern")}
-              <p className="text-sm text-muted-foreground">
-                Tokens: {NUMBER_TOKENS.join(", ")}. Between them use letters, digits,
-                / - and .
-              </p>
-            </div>
-            <div className="grid max-w-xs gap-1.5">
-              <Label htmlFor={`${uid}-sequenceDigits`}>Minimum digits</Label>
-              <Input
-                id={`${uid}-sequenceDigits`}
-                inputMode="numeric"
-                value={draft.sequenceDigits}
-                maxLength={1}
-                disabled={isLoading}
-                className="tabular-nums"
-                {...invalid("sequenceDigits")}
-                onChange={(e) => change("sequenceDigits", e.target.value)}
-              />
-              {errorText("sequenceDigits")}
-              <p className="text-sm text-muted-foreground">
-                The counter is padded with zeros to this many digits.
-              </p>
-            </div>
-            <div className="grid gap-1.5">
-              <span className="text-sm font-medium">Restart numbering</span>
-              <ChoiceButtons<QuotationResetEvery>
-                label="Restart numbering"
-                options={RESET_CHOICES}
-                value={draft.resetEvery}
-                disabled={isLoading}
-                onChange={(next) => change("resetEvery", next)}
-              />
-              {errorText("resetEvery")}
-            </div>
-            <div className="grid max-w-xs gap-1.5">
-              <Label htmlFor={`${uid}-nextSequence`}>Next number</Label>
-              <Input
-                id={`${uid}-nextSequence`}
-                inputMode="numeric"
-                value={draft.nextSequence}
-                disabled={isLoading}
-                className="tabular-nums"
-                {...invalid("nextSequence")}
-                onChange={(e) => change("nextSequence", e.target.value)}
-              />
-              {errorText("nextSequence")}
-              <p className="text-sm text-muted-foreground">
-                The counter for the current period. It can only go up.
-              </p>
-            </div>
-            <p className="text-sm text-muted-foreground" aria-live="polite">
-              {numberingChanged ? "Preview" : "Next number"}:{" "}
-              <span className="tabular-nums">
-                {numberingChanged
-                  ? (preview ?? "Fix the fields above to see it")
-                  : settings.nextNumber}
-              </span>
-            </p>
-          </div>
+          <NumberingFields
+            uid={uid}
+            draft={draft}
+            base={base}
+            errors={errors}
+            disabled={isLoading}
+            savedNextNumber={settings.nextNumber}
+            onChange={(patch) => {
+              setDraft((prev) => ({ ...prev, ...patch }));
+              setErrors((prev) => {
+                const next = { ...prev };
+                for (const key of Object.keys(patch) as FieldKey[]) delete next[key];
+                return next;
+              });
+            }}
+          />
         </SettingRow>
 
         <SettingRow

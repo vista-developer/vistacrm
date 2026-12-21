@@ -89,6 +89,9 @@ model Company {
   quotationSignatures  QuotationSignature[]
   quotationSignedFiles QuotationSignedFile[]
   onlinePayments       OnlinePayment[]
+  proformas            ProformaInvoice[]
+  proformaItems        ProformaItem[]
+  proformaImages       ProformaImage[]
 }
 
 model CompanyRole {
@@ -191,6 +194,10 @@ model User {
   uploadedQuotationSignedFiles QuotationSignedFile[] @relation("QuotationSignedFileUploader")
   createdBrandImages           BrandImage[]          @relation("BrandImageCreator")
   createdQuotationTemplates    QuotationTemplate[]   @relation("QuotationTemplateCreator")
+  createdProformas             ProformaInvoice[]     @relation("ProformaCreator")
+  sentProformas                ProformaInvoice[]     @relation("ProformaSender")
+  cancelledProformas           ProformaInvoice[]     @relation("ProformaCanceller")
+  paidMarkedProformas          ProformaInvoice[]     @relation("ProformaPaidMarker")
 
   @@index([companyId, isActive])
   @@index([companyRoleId])
@@ -427,6 +434,7 @@ enum AuditEntity {
   QUOTATION
   QUOTATION_TEMPLATE
   BRAND_IMAGE
+  PROFORMA
 }
 
 // Sources that code must be able to find whatever they are renamed to.
@@ -777,6 +785,7 @@ model Deal {
   followUps      FollowUp[]
   attachments    Attachment[]
   quotations     Quotation[]
+  proformas      ProformaInvoice[]
 
   @@index([companyId, ownerId])
   @@index([companyId, archivedAt])
@@ -1100,6 +1109,7 @@ model Service {
   packages       PackageService[]
   deals          Deal[]
   quotationItems QuotationItem[]
+  proformaItems  ProformaItem[]
 
   @@unique([companyId, normalizedName])
   @@index([companyId, archivedAt, position])
@@ -1148,6 +1158,7 @@ model ServicePackage {
   services       PackageService[]
   deals          Deal[]
   quotationItems QuotationItem[]
+  proformaItems  ProformaItem[]
 
   @@unique([companyId, normalizedName])
   @@index([companyId, archivedAt, position])
@@ -1208,7 +1219,7 @@ enum QuotationStatus {
 
 enum DocumentType {
   QUOTATION
-  // PROFORMA comes with feature 20
+  PROFORMA
 }
 
 // One running counter per company, document type and period ("2026", "2026-12" or ""). Never derived from row counts.
@@ -1295,6 +1306,7 @@ model Quotation {
   signature      QuotationSignature?
   signedFile     QuotationSignedFile?
   onlinePayments OnlinePayment[]
+  proformas      ProformaInvoice[]
 
   @@unique([dealId, version])
   @@unique([companyId, number, version])
@@ -1529,6 +1541,7 @@ model BrandImage {
   footerStripOf QuotationTemplate[] @relation("TemplateFooterStrip")
   qrCodeOf      QuotationTemplate[] @relation("TemplateQrCode")
   quotationUses QuotationImage[]
+  proformaUses  ProformaImage[]
 
   @@index([companyId, kind, createdAt])
   @@index([createdById])
@@ -1596,4 +1609,139 @@ model QuotationImage {
   @@id([quotationId, slot])
   @@index([brandImageId])
   @@index([companyId])
+}
+
+enum ProformaStatus {
+  DRAFT
+  SENT
+  CANCELLED
+}
+
+enum ProformaPurpose {
+  // The money the quotation link takes: the whole one-time amount, or the first month, quarter or year.
+  FIRST_PAYMENT
+  // A recurring period after the first, with periodStart and periodEnd.
+  LATER_PERIOD
+}
+
+// The list of db-schema Payment.method. Feature 22 reuses the type.
+enum PaymentMethod {
+  BANK_TRANSFER
+  CARD
+  CASH
+  CHEQUE
+  OTHER
+}
+
+// A request for one payment. Not a tax invoice: own number sequence (DocumentType.PROFORMA). No ownerId:
+// scope follows the deal's owner. Content is frozen once sent (trigger "ProformaInvoice_frozen"); only
+// SENT to CANCELLED, the paid-by-hand fields while SENT and the send lease may change afterwards.
+// The CHECKs, the two partial unique indexes (one live first payment per deal, one live proforma per
+// deal and period start) and the triggers are raw SQL in the migration.
+model ProformaInvoice {
+  id              String          @id @default(uuid()) @db.Uuid
+  companyId       String          @db.Uuid
+  dealId          String          @db.Uuid
+  // The accepted quotation it was made from, if any.
+  quotationId     String?         @db.Uuid
+  number          String
+  status          ProformaStatus  @default(DRAFT)
+  purpose         ProformaPurpose
+  // LATER_PERIOD only (CHECK): the first day and the last day of the period.
+  periodStart     DateTime?       @db.Date
+  periodEnd       DateTime?       @db.Date
+  currency        String          @db.Char(3)
+  billingInterval BillingInterval
+  dueOn           DateTime        @db.Date
+  attentionName   String?
+  note            String?
+  // ProformaContent frozen at send. Null while DRAFT.
+  content         Json?
+  vatRate         Decimal         @db.Decimal(5, 2)
+  subtotal        Decimal         @db.Decimal(14, 2)
+  discountTotal   Decimal         @db.Decimal(14, 2)
+  vatAmount       Decimal         @db.Decimal(14, 2)
+  total           Decimal         @db.Decimal(14, 2)
+  pdfStorageKey   String?         @unique
+  htmlStorageKey  String?         @unique
+  createdById     String          @db.Uuid
+  // Send lease: set while the PDF is rendered and the email goes out.
+  sendStartedAt   DateTime?       @db.Timestamptz(3)
+  sentAt          DateTime?       @db.Timestamptz(3)
+  sentById        String?         @db.Uuid
+  // false: marked as sent by hand (no email from the app).
+  sentByEmail     Boolean?
+  cancelledAt     DateTime?       @db.Timestamptz(3)
+  cancelledById   String?         @db.Uuid
+  // Paid by hand (bank transfer etc.). Feature 22 turns these into real payments and drops them.
+  paidOn          DateTime?       @db.Date
+  paidMethod      PaymentMethod?
+  paidReference   String?
+  paidMarkedById  String?         @db.Uuid
+  paidMarkedAt    DateTime?       @db.Timestamptz(3)
+  createdAt       DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime        @updatedAt @db.Timestamptz(3)
+
+  company      Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  deal         Deal            @relation(fields: [dealId], references: [id], onDelete: Restrict)
+  quotation    Quotation?      @relation(fields: [quotationId], references: [id], onDelete: Restrict)
+  createdBy    User            @relation("ProformaCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  sentBy       User?           @relation("ProformaSender", fields: [sentById], references: [id], onDelete: Restrict)
+  cancelledBy  User?           @relation("ProformaCanceller", fields: [cancelledById], references: [id], onDelete: Restrict)
+  paidMarkedBy User?           @relation("ProformaPaidMarker", fields: [paidMarkedById], references: [id], onDelete: Restrict)
+  items        ProformaItem[]
+  images       ProformaImage[]
+
+  @@unique([companyId, number])
+  @@index([dealId, createdAt])
+  @@index([companyId, status, dueOn])
+  @@index([companyId, createdAt])
+  @@index([quotationId])
+}
+
+model ProformaItem {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @db.Uuid
+  proformaId  String   @db.Uuid
+  position    Int
+  // At most one (CHECK). Restrict: an invoiced item cannot be deleted from the catalog.
+  serviceId   String?  @db.Uuid
+  packageId   String?  @db.Uuid
+  name        String
+  description String?
+  // Packages only: copy of the package's lines, [{ name, included, note }].
+  includes    Json?
+  quantity    Decimal  @db.Decimal(10, 2)
+  // As typed: net when vatMode = ADDED, the total when INCLUDED.
+  unitPrice   Decimal  @db.Decimal(14, 2)
+  vatMode     VatMode
+  discount    Decimal  @default(0) @db.Decimal(14, 2)
+  vatRate     Decimal  @db.Decimal(5, 2)
+  netAmount   Decimal  @db.Decimal(14, 2)
+  vatAmount   Decimal  @db.Decimal(14, 2)
+  totalAmount Decimal  @db.Decimal(14, 2)
+
+  company  Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  proforma ProformaInvoice @relation(fields: [proformaId], references: [id], onDelete: Cascade)
+  service  Service?        @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  package  ServicePackage? @relation(fields: [packageId], references: [id], onDelete: Restrict)
+
+  @@unique([proformaId, position])
+  @@index([serviceId])
+  @@index([packageId])
+}
+
+// The brand images a sent proforma points at, one per slot. Frozen with it (trigger "ProformaImage_frozen").
+model ProformaImage {
+  companyId    String         @db.Uuid
+  proformaId   String         @db.Uuid
+  slot         BrandImageKind
+  brandImageId String         @db.Uuid
+
+  company    Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  proforma   ProformaInvoice @relation(fields: [proformaId], references: [id], onDelete: Cascade)
+  brandImage BrandImage      @relation(fields: [brandImageId], references: [id], onDelete: Restrict)
+
+  @@id([proformaId, slot])
+  @@index([brandImageId])
 }

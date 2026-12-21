@@ -1,0 +1,308 @@
+import { fileResponseHandler } from "@/lib/file-response";
+import type { ThunkDispatch, UnknownAction } from "@reduxjs/toolkit";
+import type { RootState } from "@/store";
+import { baseApi } from "@/store/api/baseApi";
+import type {
+  CompanyBank,
+  CreateProformaRequest,
+  DealProformas,
+  ListProformasParams,
+  MarkProformaPaidRequest,
+  Paginated,
+  ProformaDetail,
+  ProformaListItem,
+  ProformaSendOptions,
+  ProformaSettings,
+  SaveCompanyBankRequest,
+  SaveProformaSettingsRequest,
+  SendProformaRequest,
+  UpdateProformaRequest,
+} from "@/types";
+
+const LIST = { type: "Proforma", id: "LIST" } as const;
+const PROFORMAS_SETTING = { type: "Setting", id: "PROFORMAS" } as const;
+const COMPANY_BANK_SETTING = { type: "Setting", id: "COMPANY_BANK" } as const;
+
+const dealTag = (dealId: string) =>
+  ({ type: "Proforma", id: `DEAL-${dealId}` }) as const;
+
+/** The proforma lines are counted on the catalog lists ("on 2 proformas"). */
+const CATALOG_USAGE = [
+  { type: "Service", id: "LIST" } as const,
+  { type: "ServicePackage", id: "LIST" } as const,
+];
+
+/** Every write that changes what a proforma holds. The send dialog's options (subject, message) follow it. */
+function afterChange(id: string, dealId: string) {
+  return [
+    { type: "Proforma" as const, id },
+    { type: "Proforma" as const, id: `SEND-${id}` },
+    LIST,
+    dealTag(dealId),
+    ...CATALOG_USAGE,
+  ];
+}
+
+/** The deal's timeline and the bell, which a send writes to. */
+function afterSend(id: string, dealId: string) {
+  return [
+    { type: "Proforma" as const, id },
+    { type: "Proforma" as const, id: `SEND-${id}` },
+    LIST,
+    dealTag(dealId),
+    { type: "Activity" as const, id: `DEALS:${dealId}` },
+    "Notification" as const,
+  ];
+}
+
+/** Cancel and paid-by-hand also change the source quotation's first-payment line. */
+function afterState(id: string, dealId: string, quotationId: string | null) {
+  return [
+    { type: "Proforma" as const, id },
+    LIST,
+    dealTag(dealId),
+    ...(quotationId ? [{ type: "Quotation" as const, id: quotationId }] : []),
+  ];
+}
+
+const ifMatch = (updatedAt: string) => ({ "If-Match": `"${updatedAt}"` });
+
+/**
+ * Shows the proforma the server answered with at once, so the page never offers an action that is
+ * already done while the refetch is on its way. A failed write is left to the caller.
+ */
+async function showSaved(
+  { id }: { id: string },
+  {
+    dispatch,
+    queryFulfilled,
+  }: {
+    dispatch: ThunkDispatch<RootState, unknown, UnknownAction>;
+    queryFulfilled: PromiseLike<{ data: ProformaDetail }>;
+  },
+) {
+  try {
+    const { data } = await queryFulfilled;
+    dispatch(proformasApi.util.updateQueryData("getProforma", id, () => data));
+  } catch {
+    // The caller shows the error.
+  }
+}
+
+export const proformasApi = baseApi.injectEndpoints({
+  endpoints: (builder) => ({
+    listProformas: builder.query<
+      Paginated<ProformaListItem>,
+      ListProformasParams | void
+    >({
+      query: (params) => ({ url: "/proformas", params: params ?? undefined }),
+      providesTags: (result) => [
+        LIST,
+        ...(result?.items.map(({ id }) => ({
+          type: "Proforma" as const,
+          id,
+        })) ?? []),
+      ],
+    }),
+    listDealProformas: builder.query<DealProformas, string>({
+      query: (dealId) => `/deals/${dealId}/proformas`,
+      providesTags: (result, _error, dealId) => [
+        dealTag(dealId),
+        ...(result?.items.map(({ id }) => ({
+          type: "Proforma" as const,
+          id,
+        })) ?? []),
+      ],
+    }),
+    getProforma: builder.query<ProformaDetail, string>({
+      query: (id) => `/proformas/${id}`,
+      providesTags: (_result, _error, id) => [{ type: "Proforma", id }],
+    }),
+    proformaSendOptions: builder.query<ProformaSendOptions, string>({
+      query: (id) => `/proformas/${id}/send-options`,
+      providesTags: (_result, _error, id) => [
+        { type: "Proforma", id: `SEND-${id}` },
+      ],
+    }),
+    createProforma: builder.mutation<
+      ProformaDetail,
+      { dealId: string; body: CreateProformaRequest }
+    >({
+      query: ({ dealId, body }) => ({
+        url: `/deals/${dealId}/proformas`,
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: (_result, _error, { dealId }) => [
+        LIST,
+        dealTag(dealId),
+        PROFORMAS_SETTING,
+        ...CATALOG_USAGE,
+      ],
+    }),
+    updateProforma: builder.mutation<
+      ProformaDetail,
+      {
+        id: string;
+        dealId: string;
+        /** The `updatedAt` last read (If-Match). */
+        updatedAt: string;
+        body: UpdateProformaRequest;
+      }
+    >({
+      query: ({ id, updatedAt, body }) => ({
+        url: `/proformas/${id}`,
+        method: "PATCH",
+        headers: ifMatch(updatedAt),
+        body,
+      }),
+      onQueryStarted: showSaved,
+      invalidatesTags: (_result, error, { id, dealId }) =>
+        error ? [] : afterChange(id, dealId),
+    }),
+    deleteProforma: builder.mutation<
+      { id: string },
+      { id: string; dealId: string }
+    >({
+      query: ({ id }) => ({
+        url: `/proformas/${id}`,
+        method: "DELETE",
+        body: {},
+      }),
+      invalidatesTags: (_result, error, { id, dealId }) =>
+        error ? [] : afterChange(id, dealId),
+    }),
+    sendProforma: builder.mutation<
+      ProformaDetail,
+      {
+        id: string;
+        dealId: string;
+        updatedAt: string;
+        body: SendProformaRequest;
+      }
+    >({
+      query: ({ id, updatedAt, body }) => ({
+        url: `/proformas/${id}/send`,
+        method: "POST",
+        headers: ifMatch(updatedAt),
+        body,
+      }),
+      onQueryStarted: showSaved,
+      invalidatesTags: (_result, error, { id, dealId }) =>
+        error ? [{ type: "Proforma" as const, id }] : afterSend(id, dealId),
+    }),
+    markProformaSent: builder.mutation<
+      ProformaDetail,
+      { id: string; dealId: string; updatedAt: string }
+    >({
+      query: ({ id, updatedAt }) => ({
+        url: `/proformas/${id}/mark-sent`,
+        method: "POST",
+        headers: ifMatch(updatedAt),
+        body: {},
+      }),
+      onQueryStarted: showSaved,
+      invalidatesTags: (_result, error, { id, dealId }) =>
+        error ? [{ type: "Proforma" as const, id }] : afterSend(id, dealId),
+    }),
+    cancelProforma: builder.mutation<
+      ProformaDetail,
+      { id: string; dealId: string; quotationId: string | null }
+    >({
+      query: ({ id }) => ({
+        url: `/proformas/${id}/cancel`,
+        method: "POST",
+        body: {},
+      }),
+      onQueryStarted: showSaved,
+      invalidatesTags: (_result, error, { id, dealId, quotationId }) =>
+        error ? [] : afterState(id, dealId, quotationId),
+    }),
+    markProformaPaid: builder.mutation<
+      ProformaDetail,
+      {
+        id: string;
+        dealId: string;
+        quotationId: string | null;
+        body: MarkProformaPaidRequest;
+      }
+    >({
+      query: ({ id, body }) => ({
+        url: `/proformas/${id}/paid-by-hand`,
+        method: "POST",
+        body,
+      }),
+      onQueryStarted: showSaved,
+      invalidatesTags: (_result, error, { id, dealId, quotationId }) =>
+        error ? [] : afterState(id, dealId, quotationId),
+    }),
+    clearProformaPaid: builder.mutation<
+      ProformaDetail,
+      { id: string; dealId: string; quotationId: string | null }
+    >({
+      query: ({ id }) => ({
+        url: `/proformas/${id}/paid-by-hand`,
+        method: "DELETE",
+        body: {},
+      }),
+      onQueryStarted: showSaved,
+      invalidatesTags: (_result, error, { id, dealId, quotationId }) =>
+        error ? [] : afterState(id, dealId, quotationId),
+    }),
+    /**
+     * A mutation so nothing is cached: it returns an object URL for the PDF. Start it with
+     * `initiate(arg, { track: false })` and revoke the URL when done.
+     */
+    openProformaPdf: builder.mutation<string, string>({
+      query: (id) => ({
+        url: `/proformas/${id}/pdf`,
+        method: "GET",
+        responseHandler: fileResponseHandler,
+        cache: "no-store",
+      }),
+    }),
+
+    /** Needs PROFORMAS configure. */
+    getProformaSettings: builder.query<ProformaSettings, void>({
+      query: () => "/settings/proformas",
+      providesTags: [PROFORMAS_SETTING],
+    }),
+    saveProformaSettings: builder.mutation<
+      ProformaSettings,
+      SaveProformaSettingsRequest
+    >({
+      query: (body) => ({ url: "/settings/proformas", method: "PUT", body }),
+      // Only on success: after a 409 the edits stay on screen until the admin presses Reload.
+      invalidatesTags: (_result, error) => (error ? [] : [PROFORMAS_SETTING]),
+    }),
+    /** Needs SETTINGS configure. */
+    getCompanyBank: builder.query<CompanyBank, void>({
+      query: () => "/settings/company-bank",
+      providesTags: [COMPANY_BANK_SETTING],
+    }),
+    saveCompanyBank: builder.mutation<CompanyBank, SaveCompanyBankRequest>({
+      query: (body) => ({ url: "/settings/company-bank", method: "PUT", body }),
+      invalidatesTags: (_result, error) =>
+        error ? [] : [COMPANY_BANK_SETTING, "Proforma" as const],
+    }),
+  }),
+});
+
+export const {
+  useListProformasQuery,
+  useListDealProformasQuery,
+  useGetProformaQuery,
+  useProformaSendOptionsQuery,
+  useCreateProformaMutation,
+  useUpdateProformaMutation,
+  useDeleteProformaMutation,
+  useSendProformaMutation,
+  useMarkProformaSentMutation,
+  useCancelProformaMutation,
+  useMarkProformaPaidMutation,
+  useClearProformaPaidMutation,
+  useGetProformaSettingsQuery,
+  useSaveProformaSettingsMutation,
+  useGetCompanyBankQuery,
+  useSaveCompanyBankMutation,
+} = proformasApi;

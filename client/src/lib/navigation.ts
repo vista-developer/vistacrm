@@ -7,6 +7,7 @@ import {
   Coins01Icon,
   ContactBookIcon,
   DashboardSquare01Icon,
+  Invoice01Icon,
   Invoice03Icon,
   KanbanIcon,
   Layout01Icon,
@@ -144,6 +145,12 @@ export const SETTINGS_ITEMS: NavItem[] = [
     requires: { module: "QUOTATIONS", action: "configure" },
   },
   {
+    label: "Proformas",
+    href: "/settings/proformas",
+    icon: Invoice01Icon,
+    requires: { module: "PROFORMAS", action: "configure" },
+  },
+  {
     label: "Company",
     href: "/settings/company",
     icon: Building06Icon,
@@ -233,6 +240,13 @@ export const NAV_ITEMS: NavItem[] = [
     requires: { module: "QUOTATIONS", action: "view" },
   },
   {
+    label: "Proformas",
+    href: "/proformas",
+    icon: Invoice01Icon,
+    tone: "rose",
+    requires: { module: "PROFORMAS", action: "view" },
+  },
+  {
     label: "Follow-ups",
     href: "/follow-ups",
     icon: CheckListIcon,
@@ -268,6 +282,7 @@ const PAGE_META: { href: string; meta: PageMeta }[] = [
   { href: "/contacts", meta: { title: "Contacts" } },
   { href: "/deals", meta: { title: "Deals" } },
   { href: "/quotations", meta: { title: "Quotations" } },
+  { href: "/proformas", meta: { title: "Proformas" } },
   { href: "/follow-ups", meta: { title: "Follow-ups" } },
   { href: "/profile", meta: { title: "Profile" } },
   { href: "/settings", meta: { title: "Settings" } },

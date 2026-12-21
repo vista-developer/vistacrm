@@ -61,6 +61,33 @@ export type DocumentSection = TemplateSection & {
   packages?: PackageSnapshot[];
 };
 
+/** The heading of a proforma (plan 20, 5.6). Absent for quotations. */
+export type DocumentHeading = {
+  title: string;
+  /** "This is not a tax invoice". */
+  notice: string;
+  facts: { label: string; value: string }[];
+  billTo: {
+    name: string;
+    attention: string | null;
+    addressLines: string[];
+    trn: string | null;
+  };
+};
+
+/** The "how to pay" block of a proforma. Absent for quotations. */
+export type DocumentPayment = {
+  bank: {
+    accountName: string;
+    bankName: string;
+    iban: string;
+    swift: string | null;
+  } | null;
+  /** The document number the client quotes. */
+  reference: string;
+  note: string | null;
+};
+
 export type DocumentView = {
   /** "QUOTATION"; feature 20 passes its own. */
   label: string;
@@ -94,4 +121,9 @@ export type DocumentView = {
   sections: DocumentSection[];
   lines: SalesDocumentLine[];
   totals: SalesDocumentTotals;
+  /** Proformas only (plan 20, 5.6); quotations leave all three out. */
+  heading?: DocumentHeading;
+  payment?: DocumentPayment;
+  /** False: no trailing signature slot. */
+  signature?: false;
 };

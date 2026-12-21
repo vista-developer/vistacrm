@@ -1,4 +1,4 @@
-import type { StorageProvider } from '../../storage/storage.types';
+import type { StorageProvider } from '../storage/storage.types';
 
 /** The whole stored file. Throws what the storage throws; callers log and answer generically. */
 export async function readStoredFile(

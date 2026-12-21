@@ -1,6 +1,7 @@
 "use client";
 
 import { useId } from "react";
+import { CompanyBankForm } from "@/components/settings/company/CompanyBankForm";
 import { CompanyLogoField } from "@/components/settings/company/CompanyLogoField";
 import { CompanySettingsForm } from "@/components/settings/company/CompanySettingsForm";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -70,6 +71,9 @@ export function CompanySettingsManagement() {
             settings={settings}
             onReload={() => void refetch()}
           />
+          <div className="border-t pt-6">
+            <CompanyBankForm />
+          </div>
         </>
       )}
     </div>

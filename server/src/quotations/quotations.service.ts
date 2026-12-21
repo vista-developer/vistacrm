@@ -3,7 +3,6 @@ import {
   BadGatewayException,
   BadRequestException,
   ConflictException,
-  ForbiddenException,
   HttpException,
   Inject,
   Injectable,
@@ -19,17 +18,13 @@ import { randomUUID } from 'node:crypto';
 import { BrandingService } from '../branding/branding.service';
 import { ActivitiesService } from '../activities/activities.service';
 import { AuditService } from '../audit/audit.service';
-import type {
-  QuotationLineValues,
-  QuotationValues,
-} from '../audit/audit.types';
+import type { QuotationValues } from '../audit/audit.types';
 import {
   CatalogUsageRegistry,
   type CatalogUsageCounts,
   type CatalogUsageIds,
 } from '../catalog/catalog-usage.registry';
 import { CatalogService } from '../catalog/catalog.service';
-import type { CatalogSnapshots } from '../catalog/catalog.types';
 import { hasPermission } from '../common/authorization/has-permission';
 import { isInScope } from '../common/authorization/owner-scope';
 import { addLocalDays, companyClock, companyDay } from '../common/company-time';
@@ -87,7 +82,6 @@ import type {
   CreateQuotationDto,
   DecideQuotationDto,
   PreviewQuotationTotalsDto,
-  QuotationLineDto,
   SendQuotationDto,
   UpdateQuotationDto,
   UpdateQuotationLinkDto,
@@ -104,16 +98,23 @@ import type { DocumentView } from '../document-html/types';
 import { buildQuotationDocument } from './quotation-document';
 import { acceptWithin, lockSeriesById } from './quotation-decision';
 import {
-  dateOnly,
   factsOf,
   FULL,
   LIST,
   quotationScope,
-  toDate,
   type FullRow,
-  type ItemRow,
   type ListRow,
 } from './quotation-rows';
+import {
+  auditLine,
+  kindOf,
+  readIncludes,
+  storedLine,
+  type DraftLine,
+} from '../sales-documents/sales-lines';
+import { SalesLinesService } from '../sales-documents/sales-lines.service';
+import { dateOnly, toDate } from '../sales-documents/dates';
+import { sameVersion } from '../sales-documents/if-match';
 import { QuotationLinksService } from './online/quotation-links.service';
 import { OnlinePaymentsService } from '../online-payments/online-payments.service';
 import type { PaymentRow } from '../online-payments/online-payments.types';
@@ -138,9 +139,8 @@ import {
 } from './quotation-status';
 import {
   quotationTotals,
-  type LineInput,
   type QuotationTotals,
-} from './quotation-totals';
+} from '../sales-documents/quotation-totals';
 import type {
   DealQuotations,
   QuotationDealRef,
@@ -168,12 +168,6 @@ const MSG_PDF_MISSING = 'The PDF could not be found';
 const MSG_SEND_FAILED = 'The quotation could not be sent. Try again';
 const MSG_BUSY = 'This is being changed right now. Try again';
 const MSG_HAS_DRAFT = 'This deal already has a draft';
-const MSG_NO_CATALOG = "You can't pick from the catalog";
-const MSG_LINE_GONE = 'This line no longer exists. Reload and try again';
-const MSG_BOTH_CATALOG = 'Choose a service or a package, not both';
-const MSG_NAME_FROM_CATALOG = 'The name comes from the catalog';
-const MSG_NEEDS_NAME = 'Enter a name for every custom line';
-const MSG_CATALOG_ON_OLD_LINE = 'A catalog item can only be set on a new line';
 const MSG_CURRENCY = 'Choose one of the active currencies';
 const MSG_PAST_DATE = 'Choose today or a later date';
 const MSG_RECIPIENT = "One of these contacts can't receive this quotation";
@@ -192,83 +186,7 @@ const MODULE = PermissionModule.QUOTATIONS;
 const SUBJECT_KIND = 'QUOTATION' as const;
 const DEALS = PermissionModule.DEALS;
 
-type Include = { name: string; included: boolean; note: string | null };
-
-/** A line as it will be stored, before the totals are known. */
-type DraftLine = {
-  serviceId: string | null;
-  packageId: string | null;
-  name: string;
-  description: string | null;
-  includes: Include[] | null;
-  quantity: string;
-  unitPrice: string;
-  vatMode: LineInput['vatMode'];
-  discount: string;
-};
-
 type Recipient = { id: string; name: string };
-
-function readIncludes(value: Prisma.JsonValue | null): Include[] | null {
-  if (!Array.isArray(value)) return null;
-  const out: Include[] = [];
-  for (const entry of value) {
-    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
-      continue;
-    }
-    const { name, included, note } = entry as Record<string, unknown>;
-    if (typeof name === 'string' && typeof included === 'boolean') {
-      out.push({
-        name,
-        included,
-        note: typeof note === 'string' ? note : null,
-      });
-    }
-  }
-  return out;
-}
-
-function kindOf(item: {
-  serviceId: string | null;
-  packageId: string | null;
-}): 'SERVICE' | 'PACKAGE' | 'CUSTOM' {
-  if (item.serviceId !== null) return 'SERVICE';
-  if (item.packageId !== null) return 'PACKAGE';
-  return 'CUSTOM';
-}
-
-function auditLine(item: DraftLine): QuotationLineValues {
-  return {
-    kind: kindOf(item),
-    catalogId: item.serviceId ?? item.packageId,
-    name: item.name,
-    quantity: item.quantity,
-    unitPrice: item.unitPrice,
-    vatMode: item.vatMode,
-    discount: item.discount,
-  };
-}
-
-/** A stored line as the maths and the copy see it. */
-function storedLine(item: ItemRow): DraftLine {
-  return {
-    serviceId: item.serviceId,
-    packageId: item.packageId,
-    name: item.name,
-    description: item.description,
-    includes: readIncludes(item.includes),
-    quantity: item.quantity.toFixed(2),
-    unitPrice: item.unitPrice.toFixed(2),
-    vatMode: item.vatMode,
-    discount: item.discount.toFixed(2),
-  };
-}
-
-/** `If-Match` carries `"<updatedAt ISO>"`; quotes and a weak prefix are tolerated. */
-function sameVersion(header: string, updatedAt: Date): boolean {
-  const bare = header.trim().replace(/^W\//, '').replace(/^"|"$/g, '');
-  return bare === updatedAt.toISOString();
-}
 
 function formatVersion(number: string, version: number): string {
   return `${number} v${version}`;
@@ -348,6 +266,7 @@ export class QuotationsService implements OnModuleInit {
     private readonly notifications: NotificationsService,
     @Inject(STORAGE_PROVIDER) private readonly storage: StorageProvider,
     private readonly payments: OnlinePaymentsService,
+    private readonly salesLines: SalesLinesService,
   ) {}
 
   onModuleInit(): void {
@@ -690,7 +609,7 @@ export class QuotationsService implements OnModuleInit {
     const now = new Date();
     const today = companyDay(now, user.company.timezone);
 
-    const lines = await this.firstLines(tx, companyId, deal);
+    const lines = await this.salesLines.firstLines(tx, companyId, deal);
     const totals = quotationTotals(lines, rate, deal.currency);
     const attentionName =
       deal.primaryContactId === null
@@ -822,59 +741,6 @@ export class QuotationsService implements OnModuleInit {
     });
   }
 
-  /** One line from the deal's catalog link, or a custom line named after the deal. */
-  private async firstLines(
-    tx: Prisma.TransactionClient,
-    companyId: string,
-    deal: QuotationDealFacts,
-  ): Promise<DraftLine[]> {
-    const base = {
-      quantity: '1',
-      unitPrice: deal.amount ?? '0',
-      vatMode: deal.vatMode,
-      discount: '0',
-    };
-    const link =
-      deal.serviceId !== null
-        ? ({ kind: 'SERVICE', id: deal.serviceId } as const)
-        : deal.packageId !== null
-          ? ({ kind: 'PACKAGE', id: deal.packageId } as const)
-          : null;
-    if (link === null) {
-      return [
-        {
-          ...base,
-          serviceId: null,
-          packageId: null,
-          name: deal.title.slice(0, 200),
-          description: null,
-          includes: null,
-        },
-      ];
-    }
-    // The deal already links to it, so an archived item may stay.
-    await this.catalog.lockPickable(tx, companyId, link, link);
-    const snapshots = await this.catalog.snapshot(tx, companyId, {
-      serviceIds: link.kind === 'SERVICE' ? [link.id] : [],
-      packageIds: link.kind === 'PACKAGE' ? [link.id] : [],
-    });
-    const snap =
-      link.kind === 'SERVICE'
-        ? snapshots.services.get(link.id)
-        : snapshots.packages.get(link.id);
-    if (snap === undefined) throw new NotFoundException(MSG_DEAL_NOT_FOUND);
-    return [
-      {
-        ...base,
-        serviceId: link.kind === 'SERVICE' ? link.id : null,
-        packageId: link.kind === 'PACKAGE' ? link.id : null,
-        name: snap.name,
-        description: snap.description,
-        includes: snap.includes,
-      },
-    ];
-  }
-
   async update(
     user: AuthUser,
     id: string,
@@ -933,7 +799,7 @@ export class QuotationsService implements OnModuleInit {
     const lines =
       dto.items === undefined
         ? row.items.map(storedLine)
-        : await this.resolveLines(tx, user, row, dto.items);
+        : await this.salesLines.resolveLines(tx, user, row.items, dto.items);
     const rate = await this.settings.vatRate(companyId, tx);
     const totals = quotationTotals(lines, rate, currency);
 
@@ -1098,138 +964,6 @@ export class QuotationsService implements OnModuleInit {
     } catch (error) {
       throw this.fail('changeTemplate', error, MSG_SAVE_FAILED);
     }
-  }
-
-  /** The whole replacement line list of a draft: kept lines, new catalog lines, custom lines. */
-  private async resolveLines(
-    tx: Prisma.TransactionClient,
-    user: AuthUser,
-    row: FullRow,
-    items: QuotationLineDto[],
-  ): Promise<DraftLine[]> {
-    const stored = new Map(row.items.map((item) => [item.id, item]));
-    const newServices = new Set<string>();
-    const newPackages = new Set<string>();
-    for (const line of items) {
-      if (line.serviceId !== undefined && line.packageId !== undefined) {
-        throw fieldError('items', MSG_BOTH_CATALOG);
-      }
-      if (line.id !== undefined) {
-        if (!stored.has(line.id)) throw fieldError('items', MSG_LINE_GONE);
-        if (line.serviceId !== undefined || line.packageId !== undefined) {
-          throw fieldError('items', MSG_CATALOG_ON_OLD_LINE);
-        }
-      } else if (line.serviceId !== undefined) {
-        newServices.add(line.serviceId);
-      } else if (line.packageId !== undefined) {
-        newPackages.add(line.packageId);
-      }
-    }
-    const snapshots = await this.pickCatalog(
-      tx,
-      user,
-      newServices,
-      newPackages,
-    );
-
-    return items.map((line): DraftLine => {
-      const amounts = {
-        quantity: line.quantity,
-        unitPrice: line.unitPrice,
-        vatMode: line.vatMode,
-        discount: line.discount ?? '0',
-      };
-      if (line.id !== undefined) {
-        const kept = stored.get(line.id);
-        if (kept === undefined) throw fieldError('items', MSG_LINE_GONE);
-        const linked = kept.serviceId !== null || kept.packageId !== null;
-        if (linked && line.name !== undefined) {
-          throw fieldError('items', MSG_NAME_FROM_CATALOG);
-        }
-        return {
-          ...amounts,
-          serviceId: kept.serviceId,
-          packageId: kept.packageId,
-          name: linked ? kept.name : (line.name ?? kept.name),
-          description:
-            line.description === undefined
-              ? kept.description
-              : line.description,
-          includes: readIncludes(kept.includes),
-        };
-      }
-      if (line.serviceId !== undefined || line.packageId !== undefined) {
-        if (line.name !== undefined) {
-          throw fieldError('items', MSG_NAME_FROM_CATALOG);
-        }
-        const snap =
-          line.serviceId !== undefined
-            ? snapshots.services.get(line.serviceId)
-            : snapshots.packages.get(line.packageId ?? '');
-        if (snap === undefined) throw fieldError('items', MSG_LINE_GONE);
-        return {
-          ...amounts,
-          serviceId: line.serviceId ?? null,
-          packageId: line.packageId ?? null,
-          name: snap.name,
-          description:
-            line.description === undefined
-              ? snap.description
-              : line.description,
-          includes: snap.includes,
-        };
-      }
-      if (line.name === undefined) throw fieldError('items', MSG_NEEDS_NAME);
-      return {
-        ...amounts,
-        serviceId: null,
-        packageId: null,
-        name: line.name,
-        description: line.description ?? null,
-        includes: null,
-      };
-    });
-  }
-
-  /** Share-locks newly picked catalog items (services, then packages, in id order). */
-  private async pickCatalog(
-    tx: Prisma.TransactionClient,
-    user: AuthUser,
-    serviceIds: Set<string>,
-    packageIds: Set<string>,
-  ): Promise<CatalogSnapshots> {
-    if (serviceIds.size + packageIds.size === 0) {
-      return { services: new Map(), packages: new Map() };
-    }
-    if (!hasPermission(user, PermissionModule.CATALOG, 'view')) {
-      throw new ForbiddenException(MSG_NO_CATALOG);
-    }
-    const lock = async (
-      kind: 'SERVICE' | 'PACKAGE',
-      ids: Set<string>,
-    ): Promise<void> => {
-      for (const id of [...ids].sort()) {
-        try {
-          await this.catalog.lockPickable(
-            tx,
-            user.companyId,
-            { kind, id },
-            null,
-          );
-        } catch (error) {
-          if (error instanceof BadRequestException) {
-            throw fieldError('items', error.message);
-          }
-          throw error;
-        }
-      }
-    };
-    await lock('SERVICE', serviceIds);
-    await lock('PACKAGE', packageIds);
-    return this.catalog.snapshot(tx, user.companyId, {
-      serviceIds: [...serviceIds],
-      packageIds: [...packageIds],
-    });
   }
 
   async remove(user: AuthUser, id: string): Promise<{ id: string }> {

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AuditModule } from '../audit/audit.module';
 import { BrandingModule } from '../branding/branding.module';
+import { CompanyBankController } from './company-bank.controller';
 import { CompanySettingsController } from './company-settings.controller';
 import { FollowUpSettingsController } from './follow-up-settings.controller';
 import { SettingsController } from './settings.controller';
@@ -13,6 +14,7 @@ import { SettingsService } from './settings.service';
     SettingsController,
     FollowUpSettingsController,
     CompanySettingsController,
+    CompanyBankController,
   ],
   providers: [SettingsService],
   exports: [SettingsService],

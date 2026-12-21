@@ -86,6 +86,7 @@ function build(opts: Opts = {}) {
           footerStripOf: 0,
           qrCodeOf: 0,
           quotationUses: 0,
+          proformaUses: 0,
         },
       });
     }),
@@ -98,6 +99,7 @@ function build(opts: Opts = {}) {
           footerStripOf: 0,
           qrCodeOf: 0,
           quotationUses: opts.counts?.['quotations'] ?? 0,
+          proformaUses: opts.counts?.['proformas'] ?? 0,
         },
       }),
     ),
@@ -384,6 +386,16 @@ describe('BrandingService.remove', () => {
     expect(h.cleanup.remove).not.toHaveBeenCalled();
   });
 
+  it('names a sent proforma that still shows the image (plan 20, 5.1)', async () => {
+    const h = build({ counts: { templates: 1, quotations: 2, proformas: 3 } });
+    const error = await refusal(h.service.remove(USER, IMAGE));
+    expect(error.getStatus()).toBe(409);
+    expect(error.message).toBe(
+      'This image is used by 1 template, 2 quotations and 3 proformas',
+    );
+    expect(h.brandImage.delete).not.toHaveBeenCalled();
+  });
+
   it('is 404 for an image of another company or a logo', async () => {
     const h = build({ rowFound: false });
     const error = await refusal(h.service.remove(USER, IMAGE));
@@ -408,6 +420,17 @@ describe('BrandingService.remove', () => {
 });
 
 describe('BrandingService.deleteIfUnusedWithin', () => {
+  it('keeps an image that a sent proforma still shows', async () => {
+    const h = build({ counts: { proformas: 1 } });
+    const key = await h.service.deleteIfUnusedWithin(
+      h.db as never,
+      COMPANY,
+      IMAGE,
+    );
+    expect(key).toBeNull();
+    expect(h.brandImage.delete).not.toHaveBeenCalled();
+  });
+
   it('keeps an image that a sent quotation still shows', async () => {
     const h = build({ counts: { quotations: 1 } });
     const key = await h.service.deleteIfUnusedWithin(

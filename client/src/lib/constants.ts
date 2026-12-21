@@ -196,3 +196,7 @@ export const SIGNATURE_HEIGHT = 200;
 /** The drawing must be at least this wide, in the 600 x 200 box. */
 export const SIGNATURE_MIN_WIDTH = 40;
 export const SIGNED_COPY_MAX_BYTES = 10 * 1024 * 1024;
+
+// Mirrors server constants (feature 20). Proformas reuse the QUOTATION_* limits for lines, emails and numbering.
+export const PROFORMA_NOTE_MAX_LENGTH = 1000;
+export const PROFORMA_DUE_DAYS_MAX = 365;

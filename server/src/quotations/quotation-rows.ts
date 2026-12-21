@@ -6,7 +6,9 @@
 import { ownerScope } from '../common/authorization/owner-scope';
 import { PermissionModule, type Prisma } from '../generated/prisma/client';
 import type { AuthUser } from '../common/types/auth-user';
-import { leaseActive, type QuotationFacts } from './quotation-status';
+import { dateOnly } from '../sales-documents/dates';
+import { leaseActive } from '../sales-documents/lease';
+import type { QuotationFacts } from './quotation-status';
 
 export const DEAL_SELECT = {
   id: true,
@@ -110,14 +112,6 @@ export const FULL = {
 export type ListRow = Prisma.QuotationGetPayload<{ select: typeof LIST }>;
 export type FullRow = Prisma.QuotationGetPayload<{ select: typeof FULL }>;
 export type ItemRow = FullRow['items'][number];
-
-export function dateOnly(value: Date): string {
-  return value.toISOString().slice(0, 10);
-}
-
-export function toDate(day: string): Date {
-  return new Date(`${day}T00:00:00.000Z`);
-}
 
 /** QUOTATIONS scope, applied to the deal's owner. */
 export function quotationScope(user: AuthUser): Prisma.QuotationWhereInput {

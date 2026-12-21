@@ -41,7 +41,10 @@ export function useQuotationTotals({
   lines,
   saved,
   unchanged,
+  document = "QUOTATION",
 }: {
+  /** Which preview route answers: proformas have their own, with the same body. */
+  document?: "QUOTATION" | "PROFORMA";
   currency: string;
   lines: LineDraft[];
   /** The saved quotation's own totals, with the keys of its lines. */
@@ -61,7 +64,9 @@ export function useQuotationTotals({
   const debounced = useDebouncedValue(live, 300);
   const sent = useMemo<Sent>(() => JSON.parse(debounced) as Sent, [debounced]);
 
-  const query = usePreviewQuotationTotalsQuery(sent ? sent.body : skipToken);
+  const query = usePreviewQuotationTotalsQuery(
+    sent ? { ...sent.body, document } : skipToken,
+  );
   const { currentData, isFetching, isError } = query;
 
   // The last answer with the keys it was asked for, kept while the next one is worked out.

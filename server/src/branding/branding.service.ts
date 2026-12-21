@@ -102,6 +102,7 @@ const ITEM_SELECT = {
       footerStripOf: true,
       qrCodeOf: true,
       quotationUses: true,
+      proformaUses: true,
     },
   },
 } satisfies Prisma.BrandImageSelect;
@@ -534,9 +535,9 @@ export class BrandingService implements OnModuleInit {
         const locked = await this.lockRow(tx, user.companyId, id, false);
         if (locked === null) throw new NotFoundException(MSG_IMAGE_NOT_FOUND);
         const counts = await this.usage(tx, id);
-        if (counts.templates + counts.quotations > 0) {
+        if (counts.templates + counts.quotations + counts.proformas > 0) {
           throw new ConflictException(
-            usageMessage(counts.templates, counts.quotations),
+            usageMessage(counts.templates, counts.quotations, counts.proformas),
           );
         }
         await tx.brandImage.delete({ where: { id }, select: { id: true } });
@@ -574,7 +575,9 @@ export class BrandingService implements OnModuleInit {
     const locked = await this.lockRow(tx, companyId, id, true);
     if (locked === null) return null;
     const counts = await this.usage(tx, id);
-    if (counts.templates + counts.quotations > 0) return null;
+    if (counts.templates + counts.quotations + counts.proformas > 0) {
+      return null;
+    }
     await tx.brandImage.delete({ where: { id }, select: { id: true } });
     await this.cleanup.dueNowWithin(tx, locked.storageKey);
     return locked.storageKey;
@@ -632,15 +635,16 @@ export class BrandingService implements OnModuleInit {
   private async usage(
     tx: Pick<Prisma.TransactionClient, 'brandImage'>,
     id: string,
-  ): Promise<{ templates: number; quotations: number }> {
+  ): Promise<{ templates: number; quotations: number; proformas: number }> {
     const row = await tx.brandImage.findUnique({
       where: { id },
       select: { _count: ITEM_SELECT._count },
     });
-    if (row === null) return { templates: 0, quotations: 0 };
+    if (row === null) return { templates: 0, quotations: 0, proformas: 0 };
     return {
       templates: templatesOf(row._count),
       quotations: row._count.quotationUses,
+      proformas: row._count.proformaUses,
     };
   }
 
@@ -771,10 +775,11 @@ export class BrandingService implements OnModuleInit {
   private toItem(row: ItemRow): BrandImageItem {
     const templates = templatesOf(row._count);
     const quotations = row._count.quotationUses;
+    const proformas = row._count.proformaUses;
     return {
       ...toRef(row),
-      usage: { templates, quotations },
-      canDelete: templates + quotations === 0,
+      usage: { templates, quotations, proformas },
+      canDelete: templates + quotations + proformas === 0,
     };
   }
 

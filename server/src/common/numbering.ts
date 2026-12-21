@@ -4,7 +4,7 @@
  * row counts. One counter per company and period, shared by every prefix.
  */
 import { companyDay } from './company-time';
-import type { Prisma } from '../generated/prisma/client';
+import type { DocumentType, Prisma } from '../generated/prisma/client';
 import type { ResetEvery } from '../settings/quotation-settings';
 
 export type NumberFormat = {
@@ -55,7 +55,8 @@ export function periodOf(
 type NumberDb = Pick<Prisma.TransactionClient, '$queryRaw'>;
 
 /**
- * Takes the next value of the company's quotation counter for the period. One
+ * Takes the next value of the company's counter of a document type for the
+ * period (quotations by default, proformas have their own). One
  * statement: the first value is 1, the row then holds the value after it, and
  * two creates at once never get the same value (the upsert locks the row
  * until the transaction ends).
@@ -64,10 +65,11 @@ export async function allocateNumberValue(
   tx: NumberDb,
   companyId: string,
   period: string,
+  type: DocumentType = 'QUOTATION',
 ): Promise<number> {
   const rows = await tx.$queryRaw<{ value: number }[]>`
     INSERT INTO "NumberSequence" ("id", "companyId", "type", "period", "nextValue", "updatedAt")
-    VALUES (gen_random_uuid(), ${companyId}::uuid, 'QUOTATION'::"DocumentType", ${period}, 2, now())
+    VALUES (gen_random_uuid(), ${companyId}::uuid, ${type}::"DocumentType", ${period}, 2, now())
     ON CONFLICT ("companyId", "type", "period")
     DO UPDATE SET "nextValue" = "NumberSequence"."nextValue" + 1, "updatedAt" = now()
     RETURNING "nextValue" - 1 AS "value"`;
@@ -81,10 +83,11 @@ export async function peekNumberValue(
   tx: Pick<Prisma.TransactionClient, 'numberSequence'>,
   companyId: string,
   period: string,
+  type: DocumentType = 'QUOTATION',
 ): Promise<number> {
   const row = await tx.numberSequence.findUnique({
     where: {
-      companyId_type_period: { companyId, type: 'QUOTATION', period },
+      companyId_type_period: { companyId, type, period },
     },
     select: { nextValue: true },
   });
@@ -100,10 +103,11 @@ export async function raiseNextValue(
   companyId: string,
   period: string,
   value: number,
+  type: DocumentType = 'QUOTATION',
 ): Promise<boolean> {
   const rows = await tx.$queryRaw<{ nextValue: number }[]>`
     INSERT INTO "NumberSequence" ("id", "companyId", "type", "period", "nextValue", "updatedAt")
-    VALUES (gen_random_uuid(), ${companyId}::uuid, 'QUOTATION'::"DocumentType", ${period}, ${value}, now())
+    VALUES (gen_random_uuid(), ${companyId}::uuid, ${type}::"DocumentType", ${period}, ${value}, now())
     ON CONFLICT ("companyId", "type", "period")
     DO UPDATE SET "nextValue" = EXCLUDED."nextValue", "updatedAt" = now()
     WHERE "NumberSequence"."nextValue" <= EXCLUDED."nextValue"
