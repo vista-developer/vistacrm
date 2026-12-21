@@ -57,7 +57,7 @@ Newest entries first. Each entry: date, what changed, validation performed (test
   - A paid quotation with an issue (for example, a wrong amount) keeps the Paid badge. The detail page shows the warning.
   - Won (features 21 and 22) must pick up only PAID, live, issue-free `OnlinePayment` rows.
 - Go-live, before a real client pays: a live restricted key with Checkout Sessions write; a live webhook endpoint with the three events and its secret; `NODE_ENV=production`; and the Part A go-live list (`LINK_SECRET` of 32 characters or more, `TRUST_PROXY_HOPS` correct, HTTPS on the app and the API, the firm's lawyer agrees to the acceptance sentence).
-- Status: `[~]` in `build-plan.md`. Not closed: the reviewer's one blocker was fixed but not re-reviewed, and the builds listed above have not all been run.
+- Status: `[x]` in `build-plan.md`. Later on 2026-12-21 a second reviewer pass confirmed every finding closed, and the server compile and client build passed (commit `c02a695`).
 
 ## 2026-12-21 - Feature 19b Part A: Online quotation link and e-signature
 
