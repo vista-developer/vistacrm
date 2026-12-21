@@ -167,10 +167,10 @@ Navigation is role-aware: Dashboard, Leads, Accounts, Contacts, Deals, Clients, 
 ## Features Out of Scope (v1, designed for later)
 
 - Tally API integration (adapter interface exists; manual attach in v1)
-- Online payment gateway and automatic payment matching
+- Automatic matching of online payments to billing cycles (feature 22). Paying an accepted quotation online with Stripe is in scope since feature 19b (developer decision, 2026-12-21)
 - Client self-service portal (data model keeps billing contacts and documents ready for it)
 - WhatsApp/SMS channels (channel interface exists; in-app + email in v1)
-- E-signature on quotations, two-way email/calendar sync
+- Two-way email/calendar sync. (Signing a quotation online is in scope since feature 19b, developer decision, 2026-12-19)
 - Multi-company, multi-currency conversion, native mobile app
 
 ---

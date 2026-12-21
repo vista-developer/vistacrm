@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, Logger } from '@nestjs/common';
 import { AuditService } from '../../audit/audit.service';
 import { CLIENT_URL } from '../../auth/auth.tokens';
 import { DEFAULT_TX_OPTIONS } from '../../common/constants';
@@ -14,12 +14,16 @@ import { assertCanLink } from '../quotation-status';
 import { makeLinkToken, readLinkToken } from './link-token';
 import { LINK_SECRET } from './online.tokens';
 
+const MSG_NO_LINK = 'Make a link first';
+
 /** A link found by its token, still active. */
 export type ResolvedLink = {
   id: string;
   companyId: string;
   quotationId: string;
   firstOpenedAt: Date | null;
+  /** The staff switch: the client may pay online. */
+  allowPayment: boolean;
 };
 
 type Actor = Pick<AuthUser, 'id' | 'companyId'>;
@@ -62,6 +66,7 @@ export class QuotationLinksService {
         quotationId: true,
         firstOpenedAt: true,
         revokedAt: true,
+        allowPayment: true,
       },
     });
     if (row === null || row.revokedAt !== null) return null;
@@ -70,6 +75,7 @@ export class QuotationLinksService {
       companyId: row.companyId,
       quotationId: row.quotationId,
       firstOpenedAt: row.firstOpenedAt,
+      allowPayment: row.allowPayment,
     };
   }
 
@@ -100,30 +106,112 @@ export class QuotationLinksService {
 
   /**
    * The active link of a version, made when there is none. The caller holds
-   * the deal and quotation locks. Returns the link id.
+   * the deal and quotation locks. Returns the link id. `allowPayment`, when
+   * given, sets the staff switch (and is audited when it changes).
    */
   async ensureWithin(
     tx: Prisma.TransactionClient,
     actor: Actor,
     quotationId: string,
+    allowPayment?: boolean,
   ): Promise<string> {
     const active = await tx.quotationLink.findFirst({
       where: { quotationId, companyId: actor.companyId, revokedAt: null },
       select: { id: true },
     });
-    if (active !== null) return active.id;
-    const created = await this.insert(tx, actor, quotationId);
-    await this.audit.record(tx, actor, [
-      { action: 'quotation.link_created', entityId: quotationId },
-    ]);
-    return created;
+    let id: string;
+    if (active !== null) {
+      id = active.id;
+    } else {
+      id = await this.insert(
+        tx,
+        actor,
+        quotationId,
+        await this.inheritedAllowPayment(tx, actor.companyId, quotationId),
+      );
+      await this.audit.record(tx, actor, [
+        { action: 'quotation.link_created', entityId: quotationId },
+      ]);
+    }
+    if (allowPayment !== undefined) {
+      await this.switchWithin(tx, actor, quotationId, allowPayment);
+    }
+    return id;
+  }
+
+  /**
+   * The staff switch a new link of this version starts with: the newest link's,
+   * revoked ones included, so "payment off" survives turning the link off and
+   * on again. A version with no link yet (a new version after a revision)
+   * starts at true.
+   */
+  private async inheritedAllowPayment(
+    db: Pick<Prisma.TransactionClient, 'quotationLink'>,
+    companyId: string,
+    quotationId: string,
+  ): Promise<boolean> {
+    const newest = await db.quotationLink.findFirst({
+      where: { quotationId, companyId },
+      orderBy: { createdAt: 'desc' },
+      select: { allowPayment: true },
+    });
+    return newest?.allowPayment ?? true;
+  }
+
+  /** What the send dialog's payment switch should start with. */
+  defaultAllowPayment(
+    companyId: string,
+    quotationId: string,
+  ): Promise<boolean> {
+    return this.inheritedAllowPayment(this.prisma, companyId, quotationId);
+  }
+
+  /** The staff switch of a link, read inside the caller's transaction. */
+  async allowsPaymentWithin(
+    tx: Prisma.TransactionClient,
+    linkId: string,
+  ): Promise<boolean> {
+    const link = await tx.quotationLink.findUnique({
+      where: { id: linkId },
+      select: { allowPayment: true },
+    });
+    return link?.allowPayment === true;
+  }
+
+  /** Staff: let the client pay online, or not (bank transfer). Needs an active link. */
+  async setAllowPayment(
+    user: AuthUser,
+    quotationId: string,
+    allowPayment: boolean,
+  ): Promise<void> {
+    await this.locked(user, quotationId, async (tx) => {
+      const active = await tx.quotationLink.findFirst({
+        where: {
+          quotationId,
+          companyId: user.companyId,
+          revokedAt: null,
+        },
+        select: { id: true },
+      });
+      if (active === null) throw new ConflictException(MSG_NO_LINK);
+      await this.switchWithin(tx, user, quotationId, allowPayment);
+    });
+    this.logger.log(
+      `[quotations:link] actor=${user.id} quotation=${quotationId} allowPayment=${allowPayment}`,
+    );
   }
 
   /** Staff: a new link, and the old one stops working at once. */
   async replace(user: AuthUser, quotationId: string): Promise<void> {
     await this.locked(user, quotationId, async (tx) => {
+      // The new link keeps the staff switch: replacing must not turn payment back on.
+      const allowPayment = await this.inheritedAllowPayment(
+        tx,
+        user.companyId,
+        quotationId,
+      );
       const revoked = await this.revokeActive(tx, user, quotationId);
-      await this.insert(tx, user, quotationId);
+      await this.insert(tx, user, quotationId, allowPayment);
       await this.audit.record(tx, user, [
         {
           action: revoked
@@ -156,16 +244,44 @@ export class QuotationLinksService {
     tx: Prisma.TransactionClient,
     actor: Actor,
     quotationId: string,
+    allowPayment: boolean,
   ): Promise<string> {
     const created = await tx.quotationLink.create({
       data: {
         companyId: actor.companyId,
         quotationId,
         createdById: actor.id,
+        allowPayment,
       },
       select: { id: true },
     });
     return created.id;
+  }
+
+  /** Writes only a change, so a repeat leaves no audit row. */
+  private async switchWithin(
+    tx: Prisma.TransactionClient,
+    actor: Actor,
+    quotationId: string,
+    allowPayment: boolean,
+  ): Promise<void> {
+    const changed = await tx.quotationLink.updateMany({
+      where: {
+        quotationId,
+        companyId: actor.companyId,
+        revokedAt: null,
+        allowPayment: !allowPayment,
+      },
+      data: { allowPayment },
+    });
+    if (changed.count === 0) return;
+    await this.audit.record(tx, actor, [
+      {
+        action: 'quotation.payment_switched',
+        entityId: quotationId,
+        after: { allowPayment },
+      },
+    ]);
   }
 
   private async revokeActive(

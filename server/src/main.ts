@@ -6,7 +6,10 @@ import { validateEnv } from './common/config/env';
 
 async function bootstrap(): Promise<void> {
   const env = validateEnv();
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule, {
+    // The payment webhook is verified over the raw bytes (plan 19b, 4.3).
+    rawBody: true,
+  });
   configureApp(app, env.clientUrl);
   // Timers and the database connection stop cleanly on SIGTERM and SIGINT.
   app.enableShutdownHooks();

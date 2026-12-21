@@ -48,11 +48,14 @@ export function AcceptQuotationForm({
   seller,
   statement,
   showsPackages,
+  payAfter = false,
   onAccepted,
 }: {
   seller: PublicSeller;
   statement: string;
   showsPackages: boolean;
+  /** Online payment is offered once the quotation is accepted. */
+  payAfter?: boolean;
   onAccepted: () => void;
 }) {
   const uid = useId();
@@ -246,6 +249,12 @@ export function AcceptQuotationForm({
           </Alert>
         ) : null}
       </div>
+
+      {payAfter ? (
+        <p className="text-sm text-muted-foreground">
+          You can pay online after signing.
+        </p>
+      ) : null}
 
       <Button type="submit" size="lg" className="w-full sm:w-fit" disabled={isLoading}>
         {isLoading ? "Accepting…" : "Accept and sign"}

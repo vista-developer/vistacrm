@@ -167,6 +167,9 @@ Kanban drag-and-drop uses optimistic cache updates with rollback on error.
 | `CLIENT_URL`               | `server` — CORS, cookies and links in emails (reminder emails link to `CLIENT_URL` + the app path) |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_FROM` | `server` — mail transport. Set together; required in production. Port 465 uses implicit TLS, other ports use STARTTLS |
 | `SMTP_USER` / `SMTP_PASS` | `server` — SMTP auth, optional, set together |
+| `LINK_SECRET` | `server` — signs customer quotation links. 32+ characters, required in production; elsewhere derived from `JWT_ACCESS_SECRET`. Changing it ends every link |
+| `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` | `server` — online payment. Set together; without them online payment is off. A live key needs `NODE_ENV=production` |
+| `PUPPETEER_CACHE_DIR` / `PUPPETEER_EXECUTABLE_PATH` / `PDF_CHROMIUM_NO_SANDBOX` | `server` — optional; Chromium for PDFs |
 | `PORT`                     | `server` — HTTP port (4000 in dev) |
 | `NODE_ENV`                 | `server` — `production` turns on Secure cookies |
 | `TRUST_PROXY_HOPS`         | `server` — optional; reverse-proxy hops so rate limiting sees real client IPs |
@@ -223,6 +226,7 @@ Before installing anything: does shadcn/ui, NestJS or Next.js already cover it? 
 - `@nestjs/event-emitter` (domain events; installed, unused until a feature needs it)
 - `nodemailer` with `@types/nodemailer` (SMTP email)
 - `puppeteer` (headless Chromium: renders the HTML quotation templates to PDF, so the PDF and the customer's online page share one template; developer decision, 2026-12-19, feature 19a)
+- `stripe` (Stripe server SDK: hosted Checkout for online quotation payments; imported only by `online-payments/stripe.gateway.ts`; developer decision, 2026-12-21, feature 19b)
 
 **Frontend (`client`)**
 - `@reduxjs/toolkit`, `react-redux`, `tailwindcss`, `shadcn/ui` components

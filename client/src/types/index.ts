@@ -1216,7 +1216,8 @@ export type NotificationKind =
   | "FOLLOW_UP_DUE"
   | "QUOTATION_EXPIRY"
   | "QUOTATION_NO_RESPONSE"
-  | "QUOTATION_ACCEPTED";
+  | "QUOTATION_ACCEPTED"
+  | "PAYMENT_RECEIVED";
 
 export type ReminderRuleItem = {
   id: string;
@@ -1508,6 +1509,8 @@ export type QuotationListItem = {
   sentAt: string | null;
   createdAt: string;
   isLatest: boolean;
+  /** Set once an online payment is being confirmed or paid in the current mode. */
+  payment: { status: "PAID" | "PROCESSING"; testMode: boolean } | null;
 };
 
 export type QuotationPerson = { id: string; name: string };
@@ -1523,6 +1526,8 @@ export type QuotationOnline = {
     url: string | null;
     createdAt: string;
     firstOpenedAt: string | null;
+    /** The client may pay online (feature 19b, part B). */
+    allowPayment: boolean;
   } | null;
   signature: {
     name: string;
@@ -1535,6 +1540,47 @@ export type QuotationOnline = {
     uploadedBy: QuotationPerson;
     uploadedAt: string;
   } | null;
+  /** The company's online payment setup. Nothing about payment shows when OFF, except recorded payments. */
+  gateway: OnlinePaymentGateway;
+  /** Newest first. */
+  payments: QuotationPayment[];
+};
+
+export type OnlinePaymentGateway = "OFF" | "TEST" | "LIVE";
+
+export type QuotationPaymentStatus =
+  | "OPEN"
+  | "PROCESSING"
+  | "PAID"
+  | "FAILED"
+  | "EXPIRED";
+
+export type QuotationPaymentIssue =
+  | "AMOUNT_MISMATCH"
+  | "DUPLICATE"
+  | "DEAL_CLOSED";
+
+/** One payment attempt on a quotation (feature 19b, part B). Money is a string. */
+export type QuotationPayment = {
+  id: string;
+  status: QuotationPaymentStatus;
+  testMode: boolean;
+  amount: string;
+  currency: string;
+  receivedAmount: string | null;
+  receivedCurrency: string | null;
+  issue: QuotationPaymentIssue | null;
+  /** The payment reference at Stripe. */
+  reference: string | null;
+  createdAt: string;
+  paidAt: string | null;
+};
+
+export type PublicPayment = {
+  /** AFTER_ACCEPT: payment is offered once the quotation is accepted. */
+  state: "OFF" | "AFTER_ACCEPT" | "READY" | "PROCESSING" | "PAID";
+  testMode: boolean;
+  paidAt: string | null;
 };
 
 export type PublicSeller = {
@@ -1582,6 +1628,7 @@ export type PublicQuotationShown = {
   acceptedAt: string | null;
   signedBy: string | null;
   canDownloadSigned: boolean;
+  payment: PublicPayment;
 };
 
 export type AcceptPublicQuotationRequest = {
@@ -1633,6 +1680,8 @@ export type QuotationDetail = QuotationListItem & {
     link: boolean;
     /** Add or replace the signed paper copy (accepted by staff only). */
     addSignedCopy: boolean;
+    /** Turn online payment on or off for this link. */
+    togglePayment: boolean;
   };
 };
 
@@ -1659,6 +1708,10 @@ export type QuotationSendOptions = {
   senderEmail: string;
   /** The sender may include the online link in the email. */
   canLink: boolean;
+  /** The company's online payment setup. */
+  onlinePayment: OnlinePaymentGateway;
+  /** Where the "Let the client pay online" switch starts: the last choice for this version. */
+  allowPayment: boolean;
 };
 
 export type QuotationResetEvery = "YEAR" | "MONTH" | "NEVER";
@@ -1795,6 +1848,8 @@ export type SendQuotationRequest = {
   copyMe?: boolean;
   /** Default true on the server. */
   includeLink?: boolean;
+  /** Default true on the server. */
+  allowPayment?: boolean;
 };
 
 export type DecideQuotationRequest = {

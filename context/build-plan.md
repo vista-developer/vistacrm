@@ -146,12 +146,15 @@ Implementation order: Database schema → Auth → Roles & permissions → Users
 - Reusable quotation templates in Settings > Quotation templates: sections, a block editor for the text, brand colours, a brand image library, number-format settings and a PDF preview. Quotations choose a template at create, can override it on a draft (Change template), and freeze a snapshot at send. The PDF is rendered as HTML by headless Chromium through puppeteer (pdfkit removed; puppeteer added to the approved list). Numbering uses one shared yearly counter with a configurable pattern, for example `{PREFIX}/{YYYY}/{MM}/{SEQ}`. Two standard templates are seeded from the firm's Word quotations. [Feature plan](plans/19a-quotation-templates.md)
 - [~] In progress (developer decision, 2026-12-19: the work is split into 19a and 19b). Built and validated on 2026-12-20 (server `tsc`, lint, build, `npm test` 1345 of 1345; client `tsc`, lint, build; real Chromium render of the seeded default template checked by eye). Not done: `npm run test:db` for `test/quotations.e2e-spec.ts` and the new `test/quotation-templates.e2e-spec.ts` (compiled, not run); the opt-in Chromium spec `src/pdf/chromium.int-spec.ts`; the template-create lock test; the developer's manual test. Reviewer fixes were not re-reviewed. Records: `progress-tracker.md` (2026-12-20, Feature 19a).
 
-### 19b Online quotation link and e-signature
-- Customer link, typed name plus drawn signature with an audit trail, offline signed upload on Accept, manual payment link shown after acceptance (developer decision, 2026-12-19).
-- [ ] Done
+### 19b Online quotation link, e-signature and Stripe payment
+- Customer link, typed name plus drawn signature with an audit trail, offline signed upload on Accept (developer decision, 2026-12-19).
+- Stripe hosted Checkout from our own quotation page; the payment link goes out with the quotation (developer decision, 2026-12-21). This replaces "manual payment link after acceptance". The quotation link pays the first period only; later periods are paid through proforma invoices (feature 20). No Stripe subscription.
+- Built in two parts, each with its own migration, manual test and commit. Part A: link, public page, online signature, signed PDF, offline signed copy, no Stripe. Part B: Stripe payment on top of Part A.
+- [~] In progress. Part A done (committed `00ef454`, 2026-12-21; the developer replied "commit and start Stripe"). Part B (Stripe) in progress since 2026-12-21. Part A records: `progress-tracker.md` (2026-12-21, Feature 19b Part A). Plan: `context/plans/19b-online-quotation-and-payment.md`.
 
 ### 20 Proforma Invoices
 - From quotation or deal, own numbering, PDF, send
+- Proforma payment link: a proforma invoice gets its own Stripe payment link through `online-payments` (a second payment subject, built on 19b Part B). It must refuse a second charge for a first period already paid through the quotation.
 - [ ] Done
 
 ---

@@ -79,6 +79,73 @@ describe('validateEnv', () => {
     });
   });
 
+  describe('Stripe', () => {
+    const KEY = 'sk_test_' + 'a'.repeat(24);
+    const SECRET = 'whsec_' + 'b'.repeat(24);
+
+    it('is off when neither value is set', () => {
+      expect(validateEnv(good).stripe).toBeNull();
+    });
+
+    it('reads the mode from the key prefix', () => {
+      expect(
+        validateEnv({
+          ...good,
+          STRIPE_SECRET_KEY: KEY,
+          STRIPE_WEBHOOK_SECRET: SECRET,
+        }).stripe,
+      ).toEqual({ secretKey: KEY, webhookSecret: SECRET, mode: 'TEST' });
+      const live = validateEnv({
+        ...good,
+        NODE_ENV: 'production',
+        LINK_SECRET: 'k'.repeat(32),
+        STORAGE_PATH: resolve('uploads'),
+        SMTP_HOST: 'localhost',
+        SMTP_PORT: '25',
+        SMTP_FROM: 'dev@example.test',
+        STRIPE_SECRET_KEY: 'rk_live_' + 'c'.repeat(24),
+        STRIPE_WEBHOOK_SECRET: SECRET,
+      });
+      expect(live.stripe?.mode).toBe('LIVE');
+    });
+
+    it('needs both values together', () => {
+      expect(messageOf({ ...good, STRIPE_SECRET_KEY: KEY })).toContain(
+        'STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET must be set together',
+      );
+      expect(messageOf({ ...good, STRIPE_WEBHOOK_SECRET: SECRET })).toContain(
+        'must be set together',
+      );
+    });
+
+    it('refuses a live key outside production', () => {
+      const msg = messageOf({
+        ...good,
+        STRIPE_SECRET_KEY: 'sk_live_' + 'd'.repeat(24),
+        STRIPE_WEBHOOK_SECRET: SECRET,
+      });
+      expect(msg).toContain('a live key needs NODE_ENV=production');
+    });
+
+    it('names the variable and never prints a value', () => {
+      const msg = messageOf({
+        ...good,
+        STRIPE_SECRET_KEY: 'not-a-key-value-123',
+        STRIPE_WEBHOOK_SECRET: 'not-a-secret-value-456',
+      });
+      expect(msg).toContain('STRIPE_SECRET_KEY must be a Stripe');
+      expect(msg).toContain('STRIPE_WEBHOOK_SECRET must be a Stripe');
+      expect(msg).not.toContain('not-a-key-value-123');
+      expect(msg).not.toContain('not-a-secret-value-456');
+      const live = messageOf({
+        ...good,
+        STRIPE_SECRET_KEY: 'sk_live_' + 'e'.repeat(24),
+        STRIPE_WEBHOOK_SECRET: SECRET,
+      });
+      expect(live).not.toContain('e'.repeat(24));
+    });
+  });
+
   it('accepts a valid environment', () => {
     const env = validateEnv({ ...good, TRUST_PROXY_HOPS: '1', PORT: '4000' });
     expect(env.trustProxyHops).toBe(1);

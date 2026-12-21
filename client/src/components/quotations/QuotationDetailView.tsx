@@ -14,6 +14,7 @@ import { BackButton } from "@/components/common/BackButton";
 import { MoneyValue } from "@/components/common/MoneyValue";
 import { ContentSurface } from "@/components/layout/ContentSurface";
 import { DocumentStatusBadge } from "@/components/quotations/DocumentStatusBadge";
+import { PaymentStatusBadge } from "@/components/quotations/PaymentStatusBadge";
 import { QuotationEditor } from "@/components/quotations/QuotationEditor";
 import { QuotationOnlineSection } from "@/components/quotations/QuotationOnlineSection";
 import { QuotationReadOnly } from "@/components/quotations/QuotationReadOnly";
@@ -239,6 +240,7 @@ function QuotationHeader({
               {versionLabel(quotation.number, quotation.version)}
             </h2>
             <DocumentStatusBadge status={quotation.status} />
+            <PaymentStatusBadge payment={quotation.payment} />
             {locked ? <Badge variant="secondary">Sending…</Badge> : null}
           </div>
           <p className="text-sm text-muted-foreground">

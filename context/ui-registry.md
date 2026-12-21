@@ -3268,6 +3268,130 @@ A hook, not a visual pattern. The look is in `BrandImageField` and `BrandImageLi
 
 **Pattern notes:** `useBrandImageUpload(kind)` returns `upload(file)`, `uploading`, `percent`, `error` and `clearError`. `upload` checks the file type and size in the browser first (`checkBrandImageFile`) for a quick message. It then sends the file to the library with a progress key (`registerUploadProgress`, from `lib/upload-fetch.ts`) and returns the new image, or null with `error` set. A second upload while one runs is refused. The server's field message is shown when it gives one.
 
+### PublicNotice
+
+Files: `client/src/components/public-quotation/PublicNotice.tsx`
+Last updated: 2026-12-21
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `section` `rounded-2xl bg-card text-card-foreground ring-1 ring-foreground/10`; `p-6 sm:p-8` |
+| Primary text | `h1` `text-xl font-semibold tracking-tight` |
+| Secondary text | Children, supplied by the caller |
+| Spacing | `grid justify-items-start gap-3` |
+| Interactive states | None |
+| Feedback | `role="status"`; icon (default `InformationCircleIcon`) `size-7 text-muted-foreground`, `aria-hidden` |
+| Accent | None |
+
+**Pattern notes:** A full-width message for a public page that cannot be used: an invalid, expired, replaced or closed link, or a page that cannot load. It renders an `h1`, because public pages sit outside the app shell and have no `AppHeader` title. Pass `icon` to change the icon. Do not add a second alert inside it.
+
+### SignaturePad
+
+Files: `client/src/components/public-quotation/SignaturePad.tsx`
+Last updated: 2026-12-21
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Frame `relative aspect-[3/1] w-full overflow-hidden rounded-2xl bg-muted/60 ring-1 ring-border` (`ring-destructive` on error); baseline rule `border-b border-border` |
+| Primary text | Ink is the canvas's `text-foreground` colour, read with `getComputedStyle` |
+| Secondary text | "Sign here" placeholder `text-sm text-muted-foreground` (hidden once inked); the full-pad note `text-sm text-muted-foreground` |
+| Spacing | Label row `flex items-center justify-between gap-3`; wrapper `grid gap-2` |
+| Interactive states | Pointer events with `touch-none` (mouse, finger or pen; mouse uses the primary button only); Clear is `outline sm` with `EraserIcon`, disabled until there is ink or while `disabled` |
+| Feedback | Canvas `role="img"` with `aria-labelledby` and `aria-describedby`; error `role="alert"` `text-sm text-destructive`; a full pad shows a `role="status"` note |
+| Accent | Ink colour only, from `text-foreground` |
+
+**Pattern notes:** The drawing area for the online signature (`AcceptQuotationForm`). It keeps the drawing as integer strokes in a 600 x 200 box (`SIGNATURE_WIDTH` and `SIGNATURE_HEIGHT` in `lib/constants`), the same numbers the server checks and prints. `onChange` sends a copy of the strokes when a stroke ends and when the pad is cleared. Points closer than 3 units are dropped. A stroke past `SIGNATURE_STROKES_MAX` or `SIGNATURE_NUMBERS_MAX` is refused, and the note says so. A drawing cannot be made with a keyboard, so the form must keep the "Download the PDF and sign it" route beside the pad. Do not change the aspect ratio without changing the box constants.
+
+### SignedCopyField and useSignedCopyUpload
+
+Files: `client/src/components/quotations/SignedCopyField.tsx`, `client/src/hooks/useSignedCopyUpload.ts`
+Last updated: 2026-12-21
+
+`SignedCopyField`:
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `Input type="file"`; no own surface |
+| Primary text | `Label` |
+| Secondary text | Hint `text-xs text-muted-foreground`, default "PDF, JPG or PNG, up to 10 MB." |
+| Spacing | `grid gap-1.5` |
+| Interactive states | `disabled` passes through; `aria-invalid` with `aria-describedby` pointing at the error or the hint |
+| Feedback | `Progress` bar (`aria-label="Upload progress"`) while `uploadPercent` is a number; error `role="alert"` `text-sm text-destructive` |
+| Accent | None |
+
+`useSignedCopyUpload` is a hook, not a visual pattern. `upload(id, dealId, file)` resolves to null on success, or to the message to show: 413 gives the size message, 400 gives the server's `file` field message or the type message, and a lost connection gives "Connection lost. Try again.". It returns `upload`, `sending` and `percent`, and the file is never kept in the store.
+
+**Pattern notes:** The signed paper copy is PDF, JPG or PNG up to 10 MB (`SIGNED_COPY_ACCEPT` in `lib/attachments`). The parent checks the file and shows the error. Used by `DecideQuotationDialog` (Accept with a signed copy) and `SignedCopyDialog` (add or replace on an accepted quotation). Both steps share the same upload code, so do not write a second upload path.
+
+### QuotationLinkDialog
+
+Files: `client/src/components/quotations/QuotationLinkDialog.tsx`
+Last updated: 2026-12-21
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `AlertDialog` (default content) |
+| Primary text | `AlertDialogTitle`: "Make a new link?" or "Turn off the link?" |
+| Secondary text | `AlertDialogDescription`: the old link stops working at once (new link), or the online link for this version stops working at once (turn off) |
+| Spacing | Default `AlertDialogHeader` and `AlertDialogFooter` |
+| Interactive states | Cancel is `AlertDialogCancel`, disabled while saving; confirm is `default` ("Make new link") or `destructive` ("Turn off link"), reading "Saving…" while busy |
+| Feedback | Errors in an `aria-live="polite"` region as a destructive `Alert`; a toast on success ("New link made" or "Link turned off") |
+| Accent | Destructive confirm for turning off only |
+
+**Pattern notes:** One confirm for both link changes. `mode` is `REPLACE` or `OFF`. It stays mounted and is driven by `open`, `session` and `value`. Keep `value` until `onExited`. Closing (Escape or the overlay) is refused while saving. The body is keyed by `session`, so each open starts fresh. It is opened from `useQuotationActions`, which owns the link actions.
+
+### Public quotation token API (publicQuotationApi and quotation-token)
+
+Files: `client/src/store/api/publicQuotationApi.ts`, `client/src/lib/quotation-token.ts`
+Last updated: 2026-12-21
+
+A non-visual API, not a visual pattern.
+
+**Pattern notes:** `captureQuotationToken()` reads the token once from the address fragment (`#token=`), keeps it in memory and in `sessionStorage` (key `quotation-token`), and strips the fragment with `replaceState`. Storage may be blocked, so memory carries the page until it is left. `currentQuotationToken()` gives the value for the request header. The token goes only in the `X-Quotation-Token` header. It never goes into the Redux store (query arguments are stored), a URL, a body or a log. Every public endpoint is built by `publicRequest()`, which sets `credentials: "omit"`, `cache: "no-store"` and the header. The `getPublicQuotation` argument is a number used only as a cache key: the page bumps it when a different link is opened in the same tab. Public queries use `keepUnusedDataFor: 0`. The public API never answers 401 or 403, and `baseApi` does not refresh a login for `/public/` calls. Do not send a cookie or put the token in a query string.
+
+### QuotationDocumentFrame
+
+Files: `client/src/components/public-quotation/QuotationDocumentFrame.tsx`
+Last updated: 2026-12-21
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `iframe` `h-[75vh] w-full rounded-2xl bg-card ring-1 ring-border`; loading `Skeleton` of the same size |
+| Primary text | Section heading `h2` "Full quotation" `text-lg font-semibold` |
+| Secondary text | None |
+| Spacing | Section `grid gap-3`; heading row `flex flex-wrap items-center justify-between gap-3` |
+| Interactive states | Below `md` (`useMinWidth(768)`) a "View full quotation" or "Hide full quotation" `outline` button with `aria-expanded`; the document is fetched only when it is wanted |
+| Feedback | `Skeleton` with `aria-busy="true"` and `aria-label="Loading the quotation"`; error in a destructive `Alert` with "Try again" |
+| Accent | None |
+
+**Pattern notes:** Shows the stored quotation exactly as it was sent, in an `iframe` with `sandbox=""`, `srcDoc` and `referrerPolicy="no-referrer"`. The empty sandbox blocks scripts, forms, navigation and access to our page. The HTML is never put into this page's DOM. Do not add `allow-*` values to the sandbox. Used by `PublicQuotationView`.
+
+### useMinWidth
+
+Files: `client/src/hooks/useMinWidth.ts`
+Last updated: 2026-12-21
+
+A hook, not a visual pattern.
+
+**Pattern notes:** `useMinWidth(px)` is true when the viewport is at least `px` wide. It uses `matchMedia` through `useSyncExternalStore`, and returns false on the server and before hydration, so a phone never starts a desktop-only action first. Use it for a behaviour switch (for example, whether a document loads). For layout, use the Tailwind breakpoints. Used by `QuotationDocumentFrame` at 768 px.
+
+### Public layout (app/(public))
+
+Files: `client/src/app/(public)/layout.tsx`, `client/src/app/(public)/q/page.tsx`
+Last updated: 2026-12-21
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Page `min-h-dvh bg-muted/40`; no app header, sidebar or navigation |
+| Primary text | Each page owns its headings |
+| Secondary text | None |
+| Spacing | `main` `mx-auto w-full max-w-4xl px-4 py-6 sm:px-6 sm:py-10` |
+| Interactive states | None on the layout |
+| Feedback | None |
+| Accent | None |
+
+**Pattern notes:** The layout for the pages a client opens from an email or WhatsApp, outside `(protected)`. Metadata: title "Quotation" (no number, client name or company), `robots` noindex and nofollow, `referrer: no-referrer`. Keep it free of anything from `(protected)` and of `PermissionGate`. The page headers for `/q` are set in `client/next.config.ts`. The payment return page (`/q/return`) comes with 19b Part B.
+
 ## Planned patterns (register when built)
 
 - `StatusBadge` — maps lead/deal/task state to `status-*` tokens

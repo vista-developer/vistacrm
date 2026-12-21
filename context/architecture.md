@@ -19,6 +19,7 @@
 | Domain events      | @nestjs/event-emitter                              | Decouple modules (quote accepted → onboarding, first payment → deal won). Installed, not used yet |
 | Drag and drop      | @dnd-kit/core (approved when Deals board is built) | Kanban stage moves                                        |
 | File storage       | Private folder on the server's own disk            | Record attachments                                        |
+| Online payment     | Stripe hosted Checkout (server SDK only)           | Paying accepted quotations (feature 19b)                  |
 | Language           | TypeScript strict                                  | Throughout, both apps                                     |
 
 ---
@@ -56,7 +57,8 @@
 │       ├── lead-sources/    → lead source list and its order
 │       ├── deals/           → deals, stage moves, forecast
 │       ├── catalog/         → services, packages, prices
-│       ├── quotations/      → quotations, versions, PDF, send
+│       ├── quotations/      → quotations, versions, PDF, send, online link and signature
+│       ├── online-payments/ → Stripe gateway, webhook, reconcile timer, payment subjects
 │       ├── proformas/       → proforma invoices, PDF, send
 │       ├── billing/         → engagements, billing cycles, payments, tax invoice records
 │       ├── client-services/ → client services, service cycles
@@ -194,7 +196,9 @@ POST /imports (multipart, entity = LEADS | CONTACTS | ACCOUNTS)
 ```
 POST /deals/:id/quotations → items from catalog/packages, totals computed server-side (Decimal), VAT from Setting
 POST /quotations/:id/send → render HTML template → PDF (puppeteer, outside any transaction) → email via MailService → status SENT, sentAt, Activity logged
-PATCH /quotations/:id/status { ACCEPTED } → other versions of the deal can no longer be accepted; emits quotation.accepted
+PATCH /quotations/:id/status { ACCEPTED } → other versions of the deal can no longer be accepted; the deal moves to Awaiting Payment in the same transaction (feature 19)
+POST /public/quotation/accept (link token in X-Quotation-Token) → the client signs online; same transaction, decidedVia ONLINE, no user on the stage history (feature 19b)
+POST /public/quotation/checkout → Stripe Checkout page for the accepted total; the Stripe webhook or the reconcile timer records it in OnlinePayment. The deal stays in Awaiting Payment (feature 19b; billing picks it up in 22)
 POST /quotations/:id/proforma → ProformaInvoice from items, own number sequence; optional send
 POST /billing-cycles/:id/payments → Payment (amount ≤ outstanding, method, reference, proof) → cycle PARTIAL / PAID; emits payment.recorded
 POST /billing-cycles/:id/tax-invoices (multipart) → store PDF privately, record number/date/amount/VAT, source MANUAL_TALLY; optional send to client
@@ -203,8 +207,8 @@ POST /billing-cycles/:id/tax-invoices (multipart) → store PDF privately, recor
 ### Onboarding (quotation accepted) and activation (first payment)
 
 ```
-PATCH /quotations/:id/status { ACCEPTED } emits quotation.accepted
-  → deals listener moves the deal to the pipeline's Awaiting Payment stage (found by `systemKey`) (writes DealStageHistory)
+Quotation accepted, by staff or by the client online
+  → in the same transaction DealsService moves the deal to the pipeline's Awaiting Payment stage (found by `systemKey`) (writes DealStageHistory)
 POST /deals/:id/onboard { billingMode, interval?, startDate, amount, services[], billingContactIds[] }
   → requires an ACCEPTED quotation on the deal
   → $transaction: create Engagement(PENDING), ClientServices, first BillingCycle

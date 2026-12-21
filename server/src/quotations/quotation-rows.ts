@@ -64,7 +64,12 @@ export const FULL = {
   decidedBy: { select: { id: true, name: true } },
   links: {
     where: { revokedAt: null },
-    select: { id: true, createdAt: true, firstOpenedAt: true },
+    select: {
+      id: true,
+      createdAt: true,
+      firstOpenedAt: true,
+      allowPayment: true,
+    },
   },
   signature: {
     select: {

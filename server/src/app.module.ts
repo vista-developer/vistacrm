@@ -20,6 +20,7 @@ import { QuotationTemplatesModule } from './quotation-templates/quotation-templa
 import { BrandingModule } from './branding/branding.module';
 import { LeadsModule } from './leads/leads.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { OnlinePaymentsModule } from './online-payments/online-payments.module';
 import { RemindersModule } from './reminders/reminders.module';
 import { OwnershipModule } from './ownership/ownership.module';
 import { PipelinesModule } from './pipelines/pipelines.module';
@@ -51,6 +52,7 @@ import { UsersModule } from './users/users.module';
     FollowUpsModule,
     BrandingModule,
     QuotationTemplatesModule,
+    OnlinePaymentsModule,
     QuotationsModule,
     OwnershipModule,
     NotificationsModule,

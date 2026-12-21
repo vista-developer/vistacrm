@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { MoneyValue } from "@/components/common/MoneyValue";
 import { CreateQuotationDialog } from "@/components/quotations/CreateQuotationDialog";
 import { DocumentStatusBadge } from "@/components/quotations/DocumentStatusBadge";
+import { PaymentStatusBadge } from "@/components/quotations/PaymentStatusBadge";
 import {
   useQuotationActions,
   type QuotationActions,
@@ -205,8 +206,11 @@ export function DealQuotationsTab({ deal }: { deal: DealDetail }) {
                   {versionLabel(quotation.number, quotation.version)}
                 </Link>
               </TableCell>
-              <TableCell className="py-0">
-                <DocumentStatusBadge status={quotation.status} />
+              <TableCell className="py-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <DocumentStatusBadge status={quotation.status} />
+                  <PaymentStatusBadge payment={quotation.payment} />
+                </div>
               </TableCell>
               <TableCell className="py-0 text-end">
                 <MoneyValue

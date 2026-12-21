@@ -29,6 +29,9 @@ import { brandImageIdsIn, inlineAssets } from '../../document-html/assets';
 import { readQuotationContent } from '../../document-html/content';
 import { money, periodWords } from '../../document-html/format';
 import { PermissionModule, type Prisma } from '../../generated/prisma/client';
+import { OnlinePaymentsService } from '../../online-payments/online-payments.service';
+import { canPayOnline } from '../../online-payments/minor-units';
+import { publicPayment } from '../../online-payments/payment-views';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { currencyDecimals } from '../../settings/currencies';
@@ -52,6 +55,7 @@ import {
   MSG_ALREADY_ACCEPTED,
   MSG_CANNOT_ACCEPT,
   MSG_LINK_INVALID,
+  MSG_NOT_ACCEPTED_YET,
   publicState,
   type PublicStateName,
 } from './public-state';
@@ -152,6 +156,7 @@ export class PublicQuotationService {
     private readonly settings: SettingsService,
     private readonly signed: SignedCopyService,
     @Inject(STORAGE_PROVIDER) private readonly storage: StorageProvider,
+    private readonly payments: OnlinePaymentsService,
   ) {}
 
   async view(token: string | undefined): Promise<PublicQuotation> {
@@ -286,6 +291,21 @@ export class PublicQuotationService {
     }
   }
 
+  /** The Stripe page. Only for an accepted quotation; the request carries nothing. */
+  async checkout(token: string | undefined): Promise<{ url: string }> {
+    try {
+      const { row, state } = await this.load(token);
+      if (state === 'OPEN') throw new ConflictException(MSG_NOT_ACCEPTED_YET);
+      if (state !== 'ACCEPTED') throw new ConflictException(MSG_CANNOT_ACCEPT);
+      return await this.payments.start(row.companyId, {
+        kind: 'QUOTATION',
+        id: row.id,
+      });
+    } catch (error) {
+      throw this.fail('checkout', error);
+    }
+  }
+
   // --- inside the transaction ------------------------------------------------------
 
   private async acceptWithinLocks(
@@ -399,6 +419,16 @@ export class PublicQuotationService {
     if (state === 'EXPIRED' || state === 'REPLACED' || state === 'CLOSED') {
       return { state, number: row.number, seller: profile };
     }
+    const rows =
+      (await this.payments.rowsFor(row.companyId, [row.id])).get(row.id) ?? [];
+    const payment = publicPayment({
+      mode: this.payments.mode,
+      rows,
+      allowPayment: loaded.link.allowPayment,
+      dealOpen: row.deal.archivedAt === null && row.deal.stage.type === 'OPEN',
+      amountOk: canPayOnline(row.total, row.currency),
+      accepted: state === 'ACCEPTED',
+    });
     const places = currencyDecimals(row.currency) ?? 2;
     const clientName = content?.frozen?.client.name ?? '';
     const accepted = state === 'ACCEPTED';
@@ -439,6 +469,11 @@ export class PublicQuotationService {
       acceptedAt: row.decidedAt?.toISOString() ?? null,
       signedBy: row.signature?.signerName ?? null,
       canDownloadSigned: accepted && row.signature !== null,
+      payment: {
+        state: payment.state,
+        testMode: payment.testMode,
+        paidAt: payment.paidAt?.toISOString() ?? null,
+      },
     };
   }
 

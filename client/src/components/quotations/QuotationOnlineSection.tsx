@@ -7,8 +7,10 @@ import {
   Link01Icon,
   MoreHorizontalIcon,
   Upload04Icon,
+  ViewIcon,
 } from "@hugeicons/core-free-icons";
 import type { QuotationActions } from "@/components/quotations/useQuotationActions";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -17,6 +19,14 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { OnlinePaymentList } from "@/components/quotations/OnlinePaymentList";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { useCompanyTimeZone } from "@/hooks/useCompanyTimeZone";
 import { fullDateTime } from "@/lib/relative-time";
 import type { QuotationDetail } from "@/types";
@@ -41,6 +51,9 @@ export function QuotationOnlineSection({
   const when = (at: string) => fullDateTime(at, zone);
   const locked = quotation.sending;
   const canDownload = signature !== null || signedFile !== null;
+  // Nothing about payment shows when the gateway is off, except payments already recorded.
+  const paymentOn = online.gateway !== "OFF";
+  const showPayment = (paymentOn && link !== null) || online.payments.length > 0;
 
   return (
     <section aria-label="Online link and signature" className="grid gap-5">
@@ -157,15 +170,34 @@ export function QuotationOnlineSection({
         {canDownload || a.addSignedCopy ? (
           <div className="flex flex-wrap gap-2">
             {canDownload ? (
-              <Button
-                type="button"
-                variant="outline"
-                disabled={actions.downloadingSigned}
-                onClick={() => void actions.downloadSigned(quotation)}
-              >
-                <HugeiconsIcon icon={Download04Icon} strokeWidth={2} data-icon="inline-start" />
-                {actions.downloadingSigned ? "Preparing…" : "Download signed copy"}
-              </Button>
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={actions.viewingSigned || actions.downloadingSigned}
+                  onClick={() => void actions.viewSigned(quotation)}
+                >
+                  <HugeiconsIcon icon={ViewIcon} strokeWidth={2} data-icon="inline-start" />
+                  {actions.viewingSigned ? "Opening…" : "View"}
+                </Button>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        aria-label="Download signed copy"
+                        disabled={actions.downloadingSigned || actions.viewingSigned}
+                        onClick={() => void actions.downloadSigned(quotation)}
+                      />
+                    }
+                  >
+                    <HugeiconsIcon icon={Download04Icon} strokeWidth={2} />
+                  </TooltipTrigger>
+                  <TooltipContent>Download signed copy</TooltipContent>
+                </Tooltip>
+              </>
             ) : null}
             {a.addSignedCopy ? (
               <Button
@@ -180,6 +212,27 @@ export function QuotationOnlineSection({
           </div>
         ) : null}
       </div>
+
+      {showPayment ? (
+        <div className="grid gap-2">
+          <h3 className="text-sm font-medium">Online payment</h3>
+          {paymentOn && link && a.togglePayment ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <Switch
+                id={`pay-${quotation.id}`}
+                checked={link.allowPayment}
+                disabled={locked || actions.updatingPayment}
+                onCheckedChange={(on) => void actions.setPayment(quotation, on)}
+              />
+              <Label htmlFor={`pay-${quotation.id}`}>Client can pay online</Label>
+              {online.gateway === "TEST" ? (
+                <Badge variant="outline">Test mode</Badge>
+              ) : null}
+            </div>
+          ) : null}
+          <OnlinePaymentList payments={online.payments} />
+        </div>
+      ) : null}
     </section>
   );
 }

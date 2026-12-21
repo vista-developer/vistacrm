@@ -15,6 +15,7 @@ import { QuotationTemplatesModule } from '../quotation-templates/quotation-templ
 import { RemindersModule } from '../reminders/reminders.module';
 import { SettingsModule } from '../settings/settings.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { OnlinePaymentsModule } from '../online-payments/online-payments.module';
 import { StorageModule } from '../storage/storage.module';
 import { UsersModule } from '../users/users.module';
 import { CLIENT_URL } from '../auth/auth.tokens';
@@ -24,6 +25,7 @@ import { LINK_SECRET } from './online/online.tokens';
 import { publicHeaders } from './online/public-headers.middleware';
 import { PublicQuotationController } from './online/public-quotation.controller';
 import { PublicQuotationService } from './online/public-quotation.service';
+import { QuotationPaymentSubject } from './online/quotation-payment.subject';
 import { QuotationLinksService } from './online/quotation-links.service';
 import { SignedCopyService } from './online/signed-copy.service';
 import { QuotationExpiryService } from './quotation-expiry.service';
@@ -49,6 +51,7 @@ import { QuotationsService } from './quotations.service';
     ContactsModule,
     DealsModule,
     MailModule,
+    OnlinePaymentsModule,
     PdfModule,
     QuotationTemplatesModule,
     RemindersModule,
@@ -63,6 +66,7 @@ import { QuotationsService } from './quotations.service';
     QuotationLinksService,
     PublicQuotationService,
     SignedCopyService,
+    QuotationPaymentSubject,
     PublicThrottlerGuard,
     {
       provide: CLIENT_URL,

@@ -61,6 +61,16 @@ Short, verified notes on installed libraries. Add a section after reading the in
 - Fonts: Noto Sans Regular and Bold in `server/assets/fonts/` with `OFL.txt`. Arabic shaping is not promised.
 - Debug: open a PDF in Chrome's viewer with `#page=N&view=Fit&toolbar=0` to look at one page.
 
+## stripe (hosted Checkout, feature 19b)
+- 23.4.0, checked 2026-12-21 in the installed types and Stripe's docs. `require('stripe')` gives the constructor in this CommonJS build; the SDK pins API version `2026-12-16.endive`, so none is passed. Imported only by `online-payments/stripe.gateway.ts`.
+- Checkout Session: `status` is `open`, `complete` or `expired`; `payment_status` is `paid`, `unpaid` or `no_payment_required`. Only `paid` counts as money. `url` exists only while open. `expires_at` is 30 minutes to 24 hours ahead. Only an `open` session can be expired; otherwise Stripe answers an error, so retrieve it.
+- `adaptive_pricing: { enabled: false }` on every session: the client pays the exact quoted currency.
+- Idempotency keys last at least 24 hours and replay the first answer, 500s included. A parallel request on the same key is HTTP 409 (`idempotency_key_in_use`), which the SDK throws as `StripeAPIError`; `StripeIdempotencyError` means same key, different parameters.
+- Webhook: `NestFactory.create(AppModule, { rawBody: true })`, then `webhooks.constructEvent(rawBody, header, secret)`; tolerance 5 minutes. Events can repeat, arrive out of order and belong to another site on the same account: match by our row id and session id, ignore the rest with 200.
+- Smallest charge: AED 2.00, USD 0.50, but it depends on the settlement currency, so our USD minimum is 1.00. AED has two decimals.
+- Restricted keys: write includes read; Checkout Sessions write is enough.
+- Local test: `stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed --forward-to localhost:4000/webhooks/stripe` prints the webhook secret (CLI 1.57 refuses to forward without `--events`).
+
 ## nodemailer
 - Target: transport from company `MAIL` setting (SMTP credentials stored encrypted, never returned by ordinary reads). Wrap sends with timeouts and record failures on the reminder/send record.
 - v1 (developer decision, 2026-12-14): transport comes from `SMTP_*` env vars until the Settings feature moves it to the `MAIL` Setting. Port 465 → `secure: true`; otherwise STARTTLS, with `requireTLS` in production. Connection, greeting and socket timeouts are set from constants. Reminder emails go through `MailService.send` with `mail/templates/reminder.template.ts` (plain text and escaped HTML); with SMTP not configured they are skipped as `MAIL_OFF`, and a send failure is stored in `ReminderEvent.lastError` via `describeMailError` (no addresses).

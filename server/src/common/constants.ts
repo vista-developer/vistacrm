@@ -350,5 +350,34 @@ export const PUBLIC_READ_LIMIT = 60;
 export const PUBLIC_READ_WINDOW_SECONDS = 60;
 export const PUBLIC_ACCEPT_LIMIT = 10;
 export const PUBLIC_ACCEPT_WINDOW_SECONDS = 600;
+export const PUBLIC_CHECKOUT_LIMIT = 10;
+export const PUBLIC_CHECKOUT_WINDOW_SECONDS = 600;
 /** The header that carries the link token; never a path, query or body. */
 export const QUOTATION_TOKEN_HEADER = 'x-quotation-token';
+
+/**
+ * Online payment through the gateway (plan 19b, 5.7). The minimum is set a
+ * little above the gateway's own so a settlement-currency rule never refuses a
+ * session we already took money for. Other currencies cannot be paid online.
+ */
+export const ONLINE_PAYMENT_MINIMUM: Readonly<Record<string, string>> = {
+  AED: '2.00',
+  USD: '1.00',
+};
+/** The gateway refuses more than 8 digits of minor units. */
+export const ONLINE_PAYMENT_MAX_MINOR = 99_999_999;
+/** A checkout we sent a client to ends by itself after this long. */
+export const ONLINE_PAYMENT_SESSION_MS = 60 * 60 * 1000;
+/** An open checkout with less than this left is closed and replaced. */
+export const ONLINE_PAYMENT_RESUME_MIN_MS = 2 * 60 * 1000;
+/** A row that never got a session after this long was left by a crash. */
+export const ONLINE_PAYMENT_STALE_MS = 5 * 60 * 1000;
+export const ONLINE_PAYMENT_RECONCILE_FIRST_RUN_MS = 60_000;
+export const ONLINE_PAYMENT_RECONCILE_INTERVAL_MS = 5 * 60 * 1000;
+export const ONLINE_PAYMENT_RECONCILE_BATCH = 50;
+export const ONLINE_PAYMENT_RECHECK_OPEN_MS = 5 * 60 * 1000;
+export const ONLINE_PAYMENT_RECHECK_PROCESSING_MS = 60 * 60 * 1000;
+export const ONLINE_PAYMENT_PROCESSING_MAX_DAYS = 14;
+/** Short network limits for the gateway client, so a request never hangs for a minute. */
+export const PAYMENT_GATEWAY_TIMEOUT_MS = 10_000;
+export const PAYMENT_GATEWAY_MAX_RETRIES = 1;

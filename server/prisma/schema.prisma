@@ -88,6 +88,7 @@ model Company {
   quotationLinks       QuotationLink[]
   quotationSignatures  QuotationSignature[]
   quotationSignedFiles QuotationSignedFile[]
+  onlinePayments       OnlinePayment[]
 }
 
 model CompanyRole {
@@ -961,6 +962,7 @@ enum NotificationKind {
   QUOTATION_EXPIRY
   QUOTATION_NO_RESPONSE
   QUOTATION_ACCEPTED
+  PAYMENT_RECEIVED
 }
 
 // CHECK constraints (timing fields, non-empty lists, versions) are raw SQL in the migration.
@@ -1292,6 +1294,7 @@ model Quotation {
   links          QuotationLink[]
   signature      QuotationSignature?
   signedFile     QuotationSignedFile?
+  onlinePayments OnlinePayment[]
 
   @@unique([dealId, version])
   @@unique([companyId, number, version])
@@ -1323,6 +1326,8 @@ model QuotationLink {
   firstOpenedAt DateTime? @db.Timestamptz(3)
   revokedAt     DateTime? @db.Timestamptz(3)
   revokedById   String?   @db.Uuid
+  // Staff switch: off when the client pays by bank transfer.
+  allowPayment  Boolean   @default(true)
 
   company    Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
   // Cascade only ever matters for a draft whose first send failed.
@@ -1383,6 +1388,64 @@ model QuotationSignedFile {
 
   @@index([companyId])
   @@index([uploadedById])
+}
+
+enum PaymentGatewayKind {
+  STRIPE
+}
+
+enum OnlinePaymentStatus {
+  // checkout made (or being made), not paid
+  OPEN
+  // the client finished; the bank has not confirmed yet
+  PROCESSING
+  PAID
+  FAILED
+  EXPIRED
+}
+
+enum OnlinePaymentIssue {
+  // amount or currency received is not what we asked for
+  AMOUNT_MISMATCH
+  // another payment for this quotation is already PAID
+  DUPLICATE
+  // the deal was lost, won or archived when the money arrived
+  DEAL_CLOSED
+}
+
+// One checkout attempt. Not a billing Payment: feature 22 creates those. Never deleted, never updated
+// except as the trigger "OnlinePayment_guard" allows. The partial unique index (one running attempt per
+// quotation and mode), the CHECKs and the trigger are raw SQL in the migration.
+model OnlinePayment {
+  id                String              @id @default(uuid()) @db.Uuid
+  companyId         String              @db.Uuid
+  quotationId       String              @db.Uuid
+  gateway           PaymentGatewayKind  @default(STRIPE)
+  status            OnlinePaymentStatus @default(OPEN)
+  // False: a test payment, no real money.
+  livemode          Boolean
+  // Copied from Quotation.total under the lock. Never from a request.
+  amount            Decimal             @db.Decimal(14, 2)
+  currency          String              @db.Char(3)
+  expiresAt         DateTime            @db.Timestamptz(3)
+  providerSessionId String?             @unique
+  // The provider's payment reference, for finding it in the dashboard.
+  providerPaymentId String?
+  receivedAmount    Decimal?            @db.Decimal(14, 2)
+  receivedCurrency  String?             @db.Char(3)
+  paidAt            DateTime?           @db.Timestamptz(3)
+  issue             OnlinePaymentIssue?
+  // Last time the timer asked the provider.
+  checkedAt         DateTime?           @db.Timestamptz(3)
+  createdAt         DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime            @updatedAt @db.Timestamptz(3)
+
+  company   Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  quotation Quotation @relation(fields: [quotationId], references: [id], onDelete: Restrict)
+
+  @@index([quotationId, createdAt])
+  @@index([companyId, status])
+  @@index([status, checkedAt])
 }
 
 model QuotationItem {

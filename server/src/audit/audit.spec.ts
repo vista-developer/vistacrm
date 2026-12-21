@@ -984,11 +984,48 @@ describe('online quotation actions in audit (plan 19b, 5.8)', () => {
     }
   });
 
+  it('keeps every payload key of the payment actions and writes the money row with no actor', () => {
+    const rows = buildAuditRows(actor, [
+      {
+        action: 'quotation.payment_received',
+        entityId: 'q1',
+        after: {
+          amount: '2100.00',
+          currency: 'AED',
+          receivedAmount: '2100.00',
+          receivedCurrency: 'AED',
+          testMode: true,
+          issue: null,
+        },
+      },
+      {
+        action: 'quotation.payment_switched',
+        entityId: 'q1',
+        after: { allowPayment: false },
+      },
+    ]);
+    expect(rows[0]).toMatchObject({
+      actorId: null,
+      entity: 'QUOTATION',
+      after: {
+        amount: '2100.00',
+        currency: 'AED',
+        receivedAmount: '2100.00',
+        receivedCurrency: 'AED',
+        testMode: true,
+        issue: null,
+      },
+    });
+    expect(rows[1]).toMatchObject({ after: { allowPayment: false } });
+  });
+
   it('no payload key of a quotation action contains a word the filter drops', () => {
     const dropped = /pass|hash|token|secret|link|url/i;
     for (const action of [
       'quotation.accepted',
       'quotation.signed_copy_added',
+      'quotation.payment_switched',
+      'quotation.payment_received',
     ] as const) {
       for (const key of AUDIT_FIELD_ALLOW_LIST[action] ?? []) {
         expect(key).not.toMatch(dropped);
@@ -1011,6 +1048,8 @@ describe('quotation actions in audit (plan 19, 5.10)', () => {
     'quotation.link_replaced',
     'quotation.link_turned_off',
     'quotation.signed_copy_added',
+    'quotation.payment_switched',
+    'quotation.payment_received',
   ] as const satisfies readonly AuditAction[];
 
   it('maps every quotation action to the QUOTATION entity', () => {

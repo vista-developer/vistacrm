@@ -10,6 +10,13 @@ export type SmtpConfig = {
   from: string;
 };
 
+export type StripeConfig = {
+  secretKey: string;
+  webhookSecret: string;
+  /** From the key prefix: a test key never moves real money. */
+  mode: 'TEST' | 'LIVE';
+};
+
 export type Env = {
   smtp: SmtpConfig | null;
   databaseUrl: string;
@@ -17,6 +24,8 @@ export type Env = {
   jwtAccessSecret: string;
   /** Signs the online quotation links (plan 19b, 5.1). */
   linkSecret: string;
+  /** Null: online payment is off (plan 19b, 5.12). */
+  stripe: StripeConfig | null;
   trustProxyHops: number;
   port: number;
   /** Absolute folder for private uploads. */
@@ -120,6 +129,44 @@ export function readLinkSecret(
   ).toString('hex');
 }
 
+const STRIPE_KEY_PATTERN = /^(?:sk|rk)_(test|live)_[A-Za-z0-9]{8,}$/;
+const STRIPE_WEBHOOK_PATTERN = /^whsec_[A-Za-z0-9+/=_-]{8,}$/;
+
+/**
+ * Both Stripe values or neither (plan 19b, 5.12). A live key needs
+ * NODE_ENV=production. Problems name the variable and never its value.
+ */
+export function readStripeConfig(
+  source: Record<string, string | undefined>,
+  problems: string[] = [],
+): StripeConfig | null {
+  const key = source.STRIPE_SECRET_KEY;
+  const secret = source.STRIPE_WEBHOOK_SECRET;
+  if (isBlank(key) && isBlank(secret)) return null;
+  if (isBlank(key) || isBlank(secret)) {
+    problems.push(
+      'STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET must be set together',
+    );
+    return null;
+  }
+  const before = problems.length;
+  const match = STRIPE_KEY_PATTERN.exec(key.trim());
+  if (match === null) {
+    problems.push(
+      'STRIPE_SECRET_KEY must be a Stripe secret or restricted key',
+    );
+  }
+  if (!STRIPE_WEBHOOK_PATTERN.test(secret.trim())) {
+    problems.push('STRIPE_WEBHOOK_SECRET must be a Stripe signing secret');
+  }
+  const mode = match?.[1] === 'live' ? 'LIVE' : 'TEST';
+  if (match !== null && mode === 'LIVE' && source.NODE_ENV !== 'production') {
+    problems.push('STRIPE_SECRET_KEY: a live key needs NODE_ENV=production');
+  }
+  if (problems.length > before) return null;
+  return { secretKey: key.trim(), webhookSecret: secret.trim(), mode };
+}
+
 const DEFAULT_STORAGE_FOLDER = 'private-uploads';
 
 /**
@@ -196,6 +243,7 @@ export function validateEnv(
   const smtp = readSmtpConfig(source, problems);
   const storagePath = readStoragePath(source, problems);
   const linkSecret = readLinkSecret(source, problems);
+  const stripe = readStripeConfig(source, problems);
 
   if (problems.length > 0) {
     throw new Error(`Invalid environment: ${problems.join('; ')}`);
@@ -207,6 +255,7 @@ export function validateEnv(
     clientUrl: (clientUrl as string).trim().replace(/\/+$/, ''),
     jwtAccessSecret: jwtAccessSecret as string,
     linkSecret: linkSecret as string,
+    stripe,
     trustProxyHops,
     port,
     storagePath: storagePath as string,

@@ -39,6 +39,7 @@ import {
   PreviewQuotationTotalsDto,
   SendQuotationDto,
   UpdateQuotationDto,
+  UpdateQuotationLinkDto,
 } from './dto/quotation-fields.dto';
 import { QuotationsService } from './quotations.service';
 import type {
@@ -213,6 +214,16 @@ export class QuotationsController {
     @Param('id', UUID) id: string,
   ): Promise<QuotationDetail> {
     return this.quotations.turnOffLink(user, id);
+  }
+
+  @Patch('quotations/:id/link')
+  @RequirePermission(Q, 'send')
+  updateLink(
+    @CurrentUser() user: AuthUser,
+    @Param('id', UUID) id: string,
+    @Body() dto: UpdateQuotationLinkDto,
+  ): Promise<QuotationDetail> {
+    return this.quotations.updateLink(user, id, dto);
   }
 
   @Post('quotations/:id/signed-copy')

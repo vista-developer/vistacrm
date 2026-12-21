@@ -13,6 +13,7 @@ const OPTIONS: ThrottlerModuleOptions = {
     { name: 'resetIp', limit: 10, ttl: 900_000 },
     { name: 'publicRead', limit: 60, ttl: 60_000 },
     { name: 'publicAccept', limit: 10, ttl: 600_000 },
+    { name: 'publicCheckout', limit: 10, ttl: 600_000 },
   ],
 };
 
@@ -54,6 +55,7 @@ describe('throttler guards', () => {
     );
     expect(throttlers.map((t) => t.name).sort()).toEqual([
       'publicAccept',
+      'publicCheckout',
       'publicRead',
     ]);
     expect(throttlers.find((t) => t.name === 'publicRead')?.limit).toBe(60);
@@ -63,6 +65,6 @@ describe('throttler guards', () => {
   it('does not change the shared options', async () => {
     await kept(new AuthThrottlerGuard(OPTIONS, storage, reflector));
     await kept(new PublicThrottlerGuard(OPTIONS, storage, reflector));
-    expect((OPTIONS as { throttlers: unknown[] }).throttlers).toHaveLength(9);
+    expect((OPTIONS as { throttlers: unknown[] }).throttlers).toHaveLength(10);
   });
 });

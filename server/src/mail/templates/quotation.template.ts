@@ -39,6 +39,7 @@ export function fillPlaceholders(
 }
 
 const LINK_LABEL = 'View and accept';
+const LINK_LABEL_PAY = 'View, accept and pay';
 
 /**
  * Plain text and escaped HTML of the staff message. With a link (plan 19b) a
@@ -48,7 +49,9 @@ export function quotationEmail(
   subject: string,
   message: string,
   link: string | null = null,
+  payOnline = false,
 ): { subject: string; text: string; html: string } {
+  const label = payOnline ? LINK_LABEL_PAY : LINK_LABEL;
   const text = message.replace(/\r\n/g, '\n');
   const html = text
     .split('\n\n')
@@ -56,11 +59,11 @@ export function quotationEmail(
       (paragraph) => `<p>${escapeHtml(paragraph).replace(/\n/g, '<br>')}</p>`,
     )
     .join('\n');
-  const textLink = link === null ? '' : `\n\n${LINK_LABEL}: ${link}`;
+  const textLink = link === null ? '' : `\n\n${label}: ${link}`;
   const htmlLink =
     link === null
       ? ''
-      : `\n<p><a href="${escapeHtml(link)}" style="display:inline-block;padding:10px 18px;background:#1d4ed8;color:#ffffff;text-decoration:none;border-radius:6px">${LINK_LABEL}</a></p>\n<p style="color:#666666;font-size:12px">Or open this address: ${escapeHtml(link)}</p>`;
+      : `\n<p><a href="${escapeHtml(link)}" style="display:inline-block;padding:10px 18px;background:#1d4ed8;color:#ffffff;text-decoration:none;border-radius:6px">${label}</a></p>\n<p style="color:#666666;font-size:12px">Or open this address: ${escapeHtml(link)}</p>`;
   return {
     subject,
     text: `${text}${textLink}\n\n--\n${BRAND_NAME}`,

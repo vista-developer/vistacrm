@@ -53,6 +53,15 @@ export const publicQuotationApi = baseApi.injectEndpoints({
         publicRequest("/public/quotation/accept", { method: "POST", body }),
       invalidatesTags: [PUBLIC],
     }),
+    /**
+     * Opens a Stripe Checkout page: returns `{ url }` for the browser to go to. Refreshes the page's
+     * answer on an error, so a state that changed (paid, being confirmed, no longer open) shows.
+     */
+    startPublicCheckout: builder.mutation<{ url: string }, void>({
+      query: () =>
+        publicRequest("/public/quotation/checkout", { method: "POST", body: {} }),
+      invalidatesTags: (_result, error) => (error ? [PUBLIC] : []),
+    }),
     /** A mutation so nothing is cached: it returns an object URL. Use `initiate(arg, { track: false })`. */
     openPublicPdf: builder.mutation<string, void>({
       query: () => publicRequest("/public/quotation/pdf", { file: true }),
@@ -67,4 +76,5 @@ export const {
   useGetPublicQuotationQuery,
   useGetPublicQuotationDocumentQuery,
   useAcceptPublicQuotationMutation,
+  useStartPublicCheckoutMutation,
 } = publicQuotationApi;

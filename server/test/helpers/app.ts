@@ -137,7 +137,9 @@ export async function createTestApp(
       .useValue(options.storage);
   }
   const moduleRef = await builder.compile();
-  const app = moduleRef.createNestApplication<TestApp>();
+  const app = moduleRef.createNestApplication<TestApp>({
+    rawBody: true,
+  });
   configureApp(app);
   await app.init();
   app.fakeMail = fakeMail;

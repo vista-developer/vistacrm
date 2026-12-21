@@ -110,6 +110,14 @@ export type QuotationActions = {
   link: boolean;
   /** Upload the paper copy of an acceptance staff recorded. */
   addSignedCopy: boolean;
+  /** Turn online payment on or off: a link exists and the gateway is on. */
+  togglePayment: boolean;
+};
+
+/** What the online side adds to the actions. */
+export type OnlineActionFacts = {
+  gateway: 'OFF' | 'TEST' | 'LIVE';
+  hasLink: boolean;
 };
 
 /** A lease set less than `QUOTATION_SEND_LEASE_MS` ago is still held. */
@@ -129,6 +137,7 @@ export function quotationActions(
   facts: QuotationFacts,
   can: QuotationPermissions,
   today: string,
+  online: OnlineActionFacts = { gateway: 'OFF', hasLink: false },
 ): QuotationActions {
   const { status, deal } = facts;
   const writable = !deal.archived;
@@ -145,6 +154,11 @@ export function quotationActions(
   const sent = status === 'SENT';
   const decidable = sent && can.edit && writable;
   const editable = draft && !facts.sending && writable && can.edit;
+  const canLink =
+    can.send &&
+    writable &&
+    (status === 'SENT' || status === 'ACCEPTED') &&
+    facts.hasHtml;
   return {
     edit: editable,
     changeTemplate: editable,
@@ -163,11 +177,8 @@ export function quotationActions(
       facts.draftVersion === null &&
       facts.acceptedVersion === null,
     download: true,
-    link:
-      can.send &&
-      writable &&
-      (status === 'SENT' || status === 'ACCEPTED') &&
-      facts.hasHtml,
+    link: canLink,
+    togglePayment: canLink && online.hasLink && online.gateway !== 'OFF',
     addSignedCopy:
       can.edit &&
       writable &&

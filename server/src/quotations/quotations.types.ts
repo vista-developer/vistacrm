@@ -5,6 +5,8 @@ import type {
 } from '../generated/prisma/client';
 import type { TemplateBlock, SectionKind } from '../document-html/content';
 import type { QuotationActions } from './quotation-status';
+import type { PaymentBadge } from '../online-payments/payment-views';
+import type { GatewayMode } from '../online-payments/online-payments.types';
 
 export type { Paginated } from '../common/types/paginated';
 export type { BillingInterval, QuotationStatus, VatMode };
@@ -69,6 +71,8 @@ export type QuotationListItem = {
   sentAt: string | null;
   createdAt: string;
   isLatest: boolean;
+  /** Paid or confirming, in the current mode; test payments carry `testMode`. */
+  payment: PaymentBadge | null;
 };
 
 /** The editable face of a quotation's template copy (plan 19a, 4.3). */
@@ -93,6 +97,8 @@ export type QuotationOnline = {
     url: string | null;
     createdAt: string;
     firstOpenedAt: string | null;
+    /** Staff switch: the client may pay online. */
+    allowPayment: boolean;
   } | null;
   signature: {
     name: string;
@@ -105,6 +111,26 @@ export type QuotationOnline = {
     uploadedBy: { id: string; name: string };
     uploadedAt: string;
   } | null;
+  /** The payment gateway as it is now. */
+  gateway: GatewayMode;
+  /** Every attempt, newest first. */
+  payments: QuotationPayment[];
+};
+
+/** One online payment attempt (plan 19b, 4.5), mirrored in client/src/types/index.ts. */
+export type QuotationPayment = {
+  id: string;
+  status: 'OPEN' | 'PROCESSING' | 'PAID' | 'FAILED' | 'EXPIRED';
+  testMode: boolean;
+  amount: string;
+  currency: string;
+  receivedAmount: string | null;
+  receivedCurrency: string | null;
+  issue: 'AMOUNT_MISMATCH' | 'DUPLICATE' | 'DEAL_CLOSED' | null;
+  /** The provider's payment reference, for finding it in their dashboard. */
+  reference: string | null;
+  createdAt: string;
+  paidAt: string | null;
 };
 
 export type QuotationDetail = QuotationListItem & {
@@ -156,6 +182,10 @@ export type QuotationSendOptions = {
   defaultContactIds: string[];
   /** The reader may put the online link in the email, and the version can have one. */
   canLink: boolean;
+  /** The payment gateway as it is now; OFF hides the switch. */
+  onlinePayment: GatewayMode;
+  /** What the payment switch of the send dialog starts with. */
+  allowPayment: boolean;
   subject: string;
   message: string;
   senderEmail: string;

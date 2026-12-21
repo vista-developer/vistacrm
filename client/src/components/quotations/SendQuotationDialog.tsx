@@ -21,6 +21,7 @@ import { FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { isApiError } from "@/lib/api-error";
@@ -73,7 +74,10 @@ function SendForm({
   const [message, setMessage] = useState(options.message);
   const [copyMe, setCopyMe] = useState(false);
   const [includeLink, setIncludeLink] = useState(true);
+  const [allowPayment, setAllowPayment] = useState(options.allowPayment);
   const linkOffered = options.canLink && options.mailConfigured;
+  // Payment shows only with the link, and only when the company has online payment set up.
+  const paymentOffered = linkOffered && includeLink && options.onlinePayment !== "OFF";
   const [errors, setErrors] = useState<Errors>({});
   const [failure, setFailure] = useState<{ message: string; stale: boolean } | null>(
     null,
@@ -121,6 +125,7 @@ function SendForm({
           message,
           ...(copyMe ? { copyMe: true } : {}),
           ...(linkOffered ? { includeLink } : {}),
+          ...(paymentOffered ? { allowPayment } : {}),
         },
       }).unwrap();
       toast.success("Quotation sent");
@@ -297,6 +302,29 @@ function SendForm({
             <Label htmlFor={`${uid}-link`}>Include the online link</Label>
             <p className="text-xs text-muted-foreground">
               The email gets a button to view and accept the quotation.
+            </p>
+          </div>
+        </div>
+      ) : null}
+
+      {paymentOffered ? (
+        <div className="flex items-start gap-3">
+          <Switch
+            id={`${uid}-pay`}
+            checked={allowPayment}
+            disabled={pending}
+            className="mt-0.5"
+            onCheckedChange={(on) => setAllowPayment(on)}
+          />
+          <div className="grid gap-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <Label htmlFor={`${uid}-pay`}>Let the client pay online</Label>
+              {options.onlinePayment === "TEST" ? (
+                <Badge variant="outline">Test mode</Badge>
+              ) : null}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              After the client accepts, they can pay on a secure Stripe page.
             </p>
           </div>
         </div>

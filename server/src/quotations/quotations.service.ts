@@ -90,6 +90,7 @@ import type {
   QuotationLineDto,
   SendQuotationDto,
   UpdateQuotationDto,
+  UpdateQuotationLinkDto,
 } from './dto/quotation-fields.dto';
 import {
   applyOverrides,
@@ -114,6 +115,9 @@ import {
   type ListRow,
 } from './quotation-rows';
 import { QuotationLinksService } from './online/quotation-links.service';
+import { OnlinePaymentsService } from '../online-payments/online-payments.service';
+import type { PaymentRow } from '../online-payments/online-payments.types';
+import { badgeOf, type PaymentBadge } from '../online-payments/payment-views';
 import { SignedCopyService } from './online/signed-copy.service';
 import type { UploadedFileData } from '../attachments/attachments.types';
 import {
@@ -144,6 +148,7 @@ import type {
   QuotationLine,
   QuotationListItem,
   QuotationOnline,
+  QuotationPayment,
   QuotationPdf,
   QuotationSendOptions,
   QuotationSettings,
@@ -184,6 +189,7 @@ const MSG_SAVE_FAILED = 'Failed to save the quotation';
 const MSG_SETTINGS_FAILED = 'Failed to load the quotation settings';
 
 const MODULE = PermissionModule.QUOTATIONS;
+const SUBJECT_KIND = 'QUOTATION' as const;
 const DEALS = PermissionModule.DEALS;
 
 type Include = { name: string; included: boolean; note: string | null };
@@ -341,6 +347,7 @@ export class QuotationsService implements OnModuleInit {
     private readonly signedCopies: SignedCopyService,
     private readonly notifications: NotificationsService,
     @Inject(STORAGE_PROVIDER) private readonly storage: StorageProvider,
+    private readonly payments: OnlinePaymentsService,
   ) {}
 
   onModuleInit(): void {
@@ -455,7 +462,7 @@ export class QuotationsService implements OnModuleInit {
         }),
       ]);
       return {
-        items: rows.map((row) => this.toListItem(user, row)),
+        items: await this.listItems(user, rows),
         total,
         page: query.page,
         limit: query.limit,
@@ -495,7 +502,7 @@ export class QuotationsService implements OnModuleInit {
         !deal.archived &&
         deal.stageType === 'OPEN';
       return {
-        items: rows.map((row) => this.toListItem(user, row)),
+        items: await this.listItems(user, rows),
         canCreate,
       };
     } catch (error) {
@@ -556,6 +563,8 @@ export class QuotationsService implements OnModuleInit {
         canLink:
           hasPermission(user, MODULE, 'send') &&
           (row.status === 'DRAFT' || row.htmlStorageKey !== null),
+        onlinePayment: this.payments.mode,
+        allowPayment: await this.links.defaultAllowPayment(user.companyId, id),
         subject: fillPlaceholders(setting.emailSubject, values),
         message: fillPlaceholders(setting.emailMessage, values),
         senderEmail: user.email,
@@ -1523,6 +1532,7 @@ export class QuotationsService implements OnModuleInit {
           claimed.emails,
           content,
           claimed.linkId === null ? null : this.links.urlOf(claimed.linkId),
+          claimed.allowPayment && this.payments.canPay(row.total, row.currency),
         );
       }
 
@@ -1559,6 +1569,8 @@ export class QuotationsService implements OnModuleInit {
     recipients: Recipient[];
     /** The active link, made here when there is none; null when the email carries none. */
     linkId: string | null;
+    /** The staff switch of that link; false when there is none. */
+    allowPayment: boolean;
   }> {
     const { row, facts, deal } = await this.lockSeries(tx, user, id);
     if (!sameVersion(ifMatch, row.updatedAt)) {
@@ -1592,10 +1604,17 @@ export class QuotationsService implements OnModuleInit {
     const wantsLink = dto === null || dto.includeLink !== false;
     const linkId =
       wantsLink && (row.status === 'DRAFT' || row.htmlStorageKey !== null)
-        ? await this.links.ensureWithin(tx, user, id)
+        ? await this.links.ensureWithin(
+            tx,
+            user,
+            id,
+            dto === null ? undefined : dto.allowPayment,
+          )
         : null;
+    const allowPayment =
+      linkId !== null && (await this.links.allowsPaymentWithin(tx, linkId));
     if (row.status !== 'DRAFT') {
-      return { lease: null, emails, recipients, linkId };
+      return { lease: null, emails, recipients, linkId, allowPayment };
     }
 
     // The draft is priced again at the current rate and the rate is frozen with it.
@@ -1632,7 +1651,7 @@ export class QuotationsService implements OnModuleInit {
       },
       select: { id: true },
     });
-    return { lease, emails, recipients, linkId };
+    return { lease, emails, recipients, linkId, allowPayment };
   }
 
   /**
@@ -1698,8 +1717,9 @@ export class QuotationsService implements OnModuleInit {
     to: string[],
     content: Buffer,
     link: string | null,
+    payOnline: boolean,
   ): Promise<void> {
-    const message = quotationEmail(dto.subject, dto.message, link);
+    const message = quotationEmail(dto.subject, dto.message, link, payOnline);
     try {
       await this.mail.send({
         to: to.join(', '),
@@ -1941,6 +1961,8 @@ export class QuotationsService implements OnModuleInit {
   async createLink(user: AuthUser, id: string): Promise<QuotationDetail> {
     try {
       await this.links.replace(user, id);
+      // The old link is dead: a checkout it opened is closed (best effort, never throws).
+      await this.payments.closeOpen(user.companyId, { kind: SUBJECT_KIND, id });
       return await this.get(user, id);
     } catch (error) {
       throw this.fail('link', error, MSG_SAVE_FAILED);
@@ -1951,6 +1973,28 @@ export class QuotationsService implements OnModuleInit {
   async turnOffLink(user: AuthUser, id: string): Promise<QuotationDetail> {
     try {
       await this.links.turnOff(user, id);
+      await this.payments.closeOpen(user.companyId, { kind: SUBJECT_KIND, id });
+      return await this.get(user, id);
+    } catch (error) {
+      throw this.fail('link', error, MSG_SAVE_FAILED);
+    }
+  }
+
+  /** Staff switch: let the client pay online, or not (bank transfer). */
+  async updateLink(
+    user: AuthUser,
+    id: string,
+    dto: UpdateQuotationLinkDto,
+  ): Promise<QuotationDetail> {
+    try {
+      await this.links.setAllowPayment(user, id, dto.allowPayment);
+      if (!dto.allowPayment) {
+        // An open checkout is closed after the commit; a paid or confirming one stays.
+        await this.payments.closeOpen(user.companyId, {
+          kind: SUBJECT_KIND,
+          id,
+        });
+      }
       return await this.get(user, id);
     } catch (error) {
       throw this.fail('link', error, MSG_SAVE_FAILED);
@@ -2145,7 +2189,29 @@ export class QuotationsService implements OnModuleInit {
     }
   }
 
-  private toListItem(user: AuthUser, row: ListRow): QuotationListItem {
+  /** List rows with their payment badge: one query for the whole page. */
+  private async listItems(
+    user: AuthUser,
+    rows: ListRow[],
+  ): Promise<QuotationListItem[]> {
+    const attempts = await this.payments.rowsFor(
+      user.companyId,
+      rows.map((row) => row.id),
+    );
+    return rows.map((row) =>
+      this.toListItem(
+        user,
+        row,
+        badgeOf(attempts.get(row.id) ?? [], this.payments.mode),
+      ),
+    );
+  }
+
+  private toListItem(
+    user: AuthUser,
+    row: ListRow,
+    payment: PaymentBadge | null,
+  ): QuotationListItem {
     return {
       id: row.id,
       number: row.number,
@@ -2159,6 +2225,7 @@ export class QuotationsService implements OnModuleInit {
       sentAt: row.sentAt?.toISOString() ?? null,
       createdAt: row.createdAt.toISOString(),
       isLatest: row.revisedTo === null,
+      payment,
     };
   }
 
@@ -2225,8 +2292,10 @@ export class QuotationsService implements OnModuleInit {
     });
     const now = new Date();
     const facts = factsOf(row, now);
+    const attempts =
+      (await this.payments.rowsFor(user.companyId, [row.id])).get(row.id) ?? [];
     return {
-      ...this.toListItem(user, row),
+      ...this.toListItem(user, row, badgeOf(attempts, this.payments.mode)),
       attentionName: row.attentionName,
       terms: row.terms,
       document: ((): QuotationDetail['document'] => {
@@ -2247,7 +2316,7 @@ export class QuotationsService implements OnModuleInit {
       decidedAt: row.decidedAt?.toISOString() ?? null,
       decidedBy: row.decidedBy,
       decidedVia: row.decidedVia,
-      online: this.onlineOf(user, row),
+      online: this.onlineOf(user, row, attempts),
       decisionNote: row.decisionNote,
       expiredAt: row.expiredAt?.toISOString() ?? null,
       supersededAt: row.supersededAt?.toISOString() ?? null,
@@ -2262,12 +2331,17 @@ export class QuotationsService implements OnModuleInit {
           send: hasPermission(user, MODULE, 'send'),
         },
         companyDay(now, user.company.timezone),
+        { gateway: this.payments.mode, hasLink: row.links.length > 0 },
       ),
     };
   }
 
   /** The online link and signature as staff see them. The URL needs QUOTATIONS send. */
-  private onlineOf(user: AuthUser, row: FullRow): QuotationOnline {
+  private onlineOf(
+    user: AuthUser,
+    row: FullRow,
+    attempts: readonly PaymentRow[],
+  ): QuotationOnline {
     const link = row.links[0] ?? null;
     return {
       available:
@@ -2282,6 +2356,7 @@ export class QuotationsService implements OnModuleInit {
                 : null,
               createdAt: link.createdAt.toISOString(),
               firstOpenedAt: link.firstOpenedAt?.toISOString() ?? null,
+              allowPayment: link.allowPayment,
             },
       signature:
         row.signature === null
@@ -2300,6 +2375,30 @@ export class QuotationsService implements OnModuleInit {
               uploadedBy: row.signedFile.uploadedBy,
               uploadedAt: row.signedFile.createdAt.toISOString(),
             },
+      gateway: this.payments.mode,
+      payments: attempts.map((attempt) => this.paymentView(attempt)),
+    };
+  }
+
+  /** One attempt as staff read it. Test attempts stay listed with `testMode`. */
+  private paymentView(row: PaymentRow): QuotationPayment {
+    const places = currencyDecimals(row.currency) ?? 2;
+    const receivedPlaces =
+      row.receivedCurrency === null
+        ? places
+        : (currencyDecimals(row.receivedCurrency) ?? 2);
+    return {
+      id: row.id,
+      status: row.status,
+      testMode: !row.livemode,
+      amount: row.amount.toFixed(places),
+      currency: row.currency,
+      receivedAmount: row.receivedAmount?.toFixed(receivedPlaces) ?? null,
+      receivedCurrency: row.receivedCurrency,
+      issue: row.issue,
+      reference: row.providerPaymentId,
+      createdAt: row.createdAt.toISOString(),
+      paidAt: row.paidAt?.toISOString() ?? null,
     };
   }
 

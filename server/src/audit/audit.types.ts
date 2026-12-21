@@ -340,6 +340,18 @@ export type AuditPayloads = FileAuditPayloads & {
   'quotation.signed_copy_added': {
     after: { kind: 'PDF' | 'IMAGE'; replaced: boolean };
   };
+  /** Plan 19b part B: the staff switch and the money received. No key may contain link, url or token. */
+  'quotation.payment_switched': { after: { allowPayment: boolean } };
+  'quotation.payment_received': {
+    after: {
+      amount: string;
+      currency: string;
+      receivedAmount: string;
+      receivedCurrency: string;
+      testMode: boolean;
+      issue: 'AMOUNT_MISMATCH' | 'DUPLICATE' | 'DEAL_CLOSED' | null;
+    };
+  };
   /** Quotation templates and brand images (plan 19a, 5.14). */
   'quotationtemplate.created': {
     after: Omit<QuotationTemplateValues, 'changedSections'>;
@@ -498,6 +510,8 @@ export const ACTION_ENTITY: Record<AuditAction, AuditEntity> = {
   'quotation.link_replaced': AuditEntity.QUOTATION,
   'quotation.link_turned_off': AuditEntity.QUOTATION,
   'quotation.signed_copy_added': AuditEntity.QUOTATION,
+  'quotation.payment_switched': AuditEntity.QUOTATION,
+  'quotation.payment_received': AuditEntity.QUOTATION,
   'quotationtemplate.created': AuditEntity.QUOTATION_TEMPLATE,
   'quotationtemplate.updated': AuditEntity.QUOTATION_TEMPLATE,
   'quotationtemplate.archived': AuditEntity.QUOTATION_TEMPLATE,
@@ -728,6 +742,15 @@ export const AUDIT_FIELD_ALLOW_LIST: Partial<
   'quotation.accepted': ['note', 'via'],
   'quotation.rejected': ['note'],
   'quotation.signed_copy_added': ['kind', 'replaced'],
+  'quotation.payment_switched': ['allowPayment'],
+  'quotation.payment_received': [
+    'amount',
+    'currency',
+    'receivedAmount',
+    'receivedCurrency',
+    'testMode',
+    'issue',
+  ],
   'quotationtemplate.created': QUOTATION_TEMPLATE_FIELDS,
   'quotationtemplate.updated': QUOTATION_TEMPLATE_FIELDS,
   'quotationtemplate.made_default': ['previousDefaultId'],

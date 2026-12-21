@@ -40,7 +40,16 @@ export type PublicQuotation =
       acceptedAt: string | null;
       signedBy: string | null;
       canDownloadSigned: boolean;
+      payment: PublicPayment;
     };
+
+/** What the page offers for payment (plan 19b, 4.5). */
+export type PublicPayment = {
+  /** AFTER_ACCEPT: payment is offered once the quotation is accepted. */
+  state: 'OFF' | 'AFTER_ACCEPT' | 'READY' | 'PROCESSING' | 'PAID';
+  testMode: boolean;
+  paidAt: string | null;
+};
 
 /** A file ready to stream. */
 export type PublicFile = { content: Buffer; filename: string };

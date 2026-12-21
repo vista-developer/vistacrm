@@ -15,6 +15,7 @@ import type { Request, Response } from 'express';
 import { QUOTATION_TOKEN_HEADER } from '../../common/constants';
 import { Public } from '../../common/decorators/public.decorator';
 import { PublicThrottlerGuard } from '../../common/guards/public-throttler.guard';
+import { EmptyBodyDto } from '../../auth/dto/empty-body.dto';
 import { AcceptQuotationDto } from './dto/accept-quotation.dto';
 import type { PublicQuotation } from './public.types';
 import { PublicQuotationService } from './public-quotation.service';
@@ -38,7 +39,7 @@ export class PublicQuotationController {
   constructor(private readonly quotation: PublicQuotationService) {}
 
   @Get()
-  @SkipThrottle({ publicAccept: true })
+  @SkipThrottle({ publicAccept: true, publicCheckout: true })
   view(
     @Headers(QUOTATION_TOKEN_HEADER) token?: string,
   ): Promise<PublicQuotation> {
@@ -46,7 +47,7 @@ export class PublicQuotationController {
   }
 
   @Get('document')
-  @SkipThrottle({ publicAccept: true })
+  @SkipThrottle({ publicAccept: true, publicCheckout: true })
   document(
     @Headers(QUOTATION_TOKEN_HEADER) token?: string,
   ): Promise<{ html: string }> {
@@ -55,7 +56,7 @@ export class PublicQuotationController {
 
   // The two routes that answer with a file, not the JSON envelope.
   @Get('pdf')
-  @SkipThrottle({ publicAccept: true })
+  @SkipThrottle({ publicAccept: true, publicCheckout: true })
   async pdf(
     @Res({ passthrough: true }) response: Response,
     @Headers(QUOTATION_TOKEN_HEADER) token?: string,
@@ -67,7 +68,7 @@ export class PublicQuotationController {
   }
 
   @Get('signed-pdf')
-  @SkipThrottle({ publicAccept: true })
+  @SkipThrottle({ publicAccept: true, publicCheckout: true })
   async signedPdf(
     @Res({ passthrough: true }) response: Response,
     @Headers(QUOTATION_TOKEN_HEADER) token?: string,
@@ -80,7 +81,7 @@ export class PublicQuotationController {
 
   @Post('accept')
   @HttpCode(200)
-  @SkipThrottle({ publicRead: true })
+  @SkipThrottle({ publicRead: true, publicCheckout: true })
   accept(
     @Body() dto: AcceptQuotationDto,
     @Req() request: Request,
@@ -90,5 +91,16 @@ export class PublicQuotationController {
       ip: request.ip === undefined ? null : normalizeIp(request.ip),
       userAgent: request.headers['user-agent'] ?? null,
     });
+  }
+
+  @Post('checkout')
+  @HttpCode(200)
+  @SkipThrottle({ publicRead: true, publicAccept: true })
+  checkout(
+    @Body() dto: EmptyBodyDto,
+    @Headers(QUOTATION_TOKEN_HEADER) token?: string,
+  ): Promise<{ url: string }> {
+    void dto;
+    return this.quotation.checkout(token);
   }
 }

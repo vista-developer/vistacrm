@@ -134,8 +134,9 @@ export class UsersService {
   async recipientFor(
     companyId: string,
     userId: string,
+    db: Pick<Prisma.TransactionClient, 'user'> = this.prisma,
   ): Promise<Recipient | null> {
-    const row = await this.prisma.user.findFirst({
+    const row = await db.user.findFirst({
       where: { id: userId, companyId },
       select: AUTH_USER_SELECT,
     });

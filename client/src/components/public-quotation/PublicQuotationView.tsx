@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { skipToken } from "@reduxjs/toolkit/query";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
@@ -12,6 +12,8 @@ import {
 } from "@hugeicons/core-free-icons";
 import { toast } from "sonner";
 import { AcceptQuotationForm } from "@/components/public-quotation/AcceptQuotationForm";
+import { PayPanel } from "@/components/public-quotation/PayPanel";
+import { usePaymentCheck } from "@/components/public-quotation/usePaymentCheck";
 import { PublicNotice } from "@/components/public-quotation/PublicNotice";
 import {
   PublicQuotationSummary,
@@ -47,7 +49,14 @@ type Session = {
   token: string | null;
   /** Cache key only (never the token): bumps when another link is opened in this tab. */
   link: number;
+  /** From the return page after Stripe: `?result=done` or `?result=cancelled`. */
+  result: "done" | "cancelled" | null;
 };
+
+function readResult(): Session["result"] {
+  const value = new URLSearchParams(window.location.search).get("result");
+  return value === "done" || value === "cancelled" ? value : null;
+}
 
 function PageSkeleton() {
   return (
@@ -179,11 +188,14 @@ export function PublicQuotationView() {
     // and strips the address bar, the second finds it in memory.
     const read = () => {
       const { token, fresh } = captureQuotationToken();
+      const result = readResult();
       setSession((previous) => {
         const link = (previous?.link ?? 0) + (fresh && previous ? 1 : 0);
-        return previous?.token === token && previous.link === link
+        return previous?.token === token &&
+          previous.link === link &&
+          previous.result === result
           ? previous
-          : { token, link };
+          : { token, link, result };
       });
     };
     read();
@@ -206,6 +218,17 @@ function OpenedQuotation({ session }: { session: Session }) {
   const { data, error, isFetching, refetch } = useGetPublicQuotationQuery(
     session.token ? session.link : skipToken,
   );
+  const refreshPayment = useCallback(() => void refetch(), [refetch]);
+  const payState =
+    data && (data.state === "OPEN" || data.state === "ACCEPTED")
+      ? data.payment.state
+      : null;
+  // Only the server says "paid": after Stripe the page watches for up to a minute.
+  const check = usePaymentCheck({
+    returned: session.result === "done",
+    settled: payState === "PAID" || (data !== undefined && payState === null),
+    refresh: refreshPayment,
+  });
 
   async function download(kind: "pdf" | "signed", number: string, version: number) {
     if (busy.current) return;
@@ -331,6 +354,16 @@ function OpenedQuotation({ session }: { session: Session }) {
         />
       ) : null}
 
+      {accepted ? (
+        <PayPanel
+          quotation={quotation}
+          result={session.result}
+          checking={check.checking}
+          checkTimedOut={check.timedOut}
+          onRefresh={refreshPayment}
+        />
+      ) : null}
+
       <PublicQuotationSummary quotation={quotation} />
 
       {session.token ? <QuotationDocumentFrame linkVersion={session.link} /> : null}
@@ -345,6 +378,7 @@ function OpenedQuotation({ session }: { session: Session }) {
             seller={quotation.seller}
             statement={quotation.statement}
             showsPackages={quotation.showsPackages}
+            payAfter={quotation.payment.state === "AFTER_ACCEPT"}
             onAccepted={() => {
               setJustAccepted(true);
               window.scrollTo({ top: 0 });
