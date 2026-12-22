@@ -65,6 +65,8 @@ export function SendDocumentForm({
   paymentHint = "",
   linkLabel = "Include the online link",
   notice,
+  offerCopy = true,
+  markSentLabel = "Mark as sent",
   onSend,
   onClose,
   onReload,
@@ -72,6 +74,10 @@ export function SendDocumentForm({
   onDownload,
   onMarkSent,
 }: {
+  /** False when the document's send route has no copy-to-sender option. */
+  offerCopy?: boolean;
+  /** The label of the button used when email is not set up; `onMarkSent` may be omitted with it hidden. */
+  markSentLabel?: string;
   options: SendFormOptions;
   /** The company named when it has no contact with an email. */
   accountName: string;
@@ -95,7 +101,7 @@ export function SendDocumentForm({
   onReload: () => void;
   onBusyChange: (busy: boolean) => void;
   onDownload: () => void;
-  onMarkSent: () => void;
+  onMarkSent?: () => void;
 }) {
   const uid = useId();
   const known = new Set(options.contacts.map((c) => c.id));
@@ -161,7 +167,7 @@ export function SendDocumentForm({
         contactIds: selected,
         subject: subject.trim(),
         message,
-        ...(copyMe ? { copyMe: true } : {}),
+        ...(offerCopy && copyMe ? { copyMe: true } : {}),
         ...(linkOffered ? { includeLink } : {}),
         ...(paymentOffered ? { allowPayment } : {}),
       });
@@ -237,8 +243,9 @@ export function SendDocumentForm({
       {options.mailConfigured ? null : (
         <Alert>
           <AlertDescription>
-            Email is not set up. Download the PDF and send it yourself, then use
-            Mark as sent.
+            {onMarkSent
+              ? "Email is not set up. Download the PDF and send it yourself, then use Mark as sent."
+              : "Email is not set up. Download the PDF and send it yourself."}
           </AlertDescription>
         </Alert>
       )}
@@ -321,6 +328,7 @@ export function SendDocumentForm({
         {errorText("message")}
       </div>
 
+      {offerCopy ? (
       <div className="flex items-center gap-2">
         <Checkbox
           id={`${uid}-copy`}
@@ -332,6 +340,7 @@ export function SendDocumentForm({
           Send me a copy ({options.senderEmail})
         </Label>
       </div>
+      ) : null}
 
       {linkOffered ? (
         <div className="flex items-start gap-3">
@@ -428,9 +437,11 @@ export function SendDocumentForm({
             <Button type="button" variant="outline" onClick={onDownload}>
               Download PDF
             </Button>
-            <Button type="button" onClick={onMarkSent}>
-              Mark as sent
-            </Button>
+            {onMarkSent ? (
+              <Button type="button" onClick={onMarkSent}>
+                {markSentLabel}
+              </Button>
+            ) : null}
           </>
         )}
       </DialogFooter>

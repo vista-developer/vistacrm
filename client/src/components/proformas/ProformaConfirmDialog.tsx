@@ -74,7 +74,7 @@ const TEXT: Record<
   CLEAR_PAID: {
     title: () => "Clear the paid mark?",
     description: (number) =>
-      `${number} will show as unpaid again. Use this when it was marked as paid by mistake.`,
+      `${number} will show as unpaid again. Use this when it was marked as paid by mistake. A client that became active stays active and a won deal stays won.`,
     confirm: "Clear the paid mark",
     pending: "Saving…",
     done: "Paid mark cleared",

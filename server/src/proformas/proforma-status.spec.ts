@@ -38,6 +38,34 @@ function facts(over: Partial<ProformaFacts> = {}): ProformaFacts {
   };
 }
 
+describe('proformaState, period paid', () => {
+  it('is PAID when the period it bills is paid, even past due', () => {
+    expect(
+      proformaState(
+        {
+          status: 'SENT',
+          dueOn: '2020-01-01',
+          money: { ...NONE, paidOnPeriod: true },
+        },
+        '2027-01-01',
+      ),
+    ).toBe('PAID');
+  });
+
+  it('keeps a draft a draft whatever the period holds', () => {
+    expect(
+      proformaState(
+        {
+          status: 'DRAFT',
+          dueOn: '2020-01-01',
+          money: { ...NONE, paidOnPeriod: true },
+        },
+        '2027-01-01',
+      ),
+    ).toBe('DRAFT');
+  });
+});
+
 describe('proformaState', () => {
   const sent = (money: Partial<MoneyFacts>, dueOn = '2027-01-10') => ({
     status: 'SENT' as const,

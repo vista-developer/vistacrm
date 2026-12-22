@@ -124,6 +124,9 @@ const MSG_VERSION =
   'This deal was changed by someone else, so nothing was changed.';
 const MSG_CHANGED =
   'This deal was just changed by someone else. Reload and try again';
+const MSG_PRICE_FROM_QUOTATION = 'The price comes from the accepted quotation';
+/** The deal fields an accepted quotation owns (plan 22, 5.13). */
+const BILLING_FIELDS = ['amount', 'currency', 'vatMode', 'billingInterval'];
 const MSG_SAVE_FAILED = 'Failed to save deal';
 const MSG_LOAD_FAILED = 'Failed to load deals';
 const UPDATE_FIELDS = AUDIT_FIELD_ALLOW_LIST['deal.updated'] ?? [];
@@ -166,6 +169,13 @@ const LIST_INCLUDE = {
 const DETAIL_INCLUDE = {
   ...LIST_INCLUDE,
   createdBy: { select: USER_REF_SELECT },
+  /** The accepted quotation the deal's figures follow (plan 22, 5.13). */
+  quotations: {
+    where: { status: 'ACCEPTED' },
+    orderBy: { version: 'desc' },
+    take: 1,
+    select: { id: true, number: true, version: true },
+  },
 } satisfies Prisma.DealInclude;
 
 type ListRecord = Prisma.DealGetPayload<{ include: typeof LIST_INCLUDE }>;
@@ -635,6 +645,159 @@ export class DealsService implements OwnedRecords, RecordAccess, OnModuleInit {
     this.logger.log(
       `[deals:moveToAwaitingPayment] actor=${actorId} deal=${dealId}`,
     );
+  }
+
+  /**
+   * The same lock for the system (the webhook, the billing job and the
+   * catch-up have no user): the company only (plan 22, 5.9).
+   */
+  lockForSystem(
+    tx: Prisma.TransactionClient,
+    companyId: string,
+    dealId: string,
+  ): Promise<QuotationDealFacts | null> {
+    return this.lockQuotationFacts(tx, companyId, dealId, null);
+  }
+
+  /**
+   * The first money of a deal wins it (plan 22, 5.2): an open deal moves to
+   * the pipeline's Won stage with `closedAt`, one stage-history row and one
+   * audit row. The caller holds the deal lock, so two payments, a webhook and
+   * a retry run one after the other and the second finds the deal Won and
+   * writes nothing. Returns true only when this call moved the deal. A Lost
+   * or archived deal is left as it is (the setup guards make it impossible).
+   */
+  async winByPaymentWithin(
+    tx: Prisma.TransactionClient,
+    companyId: string,
+    actorId: string | null,
+    dealId: string,
+  ): Promise<boolean> {
+    const deal = await tx.deal.findFirst({
+      where: { id: dealId, companyId },
+      select: {
+        pipelineId: true,
+        stageId: true,
+        updatedAt: true,
+        archivedAt: true,
+        stage: { select: { name: true, type: true } },
+      },
+    });
+    if (!deal) throw new NotFoundException(MSG_NOT_FOUND);
+    if (deal.stage.type === 'WON') return false;
+    if (deal.stage.type !== 'OPEN' || deal.archivedAt !== null) {
+      this.logger.warn(`[deals:winByPayment] deal=${dealId} not open, left`);
+      return false;
+    }
+    const target = await this.pipelines.lockWonStage(
+      tx,
+      companyId,
+      deal.pipelineId,
+    );
+    if (target === null) {
+      this.logger.warn(`[deals:winByPayment] deal=${dealId} no Won stage`);
+      return false;
+    }
+    const at = new Date();
+    const written = await tx.deal.updateMany({
+      where: { id: dealId, companyId, stageId: deal.stageId },
+      data: {
+        stageId: target.id,
+        closedAt: at,
+        updatedAt: bump(deal.updatedAt),
+      },
+    });
+    if (written.count !== 1) throw new ConflictException(MSG_CHANGED);
+    await tx.dealStageHistory.create({
+      data: {
+        companyId,
+        dealId,
+        fromStageId: deal.stageId,
+        toStageId: target.id,
+        changedById: actorId,
+        changedAt: at,
+      },
+      select: { id: true },
+    });
+    const change = diffFields(
+      UPDATE_FIELDS,
+      { stage: deal.stage.name },
+      { stage: target.name },
+    );
+    if (change) {
+      await this.audit.record(tx, { companyId, id: actorId }, [
+        { action: 'deal.updated', entityId: dealId, ...change },
+      ]);
+    }
+    this.logger.log(`[deals:winByPayment] actor=${actorId} deal=${dealId}`);
+    return true;
+  }
+
+  /**
+   * An accepted quotation sets the deal's billing (plan 22, 5.13): interval,
+   * currency, VAT option and rate, and the price of one period, all copied
+   * from the quotation. Runs in the accepting transaction under the deal lock;
+   * only changed fields are audited.
+   */
+  async followAcceptedQuotation(
+    tx: Prisma.TransactionClient,
+    companyId: string,
+    actorId: string | null,
+    dealId: string,
+    quotation: {
+      billingInterval: BillingInterval;
+      currency: string;
+      vatRate: Prisma.Decimal;
+      vatAmount: Prisma.Decimal;
+      total: Prisma.Decimal;
+    },
+  ): Promise<void> {
+    const deal = await tx.deal.findFirst({
+      where: { id: dealId, companyId },
+      select: {
+        amount: true,
+        currency: true,
+        billingInterval: true,
+        vatMode: true,
+        updatedAt: true,
+      },
+    });
+    if (!deal) throw new NotFoundException(MSG_NOT_FOUND);
+    const net = quotation.total.minus(quotation.vatAmount);
+    const written = await tx.deal.updateMany({
+      where: { id: dealId, companyId },
+      data: {
+        billingInterval: quotation.billingInterval,
+        currency: quotation.currency,
+        vatMode: 'ADDED',
+        vatRate: quotation.vatRate,
+        netAmount: net,
+        vatAmount: quotation.vatAmount,
+        amount: net,
+        updatedAt: bump(deal.updatedAt),
+      },
+    });
+    if (written.count !== 1) throw new ConflictException(MSG_CHANGED);
+    const change = diffFields(
+      UPDATE_FIELDS,
+      {
+        amount: deal.amount?.toFixed(2) ?? null,
+        currency: deal.currency,
+        billingInterval: deal.billingInterval,
+        vatMode: deal.vatMode,
+      },
+      {
+        amount: net.toFixed(2),
+        currency: quotation.currency,
+        billingInterval: quotation.billingInterval,
+        vatMode: 'ADDED',
+      },
+    );
+    if (change) {
+      await this.audit.record(tx, { companyId, id: actorId }, [
+        { action: 'deal.updated', entityId: dealId, ...change },
+      ]);
+    }
   }
 
   /** See `RecordAccess.lockForFollowUp`: no permission check. */
@@ -1248,6 +1411,20 @@ export class DealsService implements OwnedRecords, RecordAccess, OnModuleInit {
           changes.push('primaryContactId');
         }
 
+        // The price and billing of a deal with an accepted quotation come from
+        // that quotation (plan 22, 5.13). The deal lock keeps the answer stable.
+        if (BILLING_FIELDS.some((field) => changes.includes(field))) {
+          const accepted = await tx.deal.findFirst({
+            where: {
+              id,
+              companyId: user.companyId,
+              quotations: { some: { status: 'ACCEPTED' } },
+            },
+            select: { id: true },
+          });
+          if (accepted) throw new ConflictException(MSG_PRICE_FROM_QUOTATION);
+        }
+
         // Guarded write, always run (also keeps the row locked for tag-only edits).
         const written = await tx.deal.updateMany({
           where: {
@@ -1788,6 +1965,7 @@ export class DealsService implements OwnedRecords, RecordAccess, OnModuleInit {
     return {
       ...this.toListItem(user, record, refs),
       createdBy: record.createdBy,
+      valueFromQuotation: record.quotations[0] ?? null,
     };
   }
 

@@ -3,9 +3,9 @@ import { describeSafeError } from '../common/errors/describe-error';
 import type { Prisma } from '../generated/prisma/client';
 
 /**
- * What the proformas module asks of billing (plan 21, 5.1): the first period
- * of a deal's setup, so a first-payment proforma made after the setup is
- * joined to it. Billing registers the one handler; proformas never import
+ * What the proformas module asks of billing (plan 21, 5.1 and plan 22, 5.6):
+ * the period a new proforma bills (the first one for a first payment, the one
+ * with the same start for a later period), so it is joined to it. Billing registers the one handler; proformas never import
  * billing.
  */
 export type FirstCycleHandler = {
@@ -19,6 +19,10 @@ export type FirstCycleHandler = {
     input: {
       companyId: string;
       dealId: string;
+      /** FIRST_PAYMENT joins period 1; LATER_PERIOD joins the period with the same start. */
+      purpose?: 'FIRST_PAYMENT' | 'LATER_PERIOD';
+      /** Company date (YYYY-MM-DD) of a later period's first day. */
+      periodStart?: string | null;
       currency: string;
       total: Prisma.Decimal | string;
     },
@@ -40,6 +44,10 @@ export class FirstCycleRegistry {
     input: {
       companyId: string;
       dealId: string;
+      /** FIRST_PAYMENT joins period 1; LATER_PERIOD joins the period with the same start. */
+      purpose?: 'FIRST_PAYMENT' | 'LATER_PERIOD';
+      /** Company date (YYYY-MM-DD) of a later period's first day. */
+      periodStart?: string | null;
       currency: string;
       total: Prisma.Decimal | string;
     },

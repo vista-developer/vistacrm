@@ -17,8 +17,10 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useCompanyToday } from "@/hooks/useCompanyToday";
+import { usePermission } from "@/hooks/usePermission";
 import { isApiError } from "@/lib/api-error";
 import { PAYMENT_METHODS, PAYMENT_METHOD_LABEL } from "@/lib/proformas";
+import { useGetDealEngagementQuery } from "@/store/api/billingApi";
 import { useMarkProformaPaidMutation } from "@/store/api/proformasApi";
 import type { PaymentMethod, ProformaDetail } from "@/types";
 
@@ -48,6 +50,19 @@ function Body({
   const [errors, setErrors] = useState<Partial<Record<FieldKey, string>>>({});
   const [failure, setFailure] = useState("");
   const submitting = useRef(false);
+  const canViewBilling = usePermission("BILLING", "view");
+  const { data: setup } = useGetDealEngagementQuery(proforma.deal.id, {
+    skip: !canViewBilling || proforma.purpose !== "FIRST_PAYMENT",
+  });
+  // What the first money does, in words. Nothing is said for a later period or without billing access.
+  const firstMoneyNote =
+    proforma.purpose !== "FIRST_PAYMENT" || !setup
+      ? null
+      : setup.engagement?.status === "PENDING"
+        ? `This makes ${proforma.deal.accountName} an active client and moves the deal to Won.`
+        : setup.engagement === null
+          ? "Saved. The client becomes active when it is set up."
+          : null;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -112,9 +127,13 @@ function Body({
         <DialogTitle>Mark {proforma.number} as paid</DialogTitle>
         <DialogDescription>
           Use this when the client paid in another way, such as a bank transfer.
-          It does not move the deal.
         </DialogDescription>
       </DialogHeader>
+      {firstMoneyNote ? (
+        <Alert>
+          <AlertDescription>{firstMoneyNote}</AlertDescription>
+        </Alert>
+      ) : null}
       <div className="grid gap-1.5">
         <Label htmlFor={`${uid}-paidOn`}>Paid on</Label>
         <DatePicker

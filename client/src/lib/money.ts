@@ -118,3 +118,34 @@ export function formatMoneyExact(amount: string, currency: string): string {
 export function formatRate(rate: string): string {
   return rate.includes(".") ? rate.replace(/\.?0+$/, "") : rate;
 }
+
+/**
+ * "1000" or "1000.5" as whole hundredths (an integer, never a fraction), or null when it is not an
+ * amount with up to two decimals or is too large to add safely.
+ */
+function toHundredths(text: string): number | null {
+  const match = /^(\d{1,13})(?:\.(\d{1,2}))?$/.exec(text.trim());
+  if (!match) return null;
+  return Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0") || "0");
+}
+
+/**
+ * A preview of two amounts added, as a decimal string, in whole hundredths. It is only shown to the
+ * person typing; the server works out the real total. Null while either is not a valid amount.
+ */
+export function addAmountsPreview(a: string, b: string): string | null {
+  const x = toHundredths(a);
+  const y = toHundredths(b);
+  if (x === null || y === null) return null;
+  const sum = x + y;
+  const whole = Math.floor(sum / 100);
+  const cents = String(sum % 100).padStart(2, "0");
+  return `${whole}.${cents}`;
+}
+
+/** True when two decimal amounts are equal; false when they differ or either is not valid. */
+export function sameAmount(a: string, b: string): boolean {
+  const x = toHundredths(a);
+  const y = toHundredths(b);
+  return x !== null && y !== null && x === y;
+}

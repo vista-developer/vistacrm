@@ -976,7 +976,11 @@ export type DealListItem = {
   };
 };
 
-export type DealDetail = DealListItem & { createdBy: UserRef };
+export type DealDetail = DealListItem & {
+  createdBy: UserRef;
+  /** Set while an accepted quotation owns the price: amount, currency, VAT and billing period are locked. */
+  valueFromQuotation: { id: string; number: string; version: number } | null;
+};
 
 export type DealBoard = {
   columns: { stage: StageRef; items: DealListItem[]; total: number }[];
@@ -2116,6 +2120,13 @@ export type ProformaDetail = ProformaListItem & {
     by: QuotationPerson;
   } | null;
   hasBankDetails: boolean;
+  /** What the proforma's billing period holds, when it is joined to one. */
+  periodMoney: {
+    currency: string;
+    total: string;
+    paid: string;
+    status: BillingCycleStatus;
+  } | null;
   /** Set when the first payment is paid or being confirmed through the quotation. */
   paidThrough: { kind: "QUOTATION"; number: string } | null;
   actions: {
@@ -2403,6 +2414,8 @@ export type OnboardingStart = {
 export type EngagementSummary = {
   id: string;
   status: EngagementStatus;
+  /** When the first money was recorded; null while waiting for it. */
+  activatedAt: string | null;
   billingInterval: BillingInterval;
   startDate: string;
   endDate: string | null;
@@ -2530,4 +2543,161 @@ export type ListClientsParams = {
   /** The server takes `sort` and `order` apart; the page keeps one value such as "-name". */
   sort?: "name" | "startDate" | "createdAt";
   order?: "asc" | "desc";
+};
+
+// Billing periods, payments and tax invoices (feature 22). Mirrors sections 4.2 and 4.3 of
+// plans/22-billing-cycles-and-payments.md. Money is a decimal string; the client never adds,
+// multiplies or rounds it, and never sends a total, a status or a paid amount.
+export type PaymentSource = "MANUAL" | "PROFORMA_MARK" | "ONLINE";
+
+export type BillingCycleRow = {
+  id: string;
+  sequence: number;
+  periodStart: string;
+  /** Null: one-time work. */
+  periodEnd: string | null;
+  dueDate: string;
+  overdue: boolean;
+  currency: string;
+  amount: string;
+  paidAmount: string;
+  outstanding: string;
+  status: BillingCycleStatus;
+  billingInterval: BillingInterval;
+  client: { id: string; name: string };
+  deal: { id: string; title: string; owner: { id: string; name: string } };
+  engagement: { id: string; status: EngagementStatus };
+  /** `id` is null without PROFORMAS view. */
+  proforma: { id: string | null; number: string; state: ProformaState } | null;
+  taxInvoices: { count: number; latestNumber: string | null };
+};
+
+export type ReceivablesSummary = {
+  byCurrency: {
+    currency: string;
+    outstanding: string;
+    overdue: string;
+    dueNext30Days: string;
+    periods: number;
+  }[];
+};
+
+export type PaymentView = {
+  id: string;
+  source: PaymentSource;
+  amount: string;
+  currency: string;
+  paidOn: string;
+  method: PaymentMethod;
+  reference: string | null;
+  note: string | null;
+  testMode: boolean;
+  proforma: { id: string | null; number: string } | null;
+  /** Null: recorded by the system. */
+  recordedBy: { id: string; name: string } | null;
+  hasProof: boolean;
+  proofFileName: string | null;
+  voided: { on: string; by: { id: string; name: string }; reason: string } | null;
+  createdAt: string;
+};
+
+export type TaxInvoiceView = {
+  id: string;
+  invoiceNumber: string;
+  issueDate: string;
+  currency: string;
+  subtotal: string;
+  vatAmount: string;
+  total: string;
+  /** The total is not the period's amount: a note, never a block. */
+  differsFromPeriod: boolean;
+  fileName: string;
+  size: number;
+  uploadedBy: { id: string; name: string };
+  createdAt: string;
+  sentAt: string | null;
+  voided: { on: string; by: { id: string; name: string }; reason: string } | null;
+};
+
+export type BillingCycleDetail = BillingCycleRow & {
+  netAmount: string;
+  vatAmount: string;
+  payments: PaymentView[];
+  /** Newest first, removed ones included and marked. */
+  taxInvoiceList: TaxInvoiceView[];
+  actions: {
+    recordPayment: boolean;
+    attachTaxInvoice: boolean;
+    sendTaxInvoice: boolean;
+    voidItems: boolean;
+    createProforma: boolean;
+  };
+  proformaBlocksCard: boolean;
+  /** A live proforma asks other figures than this period and is not joined. */
+  proformaDiffers: { number: string } | null;
+};
+
+export type WaitingPayment = {
+  id: string;
+  amount: string;
+  currency: string;
+  paidOn: string;
+  source: PaymentSource;
+  deal: { id: string; title: string };
+  client: { id: string; name: string };
+  proforma: { id: string | null; number: string } | null;
+  reason: "NOT_SET_UP" | "DOES_NOT_FIT";
+};
+
+export type TaxInvoiceSendOptions = {
+  contacts: {
+    id: string;
+    name: string;
+    email: string | null;
+    isBillingContact: boolean;
+  }[];
+  defaultContactIds: string[];
+  subject: string;
+  message: string;
+  mailConfigured: boolean;
+};
+
+export type BillingCycleSort = "dueDate" | "amount" | "outstanding" | "company";
+
+export type ListBillingCyclesParams = {
+  page?: number;
+  limit?: number;
+  search?: string;
+  sort?: BillingCycleSort;
+  order?: "asc" | "desc";
+  /** Comma-separated lists: any of the values matches. At most 50 each. */
+  statuses?: string;
+  due?: string;
+  accountIds?: string;
+  ownerIds?: string;
+  intervals?: string;
+  taxInvoice?: string;
+};
+
+export type ReceivablesSummaryParams = Omit<
+  ListBillingCyclesParams,
+  "page" | "limit" | "sort" | "order"
+>;
+
+export type RecordPaymentRequest = {
+  amount: string;
+  paidOn: string;
+  method: PaymentMethod;
+  reference?: string;
+  note?: string;
+};
+
+export type VoidRequest = { reason: string };
+
+export type AttachPaymentRequest = { billingCycleId: string };
+
+export type SendTaxInvoiceRequest = {
+  contactIds: string[];
+  subject?: string;
+  message?: string;
 };

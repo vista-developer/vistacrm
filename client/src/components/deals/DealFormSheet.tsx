@@ -231,6 +231,8 @@ function DealForm({
   const editing = Boolean(deal);
   // A company the reader cannot see: it and its contact are shown but cannot be changed.
   const linksLocked = Boolean(deal) && deal?.account === null;
+  // An accepted quotation owns the price while it stays accepted (the server refuses changes).
+  const priceLocked = Boolean(deal?.valueFromQuotation);
   const { data: me } = useGetMeQuery();
   const canViewContacts = usePermission("CONTACTS", "view");
   const currencyOptions = useListCurrencyOptionsQuery();
@@ -526,9 +528,16 @@ function DealForm({
             link={catalogLink}
             billingInterval={billingInterval}
             error={catalogError ?? undefined}
-            disabled={isLoading}
+            disabled={isLoading || priceLocked}
           />
 
+          {deal?.valueFromQuotation ? (
+            <p className="text-sm text-muted-foreground">
+              The price, currency, VAT and billing period come from the accepted
+              quotation and cannot be changed here. From quotation{" "}
+              {deal.valueFromQuotation.number} v{deal.valueFromQuotation.version}.
+            </p>
+          ) : null}
           <DealValueFields
             idPrefix="deal"
             value={value}
@@ -537,7 +546,7 @@ function DealForm({
               currency: errors.currency?.message,
               billingInterval: errors.billingInterval?.message,
             }}
-            disabled={isLoading}
+            disabled={isLoading || priceLocked}
             keepCurrency={deal?.currency}
             onChange={catalogLink.onValueChange}
           />

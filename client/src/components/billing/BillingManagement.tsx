@@ -1,0 +1,324 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Collapsible } from "@/components/ui/collapsible";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  BillingFilterChips,
+  BillingFilterPanel,
+  billingFilterApiParams,
+  countBillingFilters,
+  readBillingFilters,
+} from "@/components/billing/BillingFilters";
+import {
+  BillingCycleTable,
+  type BillingSortValue,
+} from "@/components/billing/BillingCycleTable";
+import { BillingCycleSheet } from "@/components/billing/BillingCycleSheet";
+import { ReceivablesStrip } from "@/components/billing/ReceivablesStrip";
+import { WaitingPaymentsAlert } from "@/components/billing/WaitingPaymentsAlert";
+import { FilterPanelTrigger } from "@/components/common/FilterPanel";
+import {
+  ListPagination,
+  PAGE_SIZE_OPTIONS,
+} from "@/components/common/ListPagination";
+import { ListToolbar } from "@/components/common/ListToolbar";
+import { ListPageLayout } from "@/components/layout/ListPageLayout";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { useSelectedFilterNames } from "@/hooks/useSelectedFilterNames";
+import { parsePage, useUrlQuery } from "@/hooks/useUrlQuery";
+import { useGetMeQuery } from "@/store/api/authApi";
+import {
+  useGetReceivablesSummaryQuery,
+  useListBillingCyclesQuery,
+} from "@/store/api/billingApi";
+import type { BillingCycleSort, ListBillingCyclesParams } from "@/types";
+
+const DEFAULT_PAGE_SIZE = 25;
+const DEFAULT_SORT: BillingSortValue = "dueDate";
+const SORT_KEYS: BillingCycleSort[] = [
+  "dueDate",
+  "amount",
+  "outstanding",
+  "company",
+];
+const MAX_SEARCH = 200;
+
+function parseSize(value: string | null): number {
+  const n = Number(value);
+  return PAGE_SIZE_OPTIONS.some((o) => o === n) ? n : DEFAULT_PAGE_SIZE;
+}
+
+function isSort(value: string | null): value is BillingSortValue {
+  if (!value) return false;
+  const key = value.startsWith("-") ? value.slice(1) : value;
+  return SORT_KEYS.some((s) => s === key);
+}
+
+function splitSort(sort: BillingSortValue): {
+  sort: BillingCycleSort;
+  order: "asc" | "desc";
+} {
+  return sort.startsWith("-")
+    ? { sort: sort.slice(1) as BillingCycleSort, order: "desc" }
+    : { sort: sort as BillingCycleSort, order: "asc" };
+}
+
+const CLEAR_FILTERS = {
+  status: null,
+  due: null,
+  owner: null,
+  billing: null,
+  tax: null,
+};
+
+/**
+ * `/billing`: every billing period in the reader's scope, with what is still to pay, overdue and
+ * due soon per currency. A period opens in a sheet. Search, filters, sort and page live in the URL.
+ */
+export function BillingManagement() {
+  const { searchParams, latestParams, setParams } = useUrlQuery();
+  const { data: me } = useGetMeQuery();
+
+  const scope = me?.isSuperAdmin ? "COMPANY" : me?.permissions.BILLING?.scope;
+  const showOwnerFilter = scope !== undefined && scope !== "OWN";
+  const myId = me?.user.id;
+
+  const urlSearch = (searchParams.get("q") ?? "").slice(0, MAX_SEARCH);
+  const filters = readBillingFilters(searchParams, showOwnerFilter);
+  const filterValues = readBillingFilters(latestParams, showOwnerFilter);
+  const sortParam = searchParams.get("sort");
+  const sort: BillingSortValue = isSort(sortParam) ? sortParam : DEFAULT_SORT;
+  const pageSize = parseSize(searchParams.get("size"));
+  const page = parsePage(searchParams.get("page"));
+
+  const [searchText, setSearchText] = useState(urlSearch);
+  const debouncedSearch = useDebouncedValue(
+    searchText.trim().slice(0, MAX_SEARCH),
+    300,
+  );
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [openCycle, setOpenCycle] = useState<string | null>(null);
+
+  // Sync the box from the URL on Back/Forward (not while the user is typing).
+  const [prevUrlSearch, setPrevUrlSearch] = useState(urlSearch);
+  if (prevUrlSearch !== urlSearch) {
+    setPrevUrlSearch(urlSearch);
+    const typing =
+      typeof document !== "undefined" &&
+      document.activeElement?.id === "billing-search";
+    if (!typing && searchText.trim() !== urlSearch) setSearchText(urlSearch);
+  }
+
+  useEffect(() => {
+    if (debouncedSearch !== searchText.trim().slice(0, MAX_SEARCH)) return;
+    if (debouncedSearch !== urlSearch) setParams({ q: debouncedSearch || null });
+    // Only react to the typed value, not to URL changes made elsewhere.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [debouncedSearch]);
+
+  const apiFilters = {
+    search: urlSearch || undefined,
+    ...billingFilterApiParams(filters),
+  };
+  const params: ListBillingCyclesParams = {
+    page,
+    limit: pageSize,
+    ...apiFilters,
+    ...splitSort(sort),
+  };
+  const { data, currentData, isLoading, isError, isFetching, refetch } =
+    useListBillingCyclesQuery(params);
+  const summary = useGetReceivablesSummaryQuery(apiFilters);
+
+  const pastEnd = Boolean(
+    currentData && currentData.items.length === 0 && currentData.total > 0,
+  );
+  const lastPage = currentData
+    ? Math.max(1, Math.ceil(currentData.total / currentData.limit))
+    : 1;
+  useEffect(() => {
+    if (pastEnd && !isFetching) {
+      setParams({ page: lastPage > 1 ? String(lastPage) : null });
+    }
+  }, [pastEnd, isFetching, lastPage, setParams]);
+
+  const names = useSelectedFilterNames({
+    module: "BILLING",
+    owners: filterValues.owners,
+    tags: [],
+    myId,
+    rows: (data?.items ?? []).map((c) => ({
+      owner: { ...c.deal.owner, isActive: true },
+      tags: [],
+    })),
+  });
+
+  const filtered = Boolean(urlSearch || countBillingFilters(filters) > 0);
+  const clearFilters = () => setParams(CLEAR_FILTERS);
+
+  const toolbar = (
+    <>
+      <Collapsible open={filtersOpen} onOpenChange={setFiltersOpen}>
+        <div className="px-4 py-2.5 lg:px-6">
+          <ListToolbar
+            search={{
+              id: "billing-search",
+              label: "Search billing periods",
+              placeholder: "Search company, deal or invoice number",
+              value: searchText,
+              onChange: setSearchText,
+            }}
+            refreshLabel="Refresh billing periods"
+            onRefresh={() => {
+              void refetch();
+              void summary.refetch();
+            }}
+            isRefreshing={isFetching}
+          >
+            <FilterPanelTrigger activeCount={countBillingFilters(filterValues)} />
+          </ListToolbar>
+        </div>
+        <BillingFilterPanel
+          values={filterValues}
+          names={names}
+          showOwnerFilter={showOwnerFilter}
+          myId={myId}
+          total={data?.total}
+          isUpdating={isFetching}
+          setParams={setParams}
+          onClearAll={clearFilters}
+        />
+      </Collapsible>
+      {filtersOpen ? null : (
+        <BillingFilterChips
+          values={filterValues}
+          names={names}
+          setParams={setParams}
+          onClearAll={clearFilters}
+          className="border-t border-border/60 px-4 py-2 lg:px-6"
+        />
+      )}
+    </>
+  );
+
+  const footer =
+    !isLoading && data ? (
+      <ListPagination
+        page={data.page}
+        limit={data.limit}
+        total={data.total}
+        isFetching={isFetching}
+        onLimitChange={(next) =>
+          setParams({ size: next === DEFAULT_PAGE_SIZE ? null : String(next) })
+        }
+        onPageChange={(next) =>
+          setParams({ page: next > 1 ? String(next) : null })
+        }
+      />
+    ) : null;
+
+  let content;
+  if (isLoading || (pastEnd && !isError)) {
+    content = (
+      <div
+        aria-busy="true"
+        aria-label="Loading billing periods"
+        className="flex flex-col gap-2 p-4 lg:p-6"
+      >
+        {Array.from({ length: 8 }, (_, i) => (
+          <Skeleton key={i} className="h-10 w-full" />
+        ))}
+      </div>
+    );
+  } else if (isError && !data) {
+    content = (
+      <div className="flex flex-col gap-3 p-4 lg:p-6">
+        <Alert variant="destructive">
+          <AlertTitle>Billing periods could not be loaded</AlertTitle>
+          <AlertDescription>Something went wrong. Try again.</AlertDescription>
+        </Alert>
+        <div>
+          <Button
+            variant="secondary"
+            onClick={() => void refetch()}
+            disabled={isFetching}
+          >
+            Retry
+          </Button>
+        </div>
+      </div>
+    );
+  } else if (data && data.items.length === 0) {
+    content = (
+      <div className="p-4 lg:p-6">
+        <div className="flex flex-col items-start gap-3 py-6">
+          <p className="text-sm text-muted-foreground">
+            {filtered
+              ? "No periods match these filters"
+              : "No billing periods yet. A period appears when a client is set up from a deal."}
+          </p>
+          {filtered ? (
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setSearchText("");
+                setParams({ q: null, ...CLEAR_FILTERS });
+              }}
+            >
+              Clear filters
+            </Button>
+          ) : null}
+        </div>
+      </div>
+    );
+  } else if (data) {
+    content = (
+      <>
+        {isError ? (
+          <div className="px-4 pt-3 lg:px-6">
+            <Alert variant="destructive">
+              <AlertTitle>Billing periods could not be refreshed</AlertTitle>
+              <AlertDescription className="flex flex-wrap items-center gap-3">
+                The list below may be out of date.
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => void refetch()}
+                  disabled={isFetching}
+                >
+                  Retry
+                </Button>
+              </AlertDescription>
+            </Alert>
+          </div>
+        ) : null}
+        <BillingCycleTable
+          cycles={data.items}
+          sort={sort}
+          onSort={(next) =>
+            setParams({ sort: next === DEFAULT_SORT ? null : next })
+          }
+          onOpen={setOpenCycle}
+        />
+      </>
+    );
+  } else {
+    content = null;
+  }
+
+  return (
+    <ListPageLayout toolbar={toolbar} footer={footer} stickyToolbar>
+      <ReceivablesStrip
+        summary={summary.data}
+        isLoading={summary.isLoading}
+        isError={summary.isError && !summary.data}
+      />
+      <WaitingPaymentsAlert />
+      {content}
+      <BillingCycleSheet cycleId={openCycle} onClose={() => setOpenCycle(null)} />
+    </ListPageLayout>
+  );
+}

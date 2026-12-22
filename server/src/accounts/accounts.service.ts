@@ -877,6 +877,34 @@ export class AccountsService implements OwnedRecords, RecordAccess {
     return row === undefined ? null : { archived: row.archivedAt !== null };
   }
 
+  /**
+   * The first money of a client's deal makes its company an active client
+   * (plan 22, 5.2). Only a prospect changes; any other status is left alone.
+   * The caller holds the company lock (`lockForSetup`). The audit row names
+   * the status before and after, no personal data.
+   */
+  async becomeClientWithin(
+    tx: Prisma.TransactionClient,
+    companyId: string,
+    actorId: string | null,
+    accountId: string,
+  ): Promise<boolean> {
+    const written = await tx.account.updateMany({
+      where: { id: accountId, companyId, status: 'PROSPECT' },
+      data: { status: 'ACTIVE' },
+    });
+    if (written.count !== 1) return false;
+    await this.audit.record(tx, { companyId, id: actorId }, [
+      {
+        action: 'account.updated',
+        entityId: accountId,
+        before: { status: 'PROSPECT' },
+        after: { status: 'ACTIVE' },
+      },
+    ]);
+    return true;
+  }
+
   // --- undo of a lead conversion (plan 11a) ----------------------------------
 
   /**

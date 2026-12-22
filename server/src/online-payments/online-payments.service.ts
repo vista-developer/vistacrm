@@ -21,6 +21,7 @@ import { isDeadlock } from '../common/db-helpers';
 import { describeError } from '../common/errors/describe-error';
 import type { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { BillingMoneyRegistry } from './billing-money.registry';
 import { canPayOnline, toMinorUnits } from './minor-units';
 import type {
   FirstPaymentState,
@@ -185,6 +186,7 @@ export class OnlinePaymentsService implements OnModuleInit {
     private readonly registry: PaymentSubjectRegistry,
     @Inject(PAYMENT_GATEWAY) private readonly gateway: PaymentGateway,
     @Inject(CLIENT_URL) private readonly clientUrl: string,
+    private readonly billingMoney: BillingMoneyRegistry,
   ) {}
 
   onModuleInit(): void {
@@ -323,7 +325,6 @@ export class OnlinePaymentsService implements OnModuleInit {
       paidByHandOn: null,
       testMode: false,
     };
-    if (members.length === 0) return none;
     const byHand = members.find((member) => member.paidByHandOn !== null);
     if (byHand !== undefined) {
       return {
@@ -334,14 +335,17 @@ export class OnlinePaymentsService implements OnModuleInit {
         testMode: false,
       };
     }
-    const rows = await db.onlinePayment.findMany({
-      where: whereGroup(
-        companyId,
-        members.map((member) => member.subject),
-      ),
-      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-      select: PAYMENT_ROW,
-    });
+    const rows =
+      members.length === 0
+        ? []
+        : await db.onlinePayment.findMany({
+            where: whereGroup(
+              companyId,
+              members.map((member) => member.subject),
+            ),
+            orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+            select: PAYMENT_ROW,
+          });
     const numberOf = (row: PaymentRow): string | null => {
       const owner = subjectOf(row);
       return (
@@ -358,6 +362,21 @@ export class OnlinePaymentsService implements OnModuleInit {
         paidAt: paid.paidAt,
         paidByHandOn: null,
         testMode: !paid.livemode,
+      };
+    }
+    // Money recorded by hand on the first period counts like a mark (plan 22, 5.5).
+    const manual = await this.billingMoney.firstPeriodManual(
+      db,
+      companyId,
+      dealId,
+    );
+    if (manual !== null) {
+      return {
+        state: 'PAID',
+        number: null,
+        paidAt: null,
+        paidByHandOn: manual.paidOn,
+        testMode: false,
       };
     }
     const running = rows.find(
@@ -916,17 +935,22 @@ export class OnlinePaymentsService implements OnModuleInit {
     session: GatewaySession,
     trigger: SettleTrigger,
   ): Promise<void> {
-    const run = (): Promise<void> =>
-      this.prisma.$transaction(
-        (tx) => this.settleWithin(tx, paymentId, session, trigger),
+    // Engagements this run activated; kicked once the transaction has committed.
+    let activated: string[] = [];
+    const run = (): Promise<void> => {
+      activated = [];
+      return this.prisma.$transaction(
+        (tx) => this.settleWithin(tx, paymentId, session, trigger, activated),
         DEFAULT_TX_OPTIONS,
       );
+    };
     try {
       await run();
     } catch (error) {
       if (!isDeadlock(error)) throw error;
       await run();
     }
+    for (const id of activated) this.billingMoney.kick(id);
   }
 
   private async settleWithin(
@@ -934,6 +958,7 @@ export class OnlinePaymentsService implements OnModuleInit {
     paymentId: string,
     session: GatewaySession,
     trigger: SettleTrigger,
+    activated: string[],
   ): Promise<void> {
     const head = await tx.onlinePayment.findUnique({
       where: { id: paymentId },
@@ -1032,6 +1057,28 @@ export class OnlinePaymentsService implements OnModuleInit {
           issue: result.issue,
           paidAt: result.paidAt,
         });
+        // A clean card payment becomes money on the period, in this same
+        // transaction under the same deal lock (plan 22, 5.3). One with an
+        // issue is left for a person to check (Q15).
+        if (result.issue === null && counts(row, this.gateway.mode)) {
+          const engagementId = await this.billingMoney.recordWithin(tx, {
+            companyId: row.companyId,
+            dealId: locked.dealId,
+            actorId: null,
+            source: 'ONLINE',
+            proformaId: row.proformaId,
+            quotationId: row.quotationId,
+            onlinePaymentId: row.id,
+            amount: result.receivedAmount,
+            currency: result.receivedCurrency,
+            paidOn: null,
+            paidAt: result.paidAt,
+            method: 'CARD',
+            reference: result.paymentReference,
+            testMode: !row.livemode,
+          });
+          if (engagementId !== null) activated.push(engagementId);
+        }
         this.logger.log(
           `[online-payments:settle] payment=${row.id} status=PAID issue=${result.issue ?? '-'}`,
         );

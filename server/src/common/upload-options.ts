@@ -21,3 +21,18 @@ export const UPLOAD_OPTIONS = {
   },
   defParamCharset: 'utf8',
 };
+
+/**
+ * A payment with its optional proof file (plan 22): the file plus the five
+ * text fields of the payment. Same size limit as every attachment.
+ */
+export const PAYMENT_UPLOAD_OPTIONS = {
+  ...UPLOAD_OPTIONS,
+  limits: { ...UPLOAD_OPTIONS.limits, fields: 5, parts: 6 },
+};
+
+/** A tax invoice PDF with its four text fields (plan 22). */
+export const TAX_INVOICE_UPLOAD_OPTIONS = {
+  ...UPLOAD_OPTIONS,
+  limits: { ...UPLOAD_OPTIONS.limits, fields: 4, parts: 5 },
+};

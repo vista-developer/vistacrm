@@ -40,6 +40,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { isApiError } from "@/lib/api-error";
+import { formatMoney } from "@/lib/money";
 import { formatDay } from "@/lib/deals";
 import { useListReturnUrl } from "@/lib/list-return";
 import { proformaFor } from "@/lib/proformas";
@@ -395,6 +396,14 @@ function ProformaHeader({
           <dd className="text-sm">{proformaFor(proforma)}</dd>
         </div>
       </dl>
+      {proforma.periodMoney && proforma.periodMoney.status === "PAID" && proforma.state !== "PAID" ? (
+        <p className="text-sm text-muted-foreground">Paid on the period.</p>
+      ) : proforma.periodMoney && proforma.periodMoney.status === "PARTIAL" ? (
+        <p className="text-sm text-muted-foreground tabular-nums">
+          Partly paid: {formatMoney(proforma.periodMoney.paid, proforma.periodMoney.currency)} of{" "}
+          {formatMoney(proforma.periodMoney.total, proforma.periodMoney.currency)}
+        </p>
+      ) : null}
       {dirty && (a.send || a.markSent) ? (
         <p role="status" className="text-sm text-muted-foreground">
           Save your changes first

@@ -97,6 +97,8 @@ model Company {
   engagements          Engagement[]
   billingCycles        BillingCycle[]
   clientServices       ClientService[]
+  payments             Payment[]
+  taxInvoices          TaxInvoice[]
 }
 
 model CompanyRole {
@@ -207,6 +209,11 @@ model User {
   revokedProformaLinks         ProformaLink[]        @relation("ProformaLinkRevoker")
   createdEngagements           Engagement[]          @relation("EngagementCreator")
   assignedClientServices       ClientService[]       @relation("ClientServiceAssignee")
+  recordedPayments             Payment[]             @relation("PaymentRecorder")
+  voidedPayments               Payment[]             @relation("PaymentVoider")
+  uploadedTaxInvoices          TaxInvoice[]          @relation("TaxInvoiceUploader")
+  sentTaxInvoices              TaxInvoice[]          @relation("TaxInvoiceSender")
+  voidedTaxInvoices            TaxInvoice[]          @relation("TaxInvoiceVoider")
 
   @@index([companyId, isActive])
   @@index([companyRoleId])
@@ -310,14 +317,14 @@ model Account {
   createdAt          DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime      @updatedAt @db.Timestamptz(3)
 
-  company        Company      @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  owner          User         @relation("AccountOwner", fields: [ownerId], references: [id], onDelete: Restrict)
-  createdBy      User         @relation("AccountCreator", fields: [createdById], references: [id], onDelete: Restrict)
-  parent         Account?     @relation("AccountParent", fields: [parentAccountId], references: [id], onDelete: Restrict)
-  children       Account[]    @relation("AccountParent")
+  company        Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  owner          User            @relation("AccountOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  createdBy      User            @relation("AccountCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  parent         Account?        @relation("AccountParent", fields: [parentAccountId], references: [id], onDelete: Restrict)
+  children       Account[]       @relation("AccountParent")
   contacts       Contact[]
   tags           EntityTag[]
-  convertedLeads Lead[]       @relation("ConvertedAccount")
+  convertedLeads Lead[]          @relation("ConvertedAccount")
   activities     Activity[]
   followUps      FollowUp[]
   attachments    Attachment[]
@@ -447,6 +454,8 @@ enum AuditEntity {
   BRAND_IMAGE
   PROFORMA
   ENGAGEMENT
+  PAYMENT
+  TAX_INVOICE
 }
 
 // Sources that code must be able to find whatever they are renamed to.
@@ -800,6 +809,7 @@ model Deal {
   proformas      ProformaInvoice[]
   engagement     Engagement?
   autoProformas  AutoProforma[]
+  payments       Payment[]
 
   @@index([companyId, ownerId])
   @@index([companyId, archivedAt])
@@ -1327,6 +1337,7 @@ model Quotation {
   proformas      ProformaInvoice[]
   engagement     Engagement?
   autoProforma   AutoProforma?
+  payments       Payment[]
 
   @@unique([dealId, version])
   @@unique([companyId, number, version])
@@ -1475,6 +1486,7 @@ model OnlinePayment {
   company   Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
   quotation Quotation?       @relation(fields: [quotationId], references: [id], onDelete: Restrict)
   proforma  ProformaInvoice? @relation(fields: [proformaId], references: [id], onDelete: Restrict)
+  payment   Payment?
 
   @@index([quotationId, createdAt])
   @@index([proformaId, createdAt])
@@ -1720,6 +1732,7 @@ model ProformaInvoice {
   autoProforma   AutoProforma?
   billingCycle   BillingCycle?   @relation(fields: [billingCycleId], references: [id], onDelete: SetNull)
   onlinePayments OnlinePayment[]
+  payments       Payment[]
 
   @@unique([companyId, number])
   @@index([dealId, createdAt])
@@ -1940,10 +1953,12 @@ model BillingCycle {
   createdAt    DateTime           @default(now()) @db.Timestamptz(3)
   updatedAt    DateTime           @updatedAt @db.Timestamptz(3)
 
-  company    Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  company     Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
   // Cascade only matters when a setup still waiting for its first payment is cancelled.
-  engagement Engagement        @relation(fields: [engagementId], references: [id], onDelete: Cascade)
-  proformas  ProformaInvoice[]
+  engagement  Engagement        @relation(fields: [engagementId], references: [id], onDelete: Cascade)
+  proformas   ProformaInvoice[]
+  payments    Payment[]
+  taxInvoices TaxInvoice[]
 
   @@unique([engagementId, periodStart])
   @@unique([engagementId, sequence])
@@ -1979,4 +1994,124 @@ model ClientService {
   @@index([companyId, assigneeId])
   @@index([accountId])
   @@index([serviceId])
+}
+
+// Money recorded for a deal's billing. Append-only (trigger "payment_guard"): the only later writes
+// are attaching a waiting payment to its period once, and removing (voiding) it once.
+model Payment {
+  id              String        @id @default(uuid()) @db.Uuid
+  companyId       String        @db.Uuid
+  // Always set: scope follows the deal owner (as engagements), and a waiting payment has no period.
+  dealId          String        @db.Uuid
+  // Null only while waiting for the client to be set up (PROFORMA_MARK or ONLINE).
+  billingCycleId  String?       @db.Uuid
+  source          PaymentSource
+  // > 0 (CHECK)
+  amount          Decimal       @db.Decimal(14, 2)
+  currency        String        @db.Char(3)
+  // Company date the money arrived.
+  paidOn          DateTime      @db.Date
+  method          PaymentMethod
+  // Max 100.
+  reference       String?
+  // Max 500.
+  note            String?
+  // The proforma it paid (PROFORMA_MARK always; ONLINE when the checkout was on a proforma; MANUAL when
+  // the period's live proforma existed, for display only).
+  proformaId      String?       @db.Uuid
+  // Old checkouts made on a quotation before feature 20.
+  quotationId     String?       @db.Uuid
+  onlinePaymentId String?       @unique @db.Uuid
+  // A Stripe test payment (recorded only while the server runs test keys).
+  testMode        Boolean       @default(false)
+  // Optional proof file (PDF, JPEG, PNG). All four set together (CHECK).
+  proofStorageKey String?       @unique
+  proofFileName   String?
+  proofMimeType   String?
+  proofSize       Int?
+  // Null: recorded by the system (a card payment, the catch-up pass).
+  recordedById    String?       @db.Uuid
+  createdAt       DateTime      @default(now()) @db.Timestamptz(3)
+  // When a waiting payment got its period.
+  attachedAt      DateTime?     @db.Timestamptz(3)
+  voidedAt        DateTime?     @db.Timestamptz(3)
+  voidedById      String?       @db.Uuid
+  // Max 500.
+  voidReason      String?
+
+  company       Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  deal          Deal             @relation(fields: [dealId], references: [id], onDelete: Restrict)
+  // Restrict: a period with payments cannot be removed, so a setup with money cannot be cancelled.
+  billingCycle  BillingCycle?    @relation(fields: [billingCycleId], references: [id], onDelete: Restrict)
+  proforma      ProformaInvoice? @relation(fields: [proformaId], references: [id], onDelete: Restrict)
+  quotation     Quotation?       @relation(fields: [quotationId], references: [id], onDelete: Restrict)
+  onlinePayment OnlinePayment?   @relation(fields: [onlinePaymentId], references: [id], onDelete: Restrict)
+  recordedBy    User?            @relation("PaymentRecorder", fields: [recordedById], references: [id], onDelete: Restrict)
+  voidedBy      User?            @relation("PaymentVoider", fields: [voidedById], references: [id], onDelete: Restrict)
+
+  @@index([companyId, paidOn])
+  @@index([billingCycleId])
+  @@index([dealId])
+  @@index([proformaId])
+  @@index([quotationId])
+  @@index([recordedById])
+  @@index([voidedById])
+}
+
+// The record of an invoice issued in Tally, with its file. The platform never makes a tax invoice
+// number; it stores what Tally issued. Frozen by trigger "tax_invoice_guard".
+model TaxInvoice {
+  id             String           @id @default(uuid()) @db.Uuid
+  companyId      String           @db.Uuid
+  billingCycleId String           @db.Uuid
+  // As printed by Tally, trimmed, max 50.
+  invoiceNumber  String
+  issueDate      DateTime         @db.Date
+  // The period's currency.
+  currency       String           @db.Char(3)
+  subtotal       Decimal          @db.Decimal(14, 2)
+  vatAmount      Decimal          @db.Decimal(14, 2)
+  // = subtotal + vatAmount, worked out by the server (CHECK).
+  total          Decimal          @db.Decimal(14, 2)
+  source         TaxInvoiceSource @default(MANUAL_TALLY)
+  storageKey     String           @unique
+  fileName       String
+  // application/pdf only.
+  mimeType       String
+  size           Int
+  uploadedById   String           @db.Uuid
+  createdAt      DateTime         @default(now()) @db.Timestamptz(3)
+  // Last email.
+  sentAt         DateTime?        @db.Timestamptz(3)
+  sentById       String?          @db.Uuid
+  voidedAt       DateTime?        @db.Timestamptz(3)
+  voidedById     String?          @db.Uuid
+  voidReason     String?
+
+  company      Company      @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  billingCycle BillingCycle @relation(fields: [billingCycleId], references: [id], onDelete: Restrict)
+  uploadedBy   User         @relation("TaxInvoiceUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+  sentBy       User?        @relation("TaxInvoiceSender", fields: [sentById], references: [id], onDelete: Restrict)
+  voidedBy     User?        @relation("TaxInvoiceVoider", fields: [voidedById], references: [id], onDelete: Restrict)
+
+  @@index([billingCycleId])
+  @@index([companyId, issueDate])
+  @@index([uploadedById])
+  @@index([sentById])
+  @@index([voidedById])
+}
+
+// Where a payment came from. The source decides which other columns it must have (CHECK).
+enum PaymentSource {
+  // "Record payment" on a period
+  MANUAL
+  // "Mark as paid" on a proforma (bank transfer, cash, cheque ...)
+  PROFORMA_MARK
+  // A PAID Stripe checkout (OnlinePayment)
+  ONLINE
+}
+
+enum TaxInvoiceSource {
+  // Uploaded by hand; a Tally adapter can add a value later.
+  MANUAL_TALLY
 }

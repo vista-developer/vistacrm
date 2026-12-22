@@ -3,11 +3,12 @@ import { DealCloseGuardRegistry } from '../deals/deal-close-guard.registry';
 import { FirstCycleRegistry } from '../sales-documents/first-cycle.registry';
 import {
   EngagementGuardsService,
+  MSG_DEAL_HAS_ACTIVE_CLIENT,
   MSG_DEAL_HAS_SETUP,
 } from './engagement-guards.service';
 
-function build(found: boolean) {
-  const findFirst = jest.fn(() => Promise.resolve(found ? { id: 'e' } : null));
+function build(found: boolean, status: string = 'PENDING') {
+  const findFirst = jest.fn(() => Promise.resolve(found ? { status } : null));
   const tx = { engagement: { findFirst } } as never;
   const deals = new DealCloseGuardRegistry();
   new EngagementGuardsService(
@@ -28,7 +29,7 @@ describe('billing deal guard', () => {
     ).rejects.toThrow(MSG_DEAL_HAS_SETUP);
     expect(findFirst).toHaveBeenCalledWith({
       where: { companyId: 'c', dealId: 'd' },
-      select: { id: true },
+      select: { status: true },
     });
   });
 
@@ -39,7 +40,29 @@ describe('billing deal guard', () => {
     ).resolves.toBeUndefined();
     expect(findFirst).toHaveBeenCalledWith({
       where: { companyId: 'c', dealId: 'd', status: 'PENDING' },
-      select: { id: true },
+      select: { status: true },
     });
+  });
+
+  it('also refuses archiving a deal with an active client', async () => {
+    const { deals, tx, findFirst } = build(true, 'ACTIVE');
+    await expect(
+      deals.assertCanClose(tx, { ...base, action: 'ARCHIVE' }),
+    ).rejects.toThrow(MSG_DEAL_HAS_ACTIVE_CLIENT);
+    expect(findFirst).toHaveBeenCalledWith({
+      where: {
+        companyId: 'c',
+        dealId: 'd',
+        status: { in: ['PENDING', 'ACTIVE', 'PAUSED'] },
+      },
+      select: { status: true },
+    });
+  });
+
+  it('keeps the setup message for a waiting setup when archiving', async () => {
+    const { deals, tx } = build(true, 'PENDING');
+    await expect(
+      deals.assertCanClose(tx, { ...base, action: 'ARCHIVE' }),
+    ).rejects.toThrow(MSG_DEAL_HAS_SETUP);
   });
 });

@@ -90,7 +90,9 @@ describe('audit values', () => {
                     ? 'QUOTATION_TEMPLATE'
                     : prefix === 'BRANDIMAGE'
                       ? 'BRAND_IMAGE'
-                      : prefix;
+                      : prefix === 'TAXINVOICE'
+                        ? 'TAX_INVOICE'
+                        : prefix;
       expect(ACTION_ENTITY[action]).toBe(entity);
     }
     expect(

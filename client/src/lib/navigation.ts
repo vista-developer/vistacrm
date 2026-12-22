@@ -22,6 +22,7 @@ import {
   UserGroupIcon,
   UserMultiple02Icon,
   UserShield01Icon,
+  Wallet01Icon,
 } from "@hugeicons/core-free-icons";
 import { can } from "@/lib/permissions";
 import type { MeResponse, PermissionAction, PermissionModule } from "@/types";
@@ -255,6 +256,13 @@ export const NAV_ITEMS: NavItem[] = [
     requires: { module: "PROFORMAS", action: "view" },
   },
   {
+    label: "Billing",
+    href: "/billing",
+    icon: Wallet01Icon,
+    tone: "green",
+    requires: { module: "BILLING", action: "view" },
+  },
+  {
     label: "Follow-ups",
     href: "/follow-ups",
     icon: CheckListIcon,
@@ -292,6 +300,7 @@ const PAGE_META: { href: string; meta: PageMeta }[] = [
   { href: "/deals", meta: { title: "Deals" } },
   { href: "/quotations", meta: { title: "Quotations" } },
   { href: "/proformas", meta: { title: "Proformas" } },
+  { href: "/billing", meta: { title: "Billing" } },
   { href: "/follow-ups", meta: { title: "Follow-ups" } },
   { href: "/profile", meta: { title: "Profile" } },
   { href: "/settings", meta: { title: "Settings" } },

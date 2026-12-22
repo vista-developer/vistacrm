@@ -51,7 +51,10 @@ export async function lockSeriesById(
 }
 
 export type DecisionPorts = {
-  deals: Pick<DealsService, 'moveToAwaitingPayment'>;
+  deals: Pick<
+    DealsService,
+    'moveToAwaitingPayment' | 'followAcceptedQuotation'
+  >;
   audit: Pick<AuditService, 'record'>;
   notifications: Pick<NotificationsService, 'create'>;
 };
@@ -140,6 +143,26 @@ export async function acceptWithin(
     actorId,
     row.dealId,
   );
+  // The deal's billing follows the accepted quotation (plan 22, 5.13).
+  const figures = await tx.quotation.findFirst({
+    where: { id: row.id, companyId: row.companyId },
+    select: {
+      billingInterval: true,
+      currency: true,
+      vatRate: true,
+      vatAmount: true,
+      total: true,
+    },
+  });
+  if (figures !== null) {
+    await ports.deals.followAcceptedQuotation(
+      tx,
+      row.companyId,
+      actorId,
+      row.dealId,
+      figures,
+    );
+  }
   await ports.audit.record(tx, { companyId: row.companyId, id: actorId }, [
     {
       action: 'quotation.accepted',

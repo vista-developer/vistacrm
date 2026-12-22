@@ -65,7 +65,7 @@ export type FirstPaymentMember = {
 /** The reads a subject makes outside a lock take any of these clients. */
 export type PaymentDb = Pick<
   Prisma.TransactionClient,
-  'quotation' | 'proformaInvoice' | 'onlinePayment'
+  'quotation' | 'proformaInvoice' | 'onlinePayment' | 'payment'
 >;
 
 export type PaymentSubject = {

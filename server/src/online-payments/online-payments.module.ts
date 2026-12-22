@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { CLIENT_URL } from '../auth/auth.tokens';
 import { validateEnv } from '../common/config/env';
 import { PrismaModule } from '../prisma/prisma.module';
+import { BillingMoneyRegistry } from './billing-money.registry';
 import { OnlinePaymentReconcileService } from './online-payment-reconcile.service';
 import { OnlinePaymentsService } from './online-payments.service';
 import { PAYMENT_GATEWAY } from './payment-gateway';
@@ -19,6 +20,7 @@ import { StripeWebhookController } from './stripe-webhook.controller';
   controllers: [StripeWebhookController],
   providers: [
     PaymentSubjectRegistry,
+    BillingMoneyRegistry,
     OnlinePaymentsService,
     OnlinePaymentReconcileService,
     {
@@ -33,6 +35,10 @@ import { StripeWebhookController } from './stripe-webhook.controller';
       },
     },
   ],
-  exports: [OnlinePaymentsService, PaymentSubjectRegistry],
+  exports: [
+    OnlinePaymentsService,
+    PaymentSubjectRegistry,
+    BillingMoneyRegistry,
+  ],
 })
 export class OnlinePaymentsModule {}

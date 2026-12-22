@@ -5,6 +5,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { BillingMoneyRegistry } from './billing-money.registry';
 import { OnlinePaymentsService } from './online-payments.service';
 import type { GatewayMode } from './online-payments.types';
 import {
@@ -51,6 +52,7 @@ function build(mode: GatewayMode, event: GatewayEvent | Error) {
     new PaymentSubjectRegistry(),
     gateway,
     'https://app.test',
+    new BillingMoneyRegistry(),
   );
   return {
     controller: new StripeWebhookController(service),

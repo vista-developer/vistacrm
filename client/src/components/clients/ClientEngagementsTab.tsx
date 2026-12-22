@@ -7,7 +7,13 @@ import { EngagementPanel } from "@/components/billing/EngagementPanel";
 import { useGetClientEngagementsQuery } from "@/store/api/clientsApi";
 
 /** "Engagement" tab of the client page: one panel per setup, newest first. Mount only while open. */
-export function ClientEngagementsTab({ accountId }: { accountId: string }) {
+export function ClientEngagementsTab({
+  accountId,
+  onOpenBilling,
+}: {
+  accountId: string;
+  onOpenBilling?: () => void;
+}) {
   const { data, isLoading, isError, isFetching, refetch } =
     useGetClientEngagementsQuery(accountId);
 
@@ -54,7 +60,11 @@ export function ClientEngagementsTab({ accountId }: { accountId: string }) {
   return (
     <div className="grid gap-4">
       {newestFirst.map((engagement) => (
-        <EngagementPanel key={engagement.id} engagement={engagement} />
+        <EngagementPanel
+          key={engagement.id}
+          engagement={engagement}
+          onOpenBilling={onOpenBilling}
+        />
       ))}
     </div>
   );

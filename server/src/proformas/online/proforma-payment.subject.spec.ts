@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call */
 import { Prisma } from '../../generated/prisma/client';
+import { BillingMoneyRegistry } from '../../online-payments/billing-money.registry';
 import { ProformaPaymentSubject } from './proforma-payment.subject';
 
 // The users module pulls in an ES-module JWT package that Jest cannot load.
@@ -61,6 +62,7 @@ function build(
     {} as any,
     {} as any,
     {} as any,
+    new BillingMoneyRegistry(),
   );
   return { subject, tx, order, registry };
 }

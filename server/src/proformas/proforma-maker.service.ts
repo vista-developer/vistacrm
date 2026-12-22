@@ -149,15 +149,16 @@ export class ProformaMakerService {
     const number = await this.takeNumber(tx, actor, setting, now);
     const dueOn = addLocalDays(today, setting.dueDays);
     // A setup made before this proforma owns the first period (plan 21, 5.1).
-    const billingCycleId =
-      input.purpose === 'FIRST_PAYMENT'
-        ? await this.firstCycles.cycleFor(tx, {
-            companyId,
-            dealId: input.dealId,
-            currency,
-            total: amounts.total,
-          })
-        : null;
+    // A later period's proforma joins the period with the same start when the
+    // figures equal (plan 22, 5.6).
+    const billingCycleId = await this.firstCycles.cycleFor(tx, {
+      companyId,
+      dealId: input.dealId,
+      purpose: input.purpose,
+      periodStart: input.period === null ? null : input.period.start,
+      currency,
+      total: amounts.total,
+    });
     const created = await tx.proformaInvoice.create({
       data: {
         companyId,

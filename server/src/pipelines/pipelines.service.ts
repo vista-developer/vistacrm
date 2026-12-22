@@ -174,6 +174,28 @@ export class PipelinesService {
   }
 
   /**
+   * The pipeline's Won stage, found by its type (never by name) and locked
+   * FOR SHARE. Null when the pipeline has none (plan 22, 5.1).
+   */
+  async lockWonStage(
+    tx: Pick<Prisma.TransactionClient, '$queryRaw'>,
+    companyId: string,
+    pipelineId: string,
+  ): Promise<LockedStage | null> {
+    const [row] = await tx.$queryRaw<LockedStage[]>`
+      SELECT "id"::text AS "id", "name", "type"::text AS "type",
+        "systemKey"::text AS "systemKey", "pipelineId"::text AS "pipelineId",
+        "archivedAt"
+      FROM "PipelineStage"
+      WHERE "companyId" = ${companyId}::uuid AND "pipelineId" = ${pipelineId}::uuid
+        AND "type" = 'WON'::"PipelineStageType" AND "archivedAt" IS NULL
+      ORDER BY "position"
+      LIMIT 1
+      FOR SHARE`;
+    return row ?? null;
+  }
+
+  /**
    * Stage rows of one pipeline locked FOR SHARE in id order. Removed stages
    * are returned too (the caller checks `archivedAt` on the locked row), so a
    * stage removed a moment ago is seen as removed, not as missing.

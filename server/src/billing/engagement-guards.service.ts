@@ -2,10 +2,12 @@ import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { AccountArchiveGuardRegistry } from '../accounts/account-archive-guard.registry';
 import { DealCloseGuardRegistry } from '../deals/deal-close-guard.registry';
 import { Prisma } from '../generated/prisma/client';
+import { toDate } from '../sales-documents/dates';
 import { FirstCycleRegistry } from '../sales-documents/first-cycle.registry';
 
 export const MSG_DEAL_HAS_SETUP =
   'This deal has a client setup. Cancel the setup first';
+export const MSG_DEAL_HAS_ACTIVE_CLIENT = 'This deal has an active client';
 export const MSG_COMPANY_IS_CLIENT =
   'This company is a client. Cancel its setup first';
 
@@ -30,14 +32,20 @@ export class EngagementGuardsService implements OnModuleInit {
           where: {
             companyId: input.companyId,
             dealId: input.dealId,
-            // Moving the company is refused for any setup; closing only while it waits.
+            // Moving the company is refused for any setup; closing only while
+            // it waits; archiving also while the client is active (plan 22, 5.14).
             ...(input.action === 'MOVE_COMPANY'
               ? {}
-              : { status: 'PENDING' as const }),
+              : input.action === 'ARCHIVE'
+                ? { status: { in: ['PENDING', 'ACTIVE', 'PAUSED'] as const } }
+                : { status: 'PENDING' as const }),
           },
-          select: { id: true },
+          select: { status: true },
         });
-        return found === null ? null : MSG_DEAL_HAS_SETUP;
+        if (found === null) return null;
+        return found.status === 'ACTIVE' || found.status === 'PAUSED'
+          ? MSG_DEAL_HAS_ACTIVE_CLIENT
+          : MSG_DEAL_HAS_SETUP;
       },
     });
     this.accountGuards.register({
@@ -56,10 +64,15 @@ export class EngagementGuardsService implements OnModuleInit {
     });
     this.firstCycles.register({
       cycleFor: async (tx, input) => {
+        const later = input.purpose === 'LATER_PERIOD';
+        // A later period is found by its start date, never by position.
+        if (later && (input.periodStart ?? null) === null) return null;
         const cycle = await tx.billingCycle.findFirst({
           where: {
             companyId: input.companyId,
-            sequence: 1,
+            ...(later && input.periodStart
+              ? { periodStart: toDate(input.periodStart) }
+              : { sequence: 1 }),
             currency: input.currency,
             engagement: {
               dealId: input.dealId,

@@ -3492,7 +3492,7 @@ Last updated: 2026-12-21
 | Feedback | Field errors are linked with `aria-invalid` and `aria-describedby` and shown with `role="alert"`; other errors sit in an `aria-live="polite"` wrapper as a destructive `Alert`; `SendOptionsGate` shows `Skeleton`s with `aria-busy` and `aria-label="Loading send options"`, and a destructive `Alert` with Close when the options fail to load |
 | Accent | Send is the primary button; Cancel, Download PDF and Mark as sent are outline |
 
-**Pattern notes:** The shared body of every "Send" dialog. The caller makes the request in `onSend`, shows its own success toast, and wraps the form in `SendOptionsGate`. Keep one thin dialog per document type (`SendQuotationDialog`, `SendProformaDialog`), and do not copy the form.
+**Pattern notes:** The shared body of every "Send" dialog. The caller makes the request in `onSend`, shows its own success toast, and wraps the form in `SendOptionsGate`. Keep one thin dialog per document type (`SendQuotationDialog`, `SendProformaDialog`), and do not copy the form. Feature 22 added two optional props, `offerCopy` (the "Send me a copy" line) and `markSentLabel` (the mark-as-sent label).
 
 ### NumberingFields
 
@@ -3963,11 +3963,129 @@ Last updated: 2026-12-22
 
 **Pattern notes:** Wrap any `TabsList` on a record page with more tabs than fit a phone, so the strip scrolls and the page itself does not scroll sideways. Copy the wrapper as is.
 
+### BillingCycleStatusBadge
+
+Files: `client/src/components/billing/BillingCycleStatusBadge.tsx` (colour configs from `BILLING_CYCLE_STATUS_BADGE` and `OVERDUE_BADGE` in `client/src/lib/billing.ts`)
+Last updated: 2026-12-22
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `Badge` with `w-fit`. Unpaid: outline. Partly paid: `bg-lead-contacted`. Paid: `bg-stage-won`. Overdue: `bg-stage-lost` |
+| Primary text | The label from `BILLING_CYCLE_STATUS_LABEL`, or "Overdue" / "Partly paid, overdue" when overdue |
+| Secondary text | None |
+| Spacing | Icon `data-icon="inline-start"`, `strokeWidth={2}`, `aria-hidden` |
+| Interactive states | None (read only) |
+| Feedback | The label and icon always show, so colour is never the only signal. Overdue adds an alert icon |
+| Accent | The status colour, as above |
+
+**Pattern notes:** The one badge for a billing period's status. Pass `overdue` from the server's flag; it only changes Unpaid and Partly paid (Paid ignores it). Do not map statuses to colours in the caller.
+
+### BillingCycleTable
+
+Files: `client/src/components/billing/BillingCycleTable.tsx`
+Last updated: 2026-12-22
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Scroll region `min-h-0 overflow-auto` with a focus ring; rows `border-border/60`, hover `bg-muted/40`; no surface of its own |
+| Primary text | Client name `font-medium` (unless `hideClient`); the period is a button |
+| Secondary text | Deal title `text-xs text-muted-foreground` under the client; "None" `text-muted-foreground`; `NotSet` for no owner name |
+| Spacing | Dense: row `h-12`, cells `py-0` or `py-1`; the table's own overflow is overridden so the region scrolls sideways |
+| Interactive states | A row opens the period sheet (`onOpen`); client and proforma links stop the click. Headers sort through `SortHead` when `sort` and `onSort` are given |
+| Feedback | Amounts through `MoneyValue` (`interval="ONE_TIME"`, right-aligned); status through `BillingCycleStatusBadge` |
+| Accent | Proforma through `ProformaStatusBadge`; the tax invoice column shows the latest number and "+N" for more |
+
+**Pattern notes:** One dense line per period, for the Billing list and the client's Billing tab. `hideClient` drops the Client and Assigned to columns for the client's own tab. Format amounts through `MoneyValue`, never in this table.
+
+### ReceivablesStrip
+
+Files: `client/src/components/billing/ReceivablesStrip.tsx`
+Last updated: 2026-12-22
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `border-b border-border/60`; no surface of its own |
+| Primary text | Amounts `font-medium` |
+| Secondary text | Labels "Still to pay", "Overdue" and "Next 30 days" `text-muted-foreground` |
+| Spacing | `px-4 py-3 lg:px-6`; one `li` per currency, `gap-x-4 gap-y-0.5`, `tabular-nums` |
+| Interactive states | None |
+| Feedback | Loading: `Skeleton` with `aria-busy` and "Loading totals". Error: "Totals could not be loaded." Nothing when there are no currency rows |
+| Accent | None |
+
+**Pattern notes:** Totals above the periods, one line per currency. Amounts in different currencies are never added together. Amounts through `formatMoney`.
+
+### BillingCycleSheet
+
+Files: `client/src/components/billing/BillingCycleSheet.tsx`
+Last updated: 2026-12-22
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `Sheet` content `w-full sm:max-w-lg` |
+| Primary text | Title: the period (`periodText`); description: the client name |
+| Secondary text | `Detail` labels; "Client waiting for first payment" `text-xs text-muted-foreground`; "paid" under the still-to-pay figure |
+| Spacing | Body `grid gap-5 overflow-y-auto p-4 pt-0`; details `grid-cols-2 gap-x-6 gap-y-3` |
+| Interactive states | Action buttons only when the server's `actions` allow them, inside `PermissionGate` (BILLING create, PROFORMAS create). Dialogs cannot close while busy |
+| Feedback | Skeletons with `aria-busy`; "This period is no longer available." (404 or 400) or "The period could not be loaded." with Retry; a processing proforma is polled every 5 s for up to 2 minutes; an alert when the proforma asks for a different amount |
+| Accent | Status through `BillingCycleStatusBadge`; the amount through `VatSplitLine` |
+
+**Pattern notes:** The one sheet for a billing period, opened from a Billing row or a client's Billing tab. It owns the record payment, attach tax invoice, void payment, email tax invoice and void tax invoice dialogs (`useExitableDialog`) and closes them on unmount. It shows only what `useGetBillingCycleQuery` returns and computes no money. Do not add a second period sheet.
+
+### VoidReasonDialog
+
+Files: `client/src/components/billing/VoidReasonDialog.tsx`
+Last updated: 2026-12-22
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `AlertDialog` content |
+| Primary text | Title and description from the caller |
+| Secondary text | Field label "Reason" |
+| Spacing | Field `grid gap-1.5`; header and footer from the AlertDialog |
+| Interactive states | Textarea, 3 rows, max 500 characters, disabled while removing. Confirm is `destructive` ("Remove" by default, "Removing…" while pending); "Keep it" cancels. Closing is blocked while busy |
+| Feedback | Under 3 characters: "Give a reason of at least 3 characters" in `role="alert"`. A server `fieldErrors.reason` shows on the field; other failures in a destructive `Alert` inside an `aria-live="polite"` wrapper; success toast with the caller's text |
+| Accent | Confirm button `destructive` |
+
+**Pattern notes:** A confirmation that needs a reason before something is removed (a payment or a tax invoice). The reason is required and stored by the server. Stays mounted and is driven by `open`; `session` remounts the body so each opening starts fresh. Clear the caller's record in `onExited`.
+
+### RecordPaymentDialog
+
+Files: `client/src/components/billing/RecordPaymentDialog.tsx`
+Last updated: 2026-12-22
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `ScrollDialogContent className="sm:max-w-md"`; the close button is hidden while saving; no surface of its own |
+| Primary text | Title "Record payment"; description with client, period and the amount still to pay |
+| Secondary text | Hints `text-xs text-muted-foreground`: the file name and size, "PDF, JPG or PNG, up to 10 MB." |
+| Spacing | Form `grid gap-4`; each field `grid gap-1.5` |
+| Interactive states | Amount (starts at the amount still to pay), Paid on (`DatePicker`, max today), How it was paid (`OptionSelect`), Reference, Note, Proof of payment (file). All disabled while saving. Cancel outline; Record payment primary ("Saving…") |
+| Feedback | Field errors `text-sm text-destructive` with `role="alert"`, linked by `aria-invalid` and `aria-describedby`. A `Progress` bar (`aria-label="Upload progress"`) while a proof uploads. Other failures in an `aria-live` destructive `Alert`. An info `Alert` when the payment is the first money: it makes the client active and moves the deal to Won |
+| Accent | Record payment is the primary button |
+
+**Pattern notes:** Records a full or part payment, with an optional proof, in one multipart request through `billingApi` and `registerUploadProgress`. Do not split the proof into a second request, because the database forbids a later proof update. The form is `noValidate` and shows its own messages; the server checks again and refuses an overpayment with 409.
+
+### AttachTaxInvoiceDialog
+
+Files: `client/src/components/billing/AttachTaxInvoiceDialog.tsx`
+Last updated: 2026-12-22
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `ScrollDialogContent className="sm:max-w-md"`; the total box `rounded-xl bg-muted/60 px-3 py-2` |
+| Primary text | Title "Attach tax invoice"; description names the Tally invoice, the client and the period |
+| Secondary text | Hints `text-xs text-muted-foreground`; the Total label; the note when the total differs |
+| Spacing | Form `grid gap-4`; the two amounts side by side from `sm` (`sm:grid-cols-2`) |
+| Interactive states | Tax invoice PDF, invoice number, issue date (`DatePicker`, max today), amount before VAT, VAT. Attach tax invoice primary ("Uploading…" while pending) |
+| Feedback | Field errors as in `RecordPaymentDialog`; a `Progress` bar while uploading; a note when the total differs from the period amount (it still saves). "Not worked out yet" until both amounts are valid |
+| Accent | Attach tax invoice is the primary button |
+
+**Pattern notes:** Attaches the Tally PDF with its number, date, amount before VAT and VAT. The browser shows the total only as a preview (`addAmountsPreview`). The server works out the stored total and refuses a total the client sends, so never send one from here.
+
 ## Planned patterns (register when built)
 
 - `StatusBadge` — maps lead/deal/task state to `status-*` tokens
 - `QuickLogDialog` — log call / meeting / note + optional follow-up task
 - `KpiCard`, `FunnelChart`, `ForecastChart`
-- `BillingCycleTable`, `RecordPaymentDialog`, `AttachTaxInvoiceDialog`
 - `ServiceCycleBoard`
 - `ServiceCycleBoard`

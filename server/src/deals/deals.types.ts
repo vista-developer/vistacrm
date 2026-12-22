@@ -71,7 +71,11 @@ export type DealListItem = {
   };
 };
 
-export type DealDetail = DealListItem & { createdBy: UserRef };
+export type DealDetail = DealListItem & {
+  createdBy: UserRef;
+  /** The ACCEPTED quotation whose figures the deal follows; null when none. */
+  valueFromQuotation: { id: string; number: string; version: number } | null;
+};
 
 export type DealBoard = {
   columns: { stage: StageRef; items: DealListItem[]; total: number }[];

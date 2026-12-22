@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BackButton } from "@/components/common/BackButton";
+import { ClientBillingTab } from "@/components/clients/ClientBillingTab";
 import { ClientEngagementsTab } from "@/components/clients/ClientEngagementsTab";
 import { ClientOverview } from "@/components/clients/ClientOverview";
 import { ClientStatusBadge } from "@/components/clients/ClientStatusBadge";
@@ -19,9 +20,13 @@ import { isApiError } from "@/lib/api-error";
 import { useListReturnUrl } from "@/lib/list-return";
 import { useGetClientQuery } from "@/store/api/clientsApi";
 
-type Tab = "overview" | "engagement";
+type Tab = "overview" | "billing" | "engagement";
 
-/** The client page: header, then Overview and (with billing access) Engagement tabs. */
+function isTab(value: unknown): value is Tab {
+  return value === "overview" || value === "billing" || value === "engagement";
+}
+
+/** The client page: header, then Overview and (with billing access) Billing and Engagement tabs. */
 export function ClientDetailView({ id }: { id: string }) {
   const back = useListReturnUrl("/clients");
   const [tab, setTab] = useState<Tab>("overview");
@@ -101,28 +106,36 @@ export function ClientDetailView({ id }: { id: string }) {
   }
 
   const shownTab: Tab =
-    tab === "engagement" && !client.canViewEngagements ? "overview" : tab;
+    tab !== "overview" && !client.canViewEngagements ? "overview" : tab;
 
   return (
     <Tabs
       value={shownTab}
       onValueChange={(next) =>
-        setTab(next === "engagement" ? "engagement" : "overview")
+        setTab(isTab(next) ? next : "overview")
       }
       className="min-w-0 gap-3"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <BackButton href={back} label="Clients" />
-        <TabsList aria-label="Client details">
-          <TabsTrigger value="overview" className="px-3">
-            Overview
-          </TabsTrigger>
-          {client.canViewEngagements ? (
-            <TabsTrigger value="engagement" className="px-3">
-              Engagement
+        {/* Tabs scroll sideways on phones, never the page (as on deals and companies). */}
+        <div className="-m-1 max-w-[calc(100%+0.5rem)] overflow-x-auto overflow-y-hidden p-1 [scrollbar-width:none]">
+          <TabsList aria-label="Client details">
+            <TabsTrigger value="overview" className="px-3">
+              Overview
             </TabsTrigger>
-          ) : null}
-        </TabsList>
+            {client.canViewEngagements ? (
+              <>
+                <TabsTrigger value="billing" className="px-3">
+                  Billing
+                </TabsTrigger>
+                <TabsTrigger value="engagement" className="px-3">
+                  Engagement
+                </TabsTrigger>
+              </>
+            ) : null}
+          </TabsList>
+        </div>
       </div>
       <div className="flex flex-col gap-6">
         <ContentSurface className="flex flex-wrap items-start justify-between gap-4">
@@ -155,8 +168,17 @@ export function ClientDetailView({ id }: { id: string }) {
           </Activity>
         </TabsContent>
         {client.canViewEngagements ? (
+          <TabsContent value="billing" className="min-w-0">
+            <ClientBillingTab key={client.id} accountId={client.id} />
+          </TabsContent>
+        ) : null}
+        {client.canViewEngagements ? (
           <TabsContent value="engagement" className="min-w-0">
-            <ClientEngagementsTab key={client.id} accountId={client.id} />
+            <ClientEngagementsTab
+              key={client.id}
+              accountId={client.id}
+              onOpenBilling={() => setTab("billing")}
+            />
           </TabsContent>
         ) : null}
       </div>

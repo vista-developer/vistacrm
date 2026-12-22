@@ -36,6 +36,7 @@ import type { Paginated } from '../common/types/paginated';
 import { ContactsService } from '../contacts/contacts.service';
 import { DealsService } from '../deals/deals.service';
 import { PermissionModule, Prisma } from '../generated/prisma/client';
+import { BillingMoneyRegistry } from '../online-payments/billing-money.registry';
 import { OnlinePaymentsService } from '../online-payments/online-payments.service';
 import type { FirstPaymentState } from '../online-payments/online-payments.types';
 import { PrismaService } from '../prisma/prisma.service';
@@ -131,6 +132,9 @@ const MSG_PDF_MISSING = 'The PDF could not be found';
 const MSG_LOAD_FAILED = 'Failed to load proformas';
 const MSG_SAVE_FAILED = 'Failed to save the proforma';
 const MSG_SETTINGS_FAILED = 'Failed to load the proforma settings';
+const MSG_PERIOD_HAS_PAYMENTS =
+  'This period already has payments. Record the rest in Billing';
+const MSG_MARK_CLEARED = 'Paid mark cleared';
 const MSG_STRIPE_OPEN =
   'The client has the payment page open and it could not be closed. Try again in a minute';
 export const MSG_PENDING_QUOTATION =
@@ -267,6 +271,7 @@ export class ProformasService implements OnModuleInit {
     private readonly payments: OnlinePaymentsService,
     private readonly maker: ProformaMakerService,
     private readonly links: ProformaLinksService,
+    private readonly billingMoney: BillingMoneyRegistry,
     @Inject(STORAGE_PROVIDER) private readonly storage: StorageProvider,
   ) {}
 
@@ -406,6 +411,7 @@ export class ProformasService implements OnModuleInit {
     const paid: Prisma.ProformaInvoiceWhereInput = {
       OR: [
         { paidOn: { not: null } },
+        { billingCycle: { status: 'PAID' } },
         { onlinePayments: { some: this.payments.paidWhere() } },
         quotationPaid,
       ],
@@ -1063,12 +1069,21 @@ export class ProformasService implements OnModuleInit {
         await this.factsOfRow(user, await this.readOne(user, id)),
       );
       await this.closeCheckouts(user, id);
+      let activatedId: string | null = null;
       const detail = await this.write(async (tx) => {
+        activatedId = null;
         const { row } = await lockProformaById(tx, this.deals, user, id);
         assertCanMarkPaid(await this.factsOfRow(user, row));
         await this.assertNoCardMoney(tx, user.companyId, row);
         await takeOverJob(tx, user.companyId, { proformaId: id }, 'WRITE');
         const reference = dto.reference ?? null;
+        // A mark and a payment on the period never both count (plan 22, 5.4).
+        const period = await this.billingMoney.periodMoney(tx, user.companyId, [
+          id,
+        ]);
+        if (period.get(id)?.anyPayment === true) {
+          throw new ConflictException(MSG_PERIOD_HAS_PAYMENTS);
+        }
         const written = await tx.proformaInvoice.updateMany({
           where: { id, status: 'SENT', paidOn: null },
           data: {
@@ -1087,8 +1102,27 @@ export class ProformasService implements OnModuleInit {
             after: { paidOn: dto.paidOn, method: dto.method, reference },
           },
         ]);
+        // The money lands on the period, or waits for the setup, in this same
+        // transaction (plan 22, 5.4).
+        activatedId = await this.billingMoney.recordWithin(tx, {
+          companyId: user.companyId,
+          dealId: row.dealId,
+          actorId: user.id,
+          source: 'PROFORMA_MARK',
+          proformaId: id,
+          quotationId: null,
+          onlinePaymentId: null,
+          amount: row.total,
+          currency: row.currency,
+          paidOn: dto.paidOn,
+          paidAt: null,
+          method: dto.method,
+          reference,
+          testMode: false,
+        });
         return this.view.detailWithin(tx, user, id);
       });
+      this.billingMoney.kick(activatedId);
       this.logger.log(`[proformas:markPaid] actor=${user.id} proforma=${id}`);
       return detail;
     } catch (error) {
@@ -1100,33 +1134,7 @@ export class ProformasService implements OnModuleInit {
     this.assertMayHandleMoney(user);
     try {
       const detail = await this.write(async (tx) => {
-        const { row } = await lockProformaById(tx, this.deals, user, id);
-        assertCanClearPaid(await this.factsOfRow(user, row));
-        if (row.paidOn === null || row.paidMethod === null) {
-          throw new ConflictException(MSG_VERSION);
-        }
-        const written = await tx.proformaInvoice.updateMany({
-          where: { id, status: 'SENT', paidOn: { not: null } },
-          data: {
-            paidOn: null,
-            paidMethod: null,
-            paidReference: null,
-            paidMarkedById: null,
-            paidMarkedAt: null,
-          },
-        });
-        if (written.count !== 1) throw new ConflictException(MSG_VERSION);
-        await this.audit.record(tx, user, [
-          {
-            action: 'proforma.paid_mark_cleared',
-            entityId: id,
-            before: {
-              paidOn: dateOnly(row.paidOn),
-              method: row.paidMethod,
-              reference: row.paidReference,
-            },
-          },
-        ]);
+        await this.clearPaidWithin(tx, user, id, MSG_MARK_CLEARED);
         return this.view.detailWithin(tx, user, id);
       });
       this.logger.log(`[proformas:clearPaid] actor=${user.id} proforma=${id}`);
@@ -1134,6 +1142,57 @@ export class ProformasService implements OnModuleInit {
     } catch (error) {
       throw this.fail('clearPaid', error, MSG_SAVE_FAILED);
     }
+  }
+
+  /**
+   * Takes the paid mark back and voids the payment that mirrors it, in the
+   * caller's transaction (plan 22, 5.4). Locks the deal and the deal's
+   * proformas first; billing's void of a mark payment calls this before it
+   * takes any period lock. Needs PROFORMAS view and BILLING create.
+   */
+  async clearPaidWithin(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    id: string,
+    reason: string,
+  ): Promise<void> {
+    this.assertMayHandleMoney(user);
+    if (!hasPermission(user, PermissionModule.BILLING, 'create')) {
+      throw new ForbiddenException(FORBIDDEN_MESSAGE);
+    }
+    const { row } = await lockProformaById(tx, this.deals, user, id);
+    assertCanClearPaid(await this.factsOfRow(user, row));
+    if (row.paidOn === null || row.paidMethod === null) {
+      throw new ConflictException(MSG_VERSION);
+    }
+    const written = await tx.proformaInvoice.updateMany({
+      where: { id, status: 'SENT', paidOn: { not: null } },
+      data: {
+        paidOn: null,
+        paidMethod: null,
+        paidReference: null,
+        paidMarkedById: null,
+        paidMarkedAt: null,
+      },
+    });
+    if (written.count !== 1) throw new ConflictException(MSG_VERSION);
+    await this.audit.record(tx, user, [
+      {
+        action: 'proforma.paid_mark_cleared',
+        entityId: id,
+        before: {
+          paidOn: dateOnly(row.paidOn),
+          method: row.paidMethod,
+          reference: row.paidReference,
+        },
+      },
+    ]);
+    await this.billingMoney.voidMarkWithin(tx, {
+      companyId: user.companyId,
+      proformaId: id,
+      actorId: user.id,
+      reason,
+    });
   }
 
   /** The paid-by-hand routes also need PROFORMAS view: the row is read in that scope. */
@@ -1318,6 +1377,43 @@ export class ProformasService implements OnModuleInit {
       data: { billingCycleId: cycleId },
     });
     return written.count === 1 ? live.id : null;
+  }
+
+  /**
+   * A later period was just made: joins a live later-period proforma with the
+   * same start, currency and total that was made before the period existed
+   * (plan 22, 5.6). Under the deal lock. Returns the proforma id or null.
+   */
+  async linkLaterToCycleWithin(
+    tx: Prisma.TransactionClient,
+    companyId: string,
+    dealId: string,
+    cycle: {
+      id: string;
+      periodStart: string;
+      currency: string;
+      amount: Prisma.Decimal;
+    },
+  ): Promise<string | null> {
+    const found = await tx.proformaInvoice.findFirst({
+      where: {
+        companyId,
+        dealId,
+        purpose: 'LATER_PERIOD',
+        periodStart: toDate(cycle.periodStart),
+        status: { in: ['DRAFT', 'SENT'] },
+        billingCycleId: null,
+        currency: cycle.currency,
+        total: cycle.amount,
+      },
+      select: { id: true },
+    });
+    if (found === null) return null;
+    const written = await tx.proformaInvoice.updateMany({
+      where: { id: found.id, companyId, billingCycleId: null },
+      data: { billingCycleId: cycle.id },
+    });
+    return written.count === 1 ? found.id : null;
   }
 
   /**

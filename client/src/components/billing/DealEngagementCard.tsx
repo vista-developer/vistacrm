@@ -61,6 +61,13 @@ export function DealEngagementCard({ dealId }: { dealId: string }) {
       ) : data.engagement ? (
         <div className="grid gap-3">
           <EngagementStatusBadge status={data.engagement.status} />
+          {data.engagement.status === "ACTIVE" ? (
+            <p className="text-sm text-muted-foreground">
+              {data.engagement.activatedAt
+                ? `Active client since ${shortDay(data.engagement.activatedAt.slice(0, 10))}.`
+                : "Active client."}
+            </p>
+          ) : null}
           <dl className="grid grid-cols-2 gap-x-6 gap-y-3">
             <Detail label="Billing">
               {BILLING_INTERVAL_LABEL[data.engagement.billingInterval]},{" "}
@@ -77,7 +84,10 @@ export function DealEngagementCard({ dealId }: { dealId: string }) {
               </time>
             </Detail>
           </dl>
-          <OpenClientLink engagementId={data.engagement.id} />
+          <OpenClientLink
+            engagementId={data.engagement.id}
+            active={data.engagement.status === "ACTIVE"}
+          />
         </div>
       ) : (
         <div className="grid justify-items-start gap-3">
@@ -94,20 +104,39 @@ export function DealEngagementCard({ dealId }: { dealId: string }) {
 }
 
 /** Opens the client page of the deal's company; the account id comes from the full setup. */
-function OpenClientLink({ engagementId }: { engagementId: string }) {
+function OpenClientLink({
+  engagementId,
+  active,
+}: {
+  engagementId: string;
+  active: boolean;
+}) {
+  const canViewBilling = usePermission("BILLING", "view");
   const canViewClients = usePermission("ACCOUNTS", "view");
   const { data } = useGetEngagementQuery(engagementId, {
     skip: !canViewClients,
   });
   if (!canViewClients || !data) return null;
   return (
-    <Button
-      variant="outline"
-      size="sm"
-      nativeButton={false}
-      render={<Link href={`/clients/${data.account.id}`} />}
-    >
-      Open client
-    </Button>
+    <div className="flex flex-wrap gap-2">
+      <Button
+        variant="outline"
+        size="sm"
+        nativeButton={false}
+        render={<Link href={`/clients/${data.account.id}`} />}
+      >
+        Open client
+      </Button>
+      {active && canViewBilling ? (
+        <Button
+          variant="outline"
+          size="sm"
+          nativeButton={false}
+          render={<Link href={`/billing?q=${encodeURIComponent(data.account.name)}`} />}
+        >
+          Open billing
+        </Button>
+      ) : null}
+    </div>
   );
 }

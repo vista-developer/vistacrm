@@ -154,6 +154,32 @@ export type EngagementValues = {
   proformaId: string | null;
 };
 
+/** A payment in a payload (plan 22, 5.17). */
+export type PaymentValues = {
+  billingCycleId: string | null;
+  dealId: string;
+  source: string;
+  amount: string;
+  currency: string;
+  paidOn: string;
+  method: string;
+  reference: string | null;
+  proformaId: string | null;
+  onlinePaymentId: string | null;
+  testMode: boolean;
+};
+
+/** A tax invoice in a payload: the number and figures, never the file. */
+export type TaxInvoiceValues = {
+  billingCycleId: string;
+  invoiceNumber: string;
+  issueDate: string;
+  currency: string;
+  subtotal: string;
+  vatAmount: string;
+  total: string;
+};
+
 /** What a change of a setup can touch. */
 export type EngagementChangeValues = {
   startDate: string;
@@ -440,6 +466,16 @@ export type AuditPayloads = FileAuditPayloads & {
     after: Partial<EngagementChangeValues>;
   };
   'engagement.deleted': { before: EngagementValues };
+  /** Payments, activation and tax invoices (plan 22, 5.17): ids, codes and figures only. */
+  'payment.recorded': { after: PaymentValues };
+  'payment.attached': { after: { billingCycleId: string } };
+  'payment.voided': { after: { reason: string } };
+  'payment.proof_opened': Record<never, never>;
+  'engagement.activated': { after: { activatedAt: string; paymentId: string } };
+  'taxinvoice.created': { after: TaxInvoiceValues };
+  'taxinvoice.sent': { after: { contactIds: string[] } };
+  'taxinvoice.opened': Record<never, never>;
+  'taxinvoice.voided': { after: { reason: string } };
   /** Quotation templates and brand images (plan 19a, 5.14). */
   'quotationtemplate.created': {
     after: Omit<QuotationTemplateValues, 'changedSections'>;
@@ -615,6 +651,15 @@ export const ACTION_ENTITY: Record<AuditAction, AuditEntity> = {
   'engagement.created': AuditEntity.ENGAGEMENT,
   'engagement.updated': AuditEntity.ENGAGEMENT,
   'engagement.deleted': AuditEntity.ENGAGEMENT,
+  'payment.recorded': AuditEntity.PAYMENT,
+  'payment.attached': AuditEntity.PAYMENT,
+  'payment.voided': AuditEntity.PAYMENT,
+  'payment.proof_opened': AuditEntity.PAYMENT,
+  'engagement.activated': AuditEntity.ENGAGEMENT,
+  'taxinvoice.created': AuditEntity.TAX_INVOICE,
+  'taxinvoice.sent': AuditEntity.TAX_INVOICE,
+  'taxinvoice.opened': AuditEntity.TAX_INVOICE,
+  'taxinvoice.voided': AuditEntity.TAX_INVOICE,
   'quotationtemplate.created': AuditEntity.QUOTATION_TEMPLATE,
   'quotationtemplate.updated': AuditEntity.QUOTATION_TEMPLATE,
   'quotationtemplate.archived': AuditEntity.QUOTATION_TEMPLATE,
@@ -775,6 +820,7 @@ export const AUDIT_FIELD_ALLOW_LIST: Partial<
 > = {
   'account.updated': [
     'name',
+    'status',
     'website',
     'phone',
     'trn',
@@ -909,6 +955,33 @@ export const AUDIT_FIELD_ALLOW_LIST: Partial<
   'engagement.created': ENGAGEMENT_FIELDS,
   'engagement.updated': ENGAGEMENT_FIELDS,
   'engagement.deleted': ENGAGEMENT_FIELDS,
+  'payment.recorded': [
+    'billingCycleId',
+    'dealId',
+    'source',
+    'amount',
+    'currency',
+    'paidOn',
+    'method',
+    'reference',
+    'proformaId',
+    'onlinePaymentId',
+    'testMode',
+  ],
+  'payment.attached': ['billingCycleId'],
+  'payment.voided': ['reason'],
+  'engagement.activated': ['activatedAt', 'paymentId'],
+  'taxinvoice.created': [
+    'billingCycleId',
+    'invoiceNumber',
+    'issueDate',
+    'currency',
+    'subtotal',
+    'vatAmount',
+    'total',
+  ],
+  'taxinvoice.sent': ['contactIds'],
+  'taxinvoice.voided': ['reason'],
   'quotationtemplate.created': QUOTATION_TEMPLATE_FIELDS,
   'quotationtemplate.updated': QUOTATION_TEMPLATE_FIELDS,
   'quotationtemplate.made_default': ['previousDefaultId'],

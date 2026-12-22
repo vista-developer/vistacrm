@@ -4,6 +4,10 @@ import { isInScope } from '../common/authorization/owner-scope';
 import { companyDay } from '../common/company-time';
 import type { AuthUser } from '../common/types/auth-user';
 import { PermissionModule, type Prisma } from '../generated/prisma/client';
+import {
+  BillingMoneyRegistry,
+  type PeriodMoney,
+} from '../online-payments/billing-money.registry';
 import { OnlinePaymentsService } from '../online-payments/online-payments.service';
 import { canPayOnline } from '../online-payments/minor-units';
 import type { PaymentRow } from '../online-payments/online-payments.types';
@@ -42,6 +46,8 @@ type MoneyRead = {
   testMode: boolean;
   /** The proforma's own payment attempts, newest first. */
   own: PaymentRow[];
+  /** What is recorded on the period the proforma bills, or null. */
+  period: PeriodMoney | null;
 };
 
 /**
@@ -58,6 +64,7 @@ export class ProformaViewService {
     private readonly payments: OnlinePaymentsService,
     private readonly settings: SettingsService,
     private readonly links: ProformaLinksService,
+    private readonly billingMoney: BillingMoneyRegistry,
   ) {}
 
   /** Two queries for the whole page: the proformas' own payments and the quotation payments behind first-payment rows. */
@@ -75,11 +82,17 @@ export class ProformaViewService {
         ),
       ),
     ];
-    const [attempts, ownAttempts] = await Promise.all([
+    const [attempts, ownAttempts, periods] = await Promise.all([
       this.payments.rowsFor(companyId, 'QUOTATION', quotationIds),
       this.payments.rowsFor(
         companyId,
         'PROFORMA',
+        rows.map((row) => row.id),
+      ),
+      // What is recorded on the period each proforma bills (plan 22, 5.5).
+      this.billingMoney.periodMoney(
+        this.prisma,
+        companyId,
         rows.map((row) => row.id),
       ),
     ]);
@@ -99,9 +112,11 @@ export class ProformaViewService {
           processingOnline: ownBadge?.status === 'PROCESSING',
           quotationPaid: badge?.status === 'PAID',
           quotationProcessing: badge?.status === 'PROCESSING',
+          paidOnPeriod: periods.get(row.id)?.status === 'PAID',
         },
         testMode: shown?.testMode ?? false,
         own,
+        period: periods.get(row.id) ?? null,
       });
     }
     return out;
@@ -213,6 +228,7 @@ export class ProformaViewService {
       money: NO_MONEY,
       testMode: false,
       own: [],
+      period: null,
     };
     const facts = factsOf(row, read.money, today, now);
     const items = await this.salesLines.lineViews(
@@ -234,6 +250,19 @@ export class ProformaViewService {
       sending: facts.sending,
       attentionName: row.attentionName,
       note: row.note,
+      periodMoney:
+        read.period === null
+          ? null
+          : {
+              currency: read.period.currency,
+              total: read.period.amount.toFixed(
+                currencyDecimals(read.period.currency) ?? 2,
+              ),
+              paid: read.period.paid.toFixed(
+                currencyDecimals(read.period.currency) ?? 2,
+              ),
+              status: read.period.status,
+            },
       linesLocked: row.purpose === 'FIRST_PAYMENT' && row.quotationId !== null,
       items,
       totals: {

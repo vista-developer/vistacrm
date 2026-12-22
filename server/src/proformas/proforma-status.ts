@@ -49,6 +49,8 @@ export type MoneyFacts = {
   quotationPaid: boolean;
   /** The quotation's payment is being confirmed. */
   quotationProcessing: boolean;
+  /** The period this proforma bills is paid in full, by any payment (plan 22, 5.5). */
+  paidOnPeriod?: boolean;
 };
 
 export type StateFacts = {
@@ -67,7 +69,12 @@ export function proformaState(facts: StateFacts, today: string): ProformaState {
       return 'DRAFT';
     case 'SENT': {
       const { money } = facts;
-      if (money.paidByHand || money.paidOnline || money.quotationPaid) {
+      if (
+        money.paidByHand ||
+        money.paidOnline ||
+        money.quotationPaid ||
+        money.paidOnPeriod === true
+      ) {
         return 'PAID';
       }
       if (money.processingOnline || money.quotationProcessing) {

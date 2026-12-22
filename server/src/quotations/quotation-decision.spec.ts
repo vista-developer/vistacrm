@@ -3,6 +3,13 @@ import { acceptWithin, type DecisionPorts } from './quotation-decision';
 
 const ROW = { id: 'q1', companyId: 'c1', dealId: 'd1' };
 const NOW = new Date('2026-12-21T10:00:00.000Z');
+const FIGURES = {
+  billingInterval: 'MONTHLY',
+  currency: 'AED',
+  vatRate: '5.00',
+  vatAmount: '50.00',
+  total: '1050.00',
+};
 
 function setup(count = 1) {
   const calls: string[] = [];
@@ -12,6 +19,7 @@ function setup(count = 1) {
         calls.push('update');
         return Promise.resolve({ count });
       }),
+      findFirst: jest.fn(() => Promise.resolve(FIGURES)),
     },
     quotationSignature: {
       create: jest.fn(() => {
@@ -26,6 +34,7 @@ function setup(count = 1) {
         calls.push('move');
         return Promise.resolve();
       }),
+      followAcceptedQuotation: jest.fn(() => Promise.resolve()),
     },
     audit: {
       record: jest.fn(() => {
@@ -83,6 +92,14 @@ describe('acceptWithin', () => {
       'c1',
       'u1',
       'd1',
+    );
+    // The deal's billing follows the accepted quotation (plan 22, 5.13).
+    expect(ports.deals.followAcceptedQuotation).toHaveBeenCalledWith(
+      tx,
+      'c1',
+      'u1',
+      'd1',
+      FIGURES,
     );
     expect(ports.audit.record).toHaveBeenCalledWith(
       tx,

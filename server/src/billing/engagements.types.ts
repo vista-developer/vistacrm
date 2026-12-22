@@ -1,6 +1,7 @@
 /** Mirrored in client/src/types/index.ts (plan 21, 4.4). */
 import type { BillingInterval } from '../generated/prisma/client';
 import type { ProformaState } from '../proformas/proforma-status';
+import type { BillingCycleRow } from './billing.types';
 
 export type EngagementStatus = 'PENDING' | 'ACTIVE' | 'PAUSED' | 'ENDED';
 export type BillingCycleStatus = 'UNPAID' | 'PARTIAL' | 'PAID' | 'WAIVED';
@@ -83,6 +84,8 @@ export type EngagementSummary = {
   endDate: string | null;
   currency: string;
   amount: string;
+  /** When the first money activated the client; null while waiting. */
+  activatedAt: string | null;
   deal: { id: string; title: string };
 };
 
@@ -96,7 +99,6 @@ export type EngagementDetail = EngagementSummary & {
   vatRate: string;
   netAmount: string;
   vatAmount: string;
-  activatedAt: string | null;
   createdAt: string;
   /** The If-Match version. */
   updatedAt: string;
@@ -125,6 +127,8 @@ export type EngagementDetail = EngagementSummary & {
    * for other figures (plan 21, 5.5); null when none. Additive to plan 4.4.
    */
   firstProformaDiffers: { number: string } | null;
+  /** The newest 12 periods, newest first (plan 22, 4.3). */
+  cycles: BillingCycleRow[];
   services: {
     id: string;
     serviceId: string;

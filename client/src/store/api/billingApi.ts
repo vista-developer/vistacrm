@@ -1,6 +1,20 @@
+import { fileResponseHandler } from "@/lib/file-response";
+import { UPLOAD_PROGRESS_HEADER } from "@/lib/upload-fetch";
 import { baseApi } from "@/store/api/baseApi";
 import type {
+  AttachPaymentRequest,
+  BillingCycleDetail,
+  BillingCycleRow,
   DealEngagement,
+  ListBillingCyclesParams,
+  Paginated,
+  ReceivablesSummary,
+  ReceivablesSummaryParams,
+  RecordPaymentRequest,
+  SendTaxInvoiceRequest,
+  TaxInvoiceSendOptions,
+  VoidRequest,
+  WaitingPayment,
   EngagementDetail,
   EngagementSummary,
   OnboardClientRequest,
@@ -25,6 +39,45 @@ function afterSetup(dealId: string, accountId: string) {
   ];
 }
 
+const CYCLE_LIST = { type: "BillingCycle", id: "LIST" } as const;
+const CYCLE_SUMMARY = { type: "BillingCycle", id: "SUMMARY" } as const;
+const WAITING = { type: "Payment", id: "WAITING" } as const;
+
+/**
+ * Money recorded or removed changes the period, the setup (Active), the client and company status,
+ * the deal (Won and its history), the proformas and the dashboard. Whole types are invalidated: the
+ * ids involved are not all known to the caller.
+ */
+const AFTER_MONEY = [
+  "BillingCycle",
+  "Engagement",
+  "Client",
+  "Deal",
+  "DealStageHistory",
+  "Account",
+  "Proforma",
+  "Dashboard",
+  WAITING,
+] as const;
+
+/** The period's own tags: its detail, its payments and its tax invoices. */
+const cycleTags = (id: string) => [
+  { type: "BillingCycle" as const, id },
+  { type: "Payment" as const, id: `CYCLE-${id}` },
+  { type: "TaxInvoice" as const, id: `CYCLE-${id}` },
+];
+
+/** Starts a mutation that sends a file with upload progress. */
+function fileForm(file: File, fields: Record<string, string> = {}): FormData {
+  const body = new FormData();
+  for (const [name, value] of Object.entries(fields)) body.append(name, value);
+  body.append("file", file);
+  return body;
+}
+
+const progressHeader = (progressKey: string | undefined) =>
+  progressKey ? { [UPLOAD_PROGRESS_HEADER]: progressKey } : undefined;
+
 export const billingApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     getOnboardingStart: builder.query<OnboardingStart, string>({
@@ -44,6 +97,165 @@ export const billingApi = baseApi.injectEndpoints({
       query: (id) => `/engagements/${id}`,
       providesTags: (_result, _error, id) => [{ type: "Engagement", id }],
     }),
+    listBillingCycles: builder.query<
+      Paginated<BillingCycleRow>,
+      ListBillingCyclesParams | void
+    >({
+      query: (params) => ({
+        url: "/billing-cycles",
+        params: params ?? undefined,
+      }),
+      providesTags: (result) => [
+        CYCLE_LIST,
+        ...(result?.items.map(({ id }) => ({
+          type: "BillingCycle" as const,
+          id,
+        })) ?? []),
+      ],
+    }),
+    getReceivablesSummary: builder.query<
+      ReceivablesSummary,
+      ReceivablesSummaryParams | void
+    >({
+      query: (params) => ({
+        url: "/billing-cycles/summary",
+        params: params ?? undefined,
+      }),
+      providesTags: [CYCLE_SUMMARY],
+    }),
+    getBillingCycle: builder.query<BillingCycleDetail, string>({
+      query: (id) => `/billing-cycles/${id}`,
+      providesTags: (_result, _error, id) => cycleTags(id),
+    }),
+    listWaitingPayments: builder.query<
+      Paginated<WaitingPayment>,
+      { page?: number; limit?: number } | void
+    >({
+      query: (params) => ({
+        url: "/payments/waiting",
+        params: params ?? undefined,
+      }),
+      providesTags: [WAITING],
+    }),
+    /**
+     * One request: JSON, or multipart with the optional proof as the `file` part. With a file,
+     * start it with `initiate(arg, { track: false })` (a File is not serializable).
+     */
+    recordPayment: builder.mutation<
+      BillingCycleDetail,
+      {
+        cycleId: string;
+        body: RecordPaymentRequest;
+        file?: File;
+        progressKey?: string;
+      }
+    >({
+      query: ({ cycleId, body, file, progressKey }) => ({
+        url: `/billing-cycles/${cycleId}/payments`,
+        method: "POST",
+        body: file ? fileForm(file, { ...body }) : body,
+        headers: file ? progressHeader(progressKey) : undefined,
+      }),
+      invalidatesTags: (_result, error) => (error ? [] : [...AFTER_MONEY]),
+    }),
+    voidPayment: builder.mutation<
+      BillingCycleDetail | { waiting: true },
+      { id: string; body: VoidRequest }
+    >({
+      query: ({ id, body }) => ({
+        url: `/payments/${id}/void`,
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: (_result, error) => (error ? [] : [...AFTER_MONEY]),
+    }),
+    attachPayment: builder.mutation<
+      BillingCycleDetail,
+      { id: string; body: AttachPaymentRequest }
+    >({
+      query: ({ id, body }) => ({
+        url: `/payments/${id}/attach`,
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: (_result, error) => (error ? [] : [...AFTER_MONEY]),
+    }),
+    /** Start with `initiate(arg, { track: false })`. The total is worked out by the server. */
+    attachTaxInvoice: builder.mutation<
+      BillingCycleDetail,
+      {
+        cycleId: string;
+        file: File;
+        invoiceNumber: string;
+        issueDate: string;
+        subtotal: string;
+        vatAmount: string;
+        progressKey?: string;
+      }
+    >({
+      query: ({ cycleId, file, progressKey, ...fields }) => ({
+        url: `/billing-cycles/${cycleId}/tax-invoices`,
+        method: "POST",
+        body: fileForm(file, fields),
+        headers: progressHeader(progressKey),
+      }),
+      invalidatesTags: (_result, error, { cycleId }) =>
+        error ? [] : [...cycleTags(cycleId), CYCLE_LIST],
+    }),
+    getTaxInvoiceSendOptions: builder.query<TaxInvoiceSendOptions, string>({
+      query: (id) => `/tax-invoices/${id}/send-options`,
+      providesTags: (_result, _error, id) => [{ type: "TaxInvoice", id }],
+    }),
+    sendTaxInvoice: builder.mutation<
+      BillingCycleDetail,
+      { id: string; cycleId: string; body: SendTaxInvoiceRequest }
+    >({
+      query: ({ id, body }) => ({
+        url: `/tax-invoices/${id}/send`,
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: (_result, error, { id, cycleId }) =>
+        error
+          ? []
+          : [
+              ...cycleTags(cycleId),
+              { type: "TaxInvoice" as const, id },
+              "Activity" as const,
+            ],
+    }),
+    voidTaxInvoice: builder.mutation<
+      BillingCycleDetail,
+      { id: string; cycleId: string; body: VoidRequest }
+    >({
+      query: ({ id, body }) => ({
+        url: `/tax-invoices/${id}/void`,
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: (_result, error, { cycleId }) =>
+        error ? [] : [...cycleTags(cycleId), CYCLE_LIST],
+    }),
+    /**
+     * A mutation so nothing is cached: it returns an object URL for the file. Start it with
+     * `initiate(arg, { track: false })` and revoke the URL when done.
+     */
+    openTaxInvoiceFile: builder.mutation<string, string>({
+      query: (id) => ({
+        url: `/tax-invoices/${id}/file`,
+        method: "GET",
+        responseHandler: fileResponseHandler,
+        cache: "no-store",
+      }),
+    }),
+    openPaymentProof: builder.mutation<string, string>({
+      query: (id) => ({
+        url: `/payments/${id}/proof`,
+        method: "GET",
+        responseHandler: fileResponseHandler,
+        cache: "no-store",
+      }),
+    }),
     onboardClient: builder.mutation<
       EngagementDetail,
       { dealId: string; body: OnboardClientRequest }
@@ -60,6 +272,7 @@ export const billingApi = baseApi.injectEndpoints({
           const engagement: EngagementSummary = {
             id: data.id,
             status: data.status,
+            activatedAt: data.activatedAt,
             billingInterval: data.billingInterval,
             startDate: data.startDate,
             endDate: data.endDate,
@@ -89,6 +302,9 @@ export const billingApi = baseApi.injectEndpoints({
               { type: "Deal" as const, id: dealId },
               { type: "Proforma" as const, id: "LIST" },
               { type: "Proforma" as const, id: `DEAL-${dealId}` },
+              "BillingCycle" as const,
+              WAITING,
+              "DealStageHistory" as const,
               ...(result
                 ? [{ type: "Account" as const, id: result.account.id }]
                 : []),
@@ -158,6 +374,16 @@ export const {
   useGetOnboardingStartQuery,
   useGetDealEngagementQuery,
   useGetEngagementQuery,
+  useListBillingCyclesQuery,
+  useGetReceivablesSummaryQuery,
+  useGetBillingCycleQuery,
+  useListWaitingPaymentsQuery,
+  useRecordPaymentMutation,
+  useVoidPaymentMutation,
+  useAttachPaymentMutation,
+  useGetTaxInvoiceSendOptionsQuery,
+  useSendTaxInvoiceMutation,
+  useVoidTaxInvoiceMutation,
   useOnboardClientMutation,
   useUpdateEngagementMutation,
   useCancelEngagementMutation,

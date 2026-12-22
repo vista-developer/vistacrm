@@ -72,6 +72,18 @@ function afterSend(id: string, dealId: string, quotationId?: string | null) {
   ];
 }
 
+/** A paid mark (or clearing it) also moves the period, the setup, the client and the deal (feature 22). */
+const AFTER_MARK = [
+  "Engagement",
+  "BillingCycle",
+  "Client",
+  "Deal",
+  "DealStageHistory",
+  "Account",
+  "Dashboard",
+  { type: "Payment", id: "WAITING" },
+] as const;
+
 /** Cancel and paid-by-hand also change the source quotation's first-payment line. */
 function afterState(id: string, dealId: string, quotationId: string | null) {
   return [
@@ -167,6 +179,8 @@ export const proformasApi = baseApi.injectEndpoints({
         dealTag(dealId),
         engagementTag(dealId),
         PROFORMAS_SETTING,
+        // A later-period proforma joins its billing period.
+        "BillingCycle" as const,
         ...CATALOG_USAGE,
         ...sourceQuotation(result?.quotation?.id),
       ],
@@ -269,7 +283,7 @@ export const proformasApi = baseApi.injectEndpoints({
       }),
       onQueryStarted: showSaved,
       invalidatesTags: (_result, error, { id, dealId, quotationId }) =>
-        error ? [] : afterState(id, dealId, quotationId),
+        error ? [] : [...afterState(id, dealId, quotationId), ...AFTER_MARK],
     }),
     clearProformaPaid: builder.mutation<
       ProformaDetail,
@@ -282,7 +296,7 @@ export const proformasApi = baseApi.injectEndpoints({
       }),
       onQueryStarted: showSaved,
       invalidatesTags: (_result, error, { id, dealId, quotationId }) =>
-        error ? [] : afterState(id, dealId, quotationId),
+        error ? [] : [...afterState(id, dealId, quotationId), ...AFTER_MARK],
     }),
     /** Makes the online link of a sent proforma, or replaces the active one (the old address stops working). */
     createProformaLink: builder.mutation<

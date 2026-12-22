@@ -59,6 +59,16 @@ These are inconsistencies in `context/`. Until the docs are fixed, follow this t
 | db-schema `ClientService`: `engagementId` or `accountId`, `assigneeId` required | Plan 21: both `engagementId` and an `accountId` copy; `assigneeId` optional until feature 24 (developer decision, 2026-12-22) |
 | db-schema `BillingCycle` dates all required | Plan 21: `periodEnd` null for one-time work (developer decision, 2026-12-22) |
 | architecture: changing an engagement regenerates only future cycles that are unpaid and have no issued document | Plan 21 5.7: the first period's dates may move while nothing is paid, even after its proforma was sent (a first-payment proforma prints no dates) (developer decision, 2026-12-22) |
+| architecture: `payment.recorded` → listeners set Engagement ACTIVE, Account ACTIVE, Deal WON and emit `engagement.activated`, `deal.won`, `billing-cycle.created` | Plan 22: No events: activation runs inside the payment's transaction through `ActivationService`, `AccountsService`, `DealsService` (exactly once, never on rolled-back data); 23 plans reminders from a change feed (developer decision, 2026-12-22) |
+| db-schema `Payment`: `billingCycleId` required, `paidAt` DATE | Plan 22: `billingCycleId` null only while waiting for the setup, `dealId` always; `paidOn`; plus `source`, `currency`, `onlinePaymentId`, `testMode`, void columns (developer decision, 2026-12-22) |
+| plan 20 5.17: 22 drops the five paid-by-hand columns and points Mark as paid at real payments | Plan 22: Columns stay; each mark writes (and its clearing voids) one `PROFORMA_MARK` payment in the same transaction (developer decision, 2026-12-22) |
+| db-schema `Engagement.autoGenerateCycles` (left to 22 by the 2026-12-22 row) | Plan 22: Not added: every active recurring engagement gets its periods until its end date (developer decision, 2026-12-22) |
+| architecture "keep N future cycles", constant `BILLING_CYCLE_HORIZON = 3` | Plan 22: Periods appear `BILLING_CYCLE_LEAD_DAYS = 30` before they start; the constant is replaced (developer decision, 2026-12-22) |
+| architecture: tax invoice records "number/date/amount/VAT" | Plan 22: Staff send subtotal and VAT; the server works out the total (the client never submits totals); the record can be voided (not in db-schema) (developer decision, 2026-12-22) |
+| db-schema `TaxInvoice` has no void; `invoiceNumber` unique per company | Plan 22: `voidedAt` etc.; number unique among live ones, so a corrected upload can reuse it (developer decision, 2026-12-22) |
+| ui-rules: deal and client tabs "Overview, Quotations, Billing, Services, Documents, Timeline" | Plan 22: Client: Overview, Billing, Engagement; deal: no new tab (its Client setup card links to Billing) (developer decision, 2026-12-22) |
+| db-schema `Payment` "optional proof attachment" (an `Attachment` row) | Plan 22: Proof columns on `Payment` itself, stored under `payments/…` as the architecture storage table says (developer decision, 2026-12-22) |
+| plan 20 5.17: `LATER_PERIOD` proformas join by start date alone | Plan 22: Join by start date only when currency and total also match, as the first period does (plan 21 5.5) (developer decision, 2026-12-22) |
 
 ## Commands
 

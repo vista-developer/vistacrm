@@ -171,7 +171,7 @@ Implementation order: Database schema → Auth → Roles & permissions → Users
 - Cycle generation job, record payments (partials), attach Tally tax invoice (manual), email invoice, receivables views
 - First payment activates the engagement and account and moves the deal to WON automatically
 - **Test:** manual move to WON with no payment is rejected; first payment produces exactly one WON history row even if recorded twice
-- [ ] Done
+- [x] Done (2026-12-22)
 
 ### 23 Payment Reminders
 - `PAYMENT_DUE` / `PAYMENT_OVERDUE` subjects; client + owner + reporting manager + admin recipients

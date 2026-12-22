@@ -179,6 +179,9 @@ export function AccountsManagement() {
 
   const toolbar = (
     <>
+      <p className="px-4 pt-2.5 text-sm text-muted-foreground lg:px-6">
+        All companies, including prospects. Companies you bill also appear under Clients.
+      </p>
       <Collapsible open={filtersOpen} onOpenChange={setFiltersOpen}>
         <div className="px-4 py-2.5 lg:px-6">
           {selection.count > 0 ? (

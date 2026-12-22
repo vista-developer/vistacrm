@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '../generated/prisma/client';
+import { BillingMoneyRegistry } from './billing-money.registry';
 import { OnlinePaymentsService } from './online-payments.service';
 import type {
   GatewayMode,
@@ -304,6 +305,7 @@ function build(
     registry,
     gateway,
     CLIENT_URL,
+    new BillingMoneyRegistry(),
   );
   return {
     service,

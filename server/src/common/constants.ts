@@ -408,3 +408,16 @@ export const ONLINE_PAYMENT_PROCESSING_MAX_DAYS = 14;
 /** Short network limits for the gateway client, so a request never hangs for a minute. */
 export const PAYMENT_GATEWAY_TIMEOUT_MS = 10_000;
 export const PAYMENT_GATEWAY_MAX_RETRIES = 1;
+
+/** Billing periods, payments and tax invoices (plan 22, 5.18). */
+export const BILLING_CYCLE_LEAD_DAYS = 30;
+export const BILLING_CYCLES_PER_RUN_MAX = 24;
+export const BILLING_JOB_FIRST_RUN_MS = 30_000;
+export const BILLING_JOB_INTERVAL_MS = 3_600_000;
+export const BILLING_JOB_BATCH = 50;
+export const PAYMENT_REFERENCE_MAX = 100;
+export const PAYMENT_NOTE_MAX = 500;
+export const VOID_REASON_MAX = 500;
+export const TAX_INVOICE_NUMBER_MAX = 50;
+export const TAX_INVOICE_SEND_TO_MAX = 10;
+export const BILLING_FILE_MAX_BYTES = ATTACHMENT_MAX_BYTES;

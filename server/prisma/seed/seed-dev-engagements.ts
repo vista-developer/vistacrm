@@ -15,7 +15,7 @@ const SKIPPED: DevEngagementsSummary = {
 /**
  * Dev-only sample data: one deal with an ACCEPTED quotation and no engagement is set up as a client
  * (plan 21, 3.3). Start date is the company's today. Writes the engagement, its first period (due
- * on the first day, UNPAID), the services of the quotation's lines (a package's included services
+ * on the first day, paid in full by one MANUAL payment of the admin, plan 22), the services of the quotation's lines (a package's included services
  * too), ticks the account's primary contact as a billing contact and joins a live first-payment
  * proforma with the same currency and total to the period. The figures follow the same rule as the
  * service: amount = the quotation total, net = total - VAT, all Decimal.
@@ -172,6 +172,75 @@ export async function seedDevEngagements(
           },
           data: { billingCycleId: cycleId },
         });
+      }
+
+      // A paid first period (plan 22, 3.4): one MANUAL payment by the admin for the whole amount,
+      // so the Billing page has an Active client in dev. The same results as the service: the
+      // period is Paid, the engagement Active, a prospect becomes an active client and an open
+      // deal is won with one stage-history row.
+      if (cycleId !== undefined) {
+        await tx.payment.create({
+          data: {
+            companyId,
+            dealId: quotation.dealId,
+            billingCycleId: cycleId,
+            source: 'MANUAL',
+            amount: quotation.total,
+            currency: quotation.currency,
+            paidOn: start,
+            method: 'BANK_TRANSFER',
+            reference: 'Seed',
+            recordedById: adminId,
+          },
+          select: { id: true },
+        });
+        await tx.billingCycle.update({
+          where: { id: cycleId },
+          data: { paidAmount: quotation.total, status: 'PAID' },
+        });
+        await tx.engagement.update({
+          where: { id: engagement.id },
+          data: { status: 'ACTIVE', activatedAt: new Date() },
+        });
+        await tx.account.updateMany({
+          where: {
+            id: quotation.deal.accountId,
+            companyId,
+            status: 'PROSPECT',
+          },
+          data: { status: 'ACTIVE' },
+        });
+        const deal = await tx.deal.findUniqueOrThrow({
+          where: { id: quotation.dealId },
+          select: { pipelineId: true, stageId: true },
+        });
+        const won = await tx.pipelineStage.findFirst({
+          where: {
+            companyId,
+            pipelineId: deal.pipelineId,
+            type: 'WON',
+            archivedAt: null,
+          },
+          orderBy: { position: 'asc' },
+          select: { id: true },
+        });
+        if (won && quotation.deal.stage.type === 'OPEN') {
+          const at = new Date();
+          await tx.deal.update({
+            where: { id: quotation.dealId },
+            data: { stageId: won.id, closedAt: at },
+          });
+          await tx.dealStageHistory.create({
+            data: {
+              companyId,
+              dealId: quotation.dealId,
+              fromStageId: deal.stageId,
+              toStageId: won.id,
+              changedById: adminId,
+              changedAt: at,
+            },
+          });
+        }
       }
       return { skipped: false, engagementsCreated: 1 };
     },

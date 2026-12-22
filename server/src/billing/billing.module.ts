@@ -1,42 +1,69 @@
 import { Module } from '@nestjs/common';
 import { AccountsModule } from '../accounts/accounts.module';
+import { ActivitiesModule } from '../activities/activities.module';
 import { AuditModule } from '../audit/audit.module';
 import { CatalogModule } from '../catalog/catalog.module';
 import { ClientServicesModule } from '../client-services/client-services.module';
 import { ContactsModule } from '../contacts/contacts.module';
 import { DealsModule } from '../deals/deals.module';
+import { IntegrationsModule } from '../integrations/integrations.module';
+import { MailModule } from '../mail/mail.module';
 import { OnlinePaymentsModule } from '../online-payments/online-payments.module';
 import { ProformasModule } from '../proformas/proformas.module';
 import { QuotationsModule } from '../quotations/quotations.module';
 import { SalesDocumentsModule } from '../sales-documents/sales-documents.module';
 import { SettingsModule } from '../settings/settings.module';
+import { StorageModule } from '../storage/storage.module';
 import { UsersModule } from '../users/users.module';
+import { ActivationService } from './activation.service';
+import { BillingController } from './billing.controller';
+import { BillingCyclesService } from './billing-cycles.service';
+import { BillingJobService } from './billing-job.service';
+import { CycleGeneratorService } from './cycle-generator.service';
 import { EngagementGuardsService } from './engagement-guards.service';
 import { EngagementsController } from './engagements.controller';
 import { EngagementsService } from './engagements.service';
+import { PaymentLedgerService } from './payment-ledger.service';
+import { PaymentsService } from './payments.service';
+import { TaxInvoicesService } from './tax-invoices.service';
 
 /**
- * Client setup: engagements, their first period and services (plan 21).
- * Billing imports proformas; proformas never import billing, they call the
- * `FirstCycleRegistry` port that billing fills in.
+ * Client setup, billing periods, payments and tax invoices (plans 21 and 22).
+ * Billing imports proformas and online payments; they never import billing,
+ * they call the ports (`FirstCycleRegistry`, `BillingMoneyRegistry`) that
+ * billing fills in.
  */
 @Module({
   imports: [
     AccountsModule,
+    ActivitiesModule,
     AuditModule,
     CatalogModule,
     ClientServicesModule,
     ContactsModule,
     DealsModule,
+    IntegrationsModule,
+    MailModule,
     OnlinePaymentsModule,
     ProformasModule,
     QuotationsModule,
     SalesDocumentsModule,
     SettingsModule,
+    StorageModule,
     UsersModule,
   ],
-  controllers: [EngagementsController],
-  providers: [EngagementsService, EngagementGuardsService],
-  exports: [EngagementsService],
+  controllers: [EngagementsController, BillingController],
+  providers: [
+    ActivationService,
+    BillingCyclesService,
+    BillingJobService,
+    CycleGeneratorService,
+    EngagementGuardsService,
+    EngagementsService,
+    PaymentLedgerService,
+    PaymentsService,
+    TaxInvoicesService,
+  ],
+  exports: [EngagementsService, BillingCyclesService],
 })
 export class BillingModule {}

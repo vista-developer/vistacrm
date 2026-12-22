@@ -14,6 +14,7 @@ import type {
   PaymentDb,
   PaymentSubject,
 } from '../../online-payments/online-payments.types';
+import { BillingMoneyRegistry } from '../../online-payments/billing-money.registry';
 import { PaymentSubjectRegistry } from '../../online-payments/payment-subject.registry';
 import { dateOnly } from '../../sales-documents/dates';
 import { currencyDecimals } from '../../settings/currencies';
@@ -37,6 +38,7 @@ export class ProformaPaymentSubject implements PaymentSubject, OnModuleInit {
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
     private readonly users: UsersService,
+    private readonly billingMoney: BillingMoneyRegistry,
   ) {}
 
   onModuleInit(): void {
@@ -83,10 +85,15 @@ export class ProformaPaymentSubject implements PaymentSubject, OnModuleInit {
     const dealOpen =
       !deal.archived && deal.stageType !== 'LOST' && row.status !== 'CANCELLED';
     const today = companyDay(new Date(), row.company.timezone);
+    // Money recorded on the period by hand closes the card page (plan 22, 5.5).
+    const period = await this.billingMoney.periodMoney(tx, companyId, [
+      proformaId,
+    ]);
     return {
       payable:
         row.status === 'SENT' &&
         row.paidOn === null &&
+        period.get(proformaId)?.anyPayment !== true &&
         dealOpen &&
         links.length === 1 &&
         links[0]?.allowPayment === true &&

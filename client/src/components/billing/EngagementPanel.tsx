@@ -8,6 +8,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { PermissionGate } from "@/components/auth/PermissionGate";
 import { CancelSetupDialog } from "@/components/billing/CancelSetupDialog";
+import { BillingCycleStatusBadge } from "@/components/billing/BillingCycleStatusBadge";
 import { EngagementStatusBadge } from "@/components/billing/EngagementStatusBadge";
 import { OnboardingWizard } from "@/components/billing/OnboardingWizard";
 import { Detail, NotSet } from "@/components/common/DetailFields";
@@ -26,8 +27,11 @@ import type { EngagementDetail } from "@/types";
  */
 export function EngagementPanel({
   engagement,
+  onOpenBilling,
 }: {
   engagement: EngagementDetail;
+  /** Switches the client page to its Billing tab. */
+  onOpenBilling?: () => void;
 }) {
   const { actions, firstCycle: cycle } = engagement;
   const recurring = engagement.billingInterval !== "ONE_TIME";
@@ -45,6 +49,7 @@ export function EngagementPanel({
 
   const differs = engagement.firstProformaDiffers?.number ?? null;
   const received = engagement.firstPaymentReceived;
+  const pending = engagement.status === "PENDING";
 
   return (
     <ContentSurface
@@ -54,6 +59,14 @@ export function EngagementPanel({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="grid min-w-0 gap-2">
           <EngagementStatusBadge status={engagement.status} />
+          {engagement.activatedAt ? (
+            <p className="text-xs text-muted-foreground">
+              Active since{" "}
+              <time dateTime={engagement.activatedAt}>
+                {shortDay(engagement.activatedAt.slice(0, 10))}
+              </time>
+            </p>
+          ) : null}
           <p className="text-lg font-semibold tracking-tight">
             {recurring ? null : <span>One-time </span>}
             <MoneyValue
@@ -64,9 +77,14 @@ export function EngagementPanel({
             />
           </p>
         </div>
-        {actions.edit || actions.cancel ? (
+        {onOpenBilling || (pending && (actions.edit || actions.cancel)) ? (
           <div className="flex flex-wrap gap-2">
-            {actions.edit ? (
+            {onOpenBilling ? (
+              <Button type="button" variant="outline" onClick={onOpenBilling}>
+                Open billing
+              </Button>
+            ) : null}
+            {pending && actions.edit ? (
               <PermissionGate module="BILLING" action="edit">
                 <Button
                   type="button"
@@ -82,7 +100,7 @@ export function EngagementPanel({
                 </Button>
               </PermissionGate>
             ) : null}
-            {actions.cancel ? (
+            {pending && actions.cancel ? (
               <PermissionGate module="BILLING" action="delete">
                 <Button
                   type="button"
@@ -158,14 +176,15 @@ export function EngagementPanel({
               {formatMoney(cycle.amount, engagement.currency)}
             </span>
             <span className="block text-xs text-muted-foreground">
-              {cycle.status === "PAID"
-                ? "Paid"
-                : cycle.status === "PARTIAL"
-                  ? "Partly paid"
-                  : cycle.status === "WAIVED"
-                    ? "Waived"
-                    : "Not paid"}
             </span>
+            <span className="mt-1 block">
+              <BillingCycleStatusBadge status={cycle.status} />
+            </span>
+            {cycle.status === "PARTIAL" ? (
+              <span className="block text-xs text-muted-foreground tabular-nums">
+                {formatMoney(cycle.paidAmount, engagement.currency)} paid
+              </span>
+            ) : null}
           </Detail>
           <Detail label="Proforma">
             {cycle.proforma ? (
@@ -197,9 +216,8 @@ export function EngagementPanel({
           <Alert>
             <AlertDescription>
               {received.on
-                ? `First payment received on ${shortDay(received.on)}. `
-                : "First payment received. "}
-              It will be recorded on this period when billing is switched on.
+                ? `First payment received on ${shortDay(received.on)}.`
+                : "First payment received."}
             </AlertDescription>
           </Alert>
         ) : null}

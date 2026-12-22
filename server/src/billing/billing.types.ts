@@ -1,0 +1,139 @@
+/** Mirrored in client/src/types/index.ts (plan 22, 4.3). */
+import type {
+  BillingInterval,
+  BillingCycleStatus as CycleStatus,
+  PaymentMethod,
+  PaymentSource,
+} from '../generated/prisma/client';
+import type { ProformaState } from '../proformas/proforma-status';
+import type { EngagementStatus } from './engagements.types';
+
+export type { CycleStatus, PaymentMethod, PaymentSource };
+
+export type BillingCycleRow = {
+  id: string;
+  sequence: number;
+  periodStart: string;
+  /** Null: one-time work. */
+  periodEnd: string | null;
+  dueDate: string;
+  /** UNPAID or PARTIAL, and the due day is before company today. */
+  overdue: boolean;
+  currency: string;
+  amount: string;
+  paidAmount: string;
+  outstanding: string;
+  status: CycleStatus;
+  billingInterval: BillingInterval;
+  client: { id: string; name: string };
+  deal: {
+    id: string;
+    title: string;
+    owner: { id: string; name: string };
+  };
+  engagement: { id: string; status: EngagementStatus };
+  /** The id is null for a reader without PROFORMAS view over the deal. */
+  proforma: { id: string | null; number: string; state: ProformaState } | null;
+  taxInvoices: { count: number; latestNumber: string | null };
+};
+
+export type ReceivablesSummary = {
+  byCurrency: {
+    currency: string;
+    outstanding: string;
+    overdue: string;
+    dueNext30Days: string;
+    periods: number;
+  }[];
+};
+
+export type PersonRef = { id: string; name: string };
+
+export type PaymentView = {
+  id: string;
+  source: PaymentSource;
+  amount: string;
+  currency: string;
+  paidOn: string;
+  method: PaymentMethod;
+  reference: string | null;
+  note: string | null;
+  testMode: boolean;
+  proforma: { id: string | null; number: string } | null;
+  /** Null: recorded by the system. */
+  recordedBy: PersonRef | null;
+  hasProof: boolean;
+  proofFileName: string | null;
+  voided: { on: string; by: PersonRef; reason: string } | null;
+  createdAt: string;
+};
+
+export type TaxInvoiceView = {
+  id: string;
+  invoiceNumber: string;
+  issueDate: string;
+  currency: string;
+  subtotal: string;
+  vatAmount: string;
+  total: string;
+  /** The total differs from the period's amount: a note, never a block. */
+  differsFromPeriod: boolean;
+  fileName: string;
+  size: number;
+  uploadedBy: PersonRef;
+  createdAt: string;
+  sentAt: string | null;
+  voided: { on: string; by: PersonRef; reason: string } | null;
+};
+
+export type BillingCycleDetail = BillingCycleRow & {
+  netAmount: string;
+  vatAmount: string;
+  /** Newest first, removed ones included and marked. */
+  payments: PaymentView[];
+  /** Newest first, removed ones included and marked. */
+  taxInvoiceList: TaxInvoiceView[];
+  actions: {
+    recordPayment: boolean;
+    attachTaxInvoice: boolean;
+    sendTaxInvoice: boolean;
+    voidItems: boolean;
+    createProforma: boolean;
+  };
+  /** The period has a payment, so its proforma no longer takes cards. */
+  proformaBlocksCard: boolean;
+  /** A live proforma asks other figures than this period and is not joined. */
+  proformaDiffers: { number: string } | null;
+};
+
+export type WaitingPayment = {
+  id: string;
+  amount: string;
+  currency: string;
+  paidOn: string;
+  source: PaymentSource;
+  deal: { id: string; title: string };
+  client: { id: string; name: string };
+  proforma: { id: string | null; number: string } | null;
+  reason: 'NOT_SET_UP' | 'DOES_NOT_FIT';
+};
+
+export type TaxInvoiceSendOptions = {
+  contacts: {
+    id: string;
+    name: string;
+    email: string | null;
+    isBillingContact: boolean;
+  }[];
+  defaultContactIds: string[];
+  subject: string;
+  message: string;
+  mailConfigured: boolean;
+};
+
+export type PaymentProofDownload = {
+  stream: import('node:stream').Readable;
+  contentType: string;
+  size: number;
+  disposition: string;
+};

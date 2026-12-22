@@ -672,6 +672,7 @@ function build(setup: Setup = {}) {
     lockForQuotation: jest.fn(() => Promise.resolve(dealFacts())),
     lockForQuotationWrite: jest.fn(() => Promise.resolve(dealFacts())),
     quotationDealRead: jest.fn(() => Promise.resolve(dealFacts())),
+    followAcceptedQuotation: jest.fn(() => Promise.resolve()),
     moveToAwaitingPayment: jest.fn(() => {
       calls.order.push('moveToAwaitingPayment');
       return Promise.resolve();

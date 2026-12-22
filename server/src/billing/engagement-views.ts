@@ -9,6 +9,7 @@ import type { BillingContactOption } from '../contacts/contacts.types';
 import type { ClientServiceRow } from '../client-services/client-services.service';
 import type { CycleProforma } from '../proformas/proformas.types';
 import { engagementActions } from './engagement-rules';
+import type { BillingCycleRow } from './billing.types';
 import type { EngagementDetail, EngagementSummary } from './engagements.types';
 
 export const ENGAGEMENT_SELECT = {
@@ -71,6 +72,7 @@ export function toSummary(
     | 'endDate'
     | 'currency'
     | 'amount'
+    | 'activatedAt'
   > & { deal: { id: string; title: string } },
 ): EngagementSummary {
   return {
@@ -81,6 +83,7 @@ export function toSummary(
     endDate: row.endDate === null ? null : dateOnly(row.endDate),
     currency: row.currency,
     amount: fixed(row.amount, row.currency),
+    activatedAt: row.activatedAt?.toISOString() ?? null,
     deal: { id: row.deal.id, title: row.deal.title },
   };
 }
@@ -106,6 +109,8 @@ export type EngagementViewInput = {
   received: { arrived: boolean; on: string | null };
   /** A live first proforma with other figures, not joined. */
   differs: { number: string } | null;
+  /** The newest periods, newest first (plan 22, 4.3). */
+  cycles?: readonly BillingCycleRow[];
   reader: EngagementReader;
 };
 
@@ -120,7 +125,6 @@ export function toEngagementDetail(
     vatRate: row.vatRate.toFixed(2),
     netAmount: fixed(row.netAmount, row.currency),
     vatAmount: fixed(row.vatAmount, row.currency),
-    activatedAt: row.activatedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     createdBy: { id: row.createdBy.id, name: row.createdBy.name },
@@ -148,6 +152,7 @@ export function toEngagementDetail(
       ? { on: input.received.on }
       : null,
     firstProformaDiffers: input.differs,
+    cycles: [...(input.cycles ?? [])],
     services: input.services.map((service) => ({
       id: service.id,
       serviceId: service.serviceId,

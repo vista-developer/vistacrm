@@ -43,6 +43,9 @@ import { QuotationSourceService } from '../quotations/quotation-source.service';
 import { dateOnly, toDate } from '../sales-documents/dates';
 import { sameVersion } from '../sales-documents/if-match';
 import { UsersService } from '../users/users.service';
+import { BillingCyclesService } from './billing-cycles.service';
+import { CycleGeneratorService } from './cycle-generator.service';
+import { PaymentLedgerService } from './payment-ledger.service';
 import type { OnboardClientDto } from './dto/onboard-client.dto';
 import type { UpdateEngagementDto } from './dto/update-engagement.dto';
 import {
@@ -158,6 +161,9 @@ export class EngagementsService {
     private readonly users: UsersService,
     private readonly accounts: AccountsService,
     private readonly clientServices: ClientServicesService,
+    private readonly ledger: PaymentLedgerService,
+    private readonly billingCycles: BillingCyclesService,
+    private readonly generator: CycleGeneratorService,
   ) {}
 
   // --- reads -----------------------------------------------------------------
@@ -310,6 +316,7 @@ export class EngagementsService {
             endDate: true,
             currency: true,
             amount: true,
+            activatedAt: true,
             deal: { select: { id: true, title: true } },
           },
         }),
@@ -383,12 +390,14 @@ export class EngagementsService {
     );
     if (startProblem !== null) throw fieldError('startDate', startProblem);
     try {
-      const id = await this.write((tx) =>
+      const { id, activated } = await this.write((tx) =>
         this.createWithin(tx, user, dealId, dto),
       );
       this.logger.log(
-        `[billing:create] actor=${user.id} deal=${dealId} engagement=${id}`,
+        `[billing:create] actor=${user.id} deal=${dealId} engagement=${id} activated=${activated}`,
       );
+      // A setup that money was waiting for is active now: its later periods are made.
+      if (activated) void this.generator.generateFor(id);
       // Read after the commit: a long detail read must not hold the locks.
       return await this.detail(user, id);
     } catch (error) {
@@ -401,7 +410,7 @@ export class EngagementsService {
     user: AuthUser,
     dealId: string,
     dto: OnboardClientDto,
-  ): Promise<string> {
+  ): Promise<{ id: string; activated: boolean }> {
     const companyId = user.companyId;
     const deal: QuotationDealFacts = await this.deals.lockForQuotation(
       tx,
@@ -536,7 +545,20 @@ export class EngagementsService {
     await this.audit.record(tx, user, [
       { action: 'engagement.created', entityId: engagement.id, after },
     ]);
-    return engagement.id;
+    // Money recorded before the setup lands on the first period now, and makes
+    // the client active in this same transaction (plan 22, 5.3).
+    const attached = await this.ledger.attachWaitingWithin(
+      tx,
+      { companyId, id: user.id },
+      dealId,
+      cycle.id,
+    );
+    const activated =
+      attached > 0 &&
+      (await tx.engagement.count({
+        where: { id: engagement.id, companyId, status: 'ACTIVE' },
+      })) === 1;
+    return { id: engagement.id, activated };
   }
 
   // --- change ----------------------------------------------------------------
@@ -925,37 +947,44 @@ export class EngagementsService {
       row.cycles[0] === undefined ? [] : [row.cycles[0].id],
     );
     const accountIds = [...new Set(rows.map((row) => row.deal.account.id))];
-    const [services, cycleProformas, contactViews, facts] = await Promise.all([
-      this.clientServices.listFor(
-        this.prisma,
-        companyId,
-        rows.map((row) => row.id),
-      ),
-      this.proformas.cycleProformas(user, cycleIds),
-      Promise.all(
-        accountIds.map(
-          async (accountId) =>
-            [
-              accountId,
-              await this.contacts.billingContactsOf(
-                this.prisma,
-                user,
-                accountId,
-              ),
-            ] as const,
+    const [services, cycleProformas, contactViews, facts, allCycles] =
+      await Promise.all([
+        this.clientServices.listFor(
+          this.prisma,
+          companyId,
+          rows.map((row) => row.id),
         ),
-      ),
-      Promise.all(
-        rows.map((row) =>
-          this.proformas.firstPaymentFacts(
-            this.prisma,
-            companyId,
-            row.deal.id,
-            { lock: false, received: true },
+        this.proformas.cycleProformas(user, cycleIds),
+        Promise.all(
+          accountIds.map(
+            async (accountId) =>
+              [
+                accountId,
+                await this.contacts.billingContactsOf(
+                  this.prisma,
+                  user,
+                  accountId,
+                ),
+              ] as const,
           ),
         ),
-      ),
-    ]);
+        Promise.all(
+          rows.map((row) =>
+            this.proformas.firstPaymentFacts(
+              this.prisma,
+              companyId,
+              row.deal.id,
+              { lock: false, received: true },
+            ),
+          ),
+        ),
+        // The newest periods of each setup (plan 22, 4.3).
+        this.billingCycles.forEngagements(
+          user,
+          rows.map((row) => row.id),
+          12,
+        ),
+      ]);
     const contactsByAccount = new Map(contactViews);
     return rows.map((row, index) => {
       const cycle = row.cycles[0];
@@ -984,6 +1013,7 @@ export class EngagementsService {
           on: received === null ? null : receivedOn(received, timezone),
         },
         differs,
+        cycles: allCycles.get(row.id) ?? [],
         reader: this.readerOf(user, row.deal.ownerId),
       });
     });

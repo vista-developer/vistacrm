@@ -1,5 +1,6 @@
 /** Mirrored in client/src/types/index.ts (plan 20, 4.5). */
 import type {
+  BillingCycleStatus,
   BillingInterval,
   PaymentMethod,
   Prisma,
@@ -76,6 +77,13 @@ export type ProformaDetail = ProformaListItem & {
   sending: boolean;
   attentionName: string | null;
   note: string | null;
+  /** What is recorded on the period this proforma bills; null when it has none (plan 22). */
+  periodMoney: {
+    currency: string;
+    total: string;
+    paid: string;
+    status: BillingCycleStatus;
+  } | null;
   /** The lines are the accepted quotation's and can't be changed (5.3). */
   linesLocked: boolean;
   items: QuotationLine[];
