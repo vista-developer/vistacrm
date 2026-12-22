@@ -92,6 +92,7 @@ import {
   NO_MONEY,
   factsOf,
   proformaScope,
+  stateOf,
   type FullRow,
 } from './proforma-rows';
 import {
@@ -110,7 +111,10 @@ import {
 import { ProformaLinksService } from './online/proforma-links.service';
 import { ProformaViewService } from './proforma-view.service';
 import type {
+  CycleProforma,
   DealProformas,
+  FirstPaymentFacts,
+  LiveFirstProforma,
   ProformaDetail,
   ProformaListItem,
   ProformaPdf,
@@ -1203,6 +1207,162 @@ export class ProformasService implements OnModuleInit {
       ),
       dueOn: dateOnly(row.dueOn),
     };
+  }
+
+  // --- for billing (plan 21, 5.5) ---------------------------------------------
+
+  /**
+   * The deal's live (draft or sent) first-payment proforma, and with
+   * `received` the money that arrived for it. With `lock`, the deal's proforma
+   * rows are locked first in the fixed order (the caller holds the deal lock).
+   */
+  async firstPaymentFacts(
+    db: Prisma.TransactionClient,
+    companyId: string,
+    dealId: string,
+    options: { lock: boolean; received: boolean },
+  ): Promise<FirstPaymentFacts> {
+    if (options.lock) await lockDealProformas(db, companyId, dealId);
+    const [live, received] = await Promise.all([
+      db.proformaInvoice.findFirst({
+        where: {
+          companyId,
+          dealId,
+          purpose: 'FIRST_PAYMENT',
+          status: { in: ['DRAFT', 'SENT'] },
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        select: {
+          id: true,
+          number: true,
+          status: true,
+          currency: true,
+          total: true,
+          billingCycleId: true,
+        },
+      }),
+      options.received
+        ? this.payments.firstPaymentState(db, companyId, dealId)
+        : Promise.resolve(null),
+    ]);
+    return {
+      live:
+        live === null
+          ? null
+          : {
+              id: live.id,
+              number: live.number,
+              status: live.status === 'SENT' ? 'SENT' : 'DRAFT',
+              currency: live.currency,
+              total: live.total,
+              billingCycleId: live.billingCycleId,
+            },
+      received,
+    };
+  }
+
+  /** What people see of the live first proforma (Draft, Due, Overdue, Processing, Paid). */
+  async firstProformaState(
+    companyId: string,
+    live: Pick<LiveFirstProforma, 'id'>,
+    today: string,
+  ): Promise<ProformaState> {
+    const row = await this.prisma.proformaInvoice.findFirst({
+      where: { id: live.id, companyId },
+      select: {
+        id: true,
+        purpose: true,
+        quotationId: true,
+        status: true,
+        dueOn: true,
+        paidOn: true,
+      },
+    });
+    if (row === null) return 'CANCELLED';
+    const money = (await this.view.moneyFor(companyId, [row])).get(row.id);
+    return stateOf(row, money?.money ?? NO_MONEY, today);
+  }
+
+  /**
+   * In the setup transaction, under the deal lock: joins the deal's live
+   * first-payment proforma to the first period when its currency and total
+   * equal `expect`. Writes only `billingCycleId`, the one column a sent proforma
+   * may still take. Returns the proforma id, or null when nothing was joined.
+   */
+  async linkFirstToCycleWithin(
+    tx: Prisma.TransactionClient,
+    companyId: string,
+    dealId: string,
+    cycleId: string,
+    expect: { currency: string; total: Prisma.Decimal },
+  ): Promise<string | null> {
+    const { live } = await this.firstPaymentFacts(tx, companyId, dealId, {
+      lock: false,
+      received: false,
+    });
+    if (
+      live === null ||
+      live.currency !== expect.currency ||
+      !live.total.equals(expect.total)
+    ) {
+      return null;
+    }
+    const written = await tx.proformaInvoice.updateMany({
+      where: {
+        id: live.id,
+        companyId,
+        dealId,
+        purpose: 'FIRST_PAYMENT',
+        status: { in: ['DRAFT', 'SENT'] },
+      },
+      data: { billingCycleId: cycleId },
+    });
+    return written.count === 1 ? live.id : null;
+  }
+
+  /**
+   * The proforma that bills each period: the live one, else none. The id is
+   * hidden from a reader without PROFORMAS view or scope over the deal's
+   * owner; the number stays (plan 21, 4.4).
+   */
+  async cycleProformas(
+    user: AuthUser,
+    cycleIds: readonly string[],
+  ): Promise<Map<string, CycleProforma>> {
+    const out = new Map<string, CycleProforma>();
+    if (cycleIds.length === 0) return out;
+    const rows = await this.prisma.proformaInvoice.findMany({
+      where: {
+        companyId: user.companyId,
+        billingCycleId: { in: [...cycleIds] },
+        status: { in: ['DRAFT', 'SENT'] },
+      },
+      select: {
+        id: true,
+        number: true,
+        purpose: true,
+        quotationId: true,
+        status: true,
+        dueOn: true,
+        paidOn: true,
+        billingCycleId: true,
+        deal: { select: { ownerId: true } },
+      },
+    });
+    const today = companyDay(new Date(), user.company.timezone);
+    const money = await this.view.moneyFor(user.companyId, rows);
+    for (const row of rows) {
+      if (row.billingCycleId === null) continue;
+      const open =
+        hasPermission(user, MODULE, 'view') &&
+        isInScope(user, MODULE, row.deal.ownerId);
+      out.set(row.billingCycleId, {
+        id: open ? row.id : null,
+        number: row.number,
+        state: stateOf(row, money.get(row.id)?.money ?? NO_MONEY, today),
+      });
+    }
+    return out;
   }
 
   // --- helpers ---------------------------------------------------------------

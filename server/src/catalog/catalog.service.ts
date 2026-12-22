@@ -62,6 +62,7 @@ import {
 } from './catalog-usage.registry';
 import type {
   CatalogKind,
+  ClientServiceSuggestion,
   CatalogOption,
   CatalogOptions,
   CatalogPrice,
@@ -108,6 +109,7 @@ const MSG_EMPTY_UPDATE = 'Change at least one field';
 const MSG_CURRENCY_INACTIVE = 'Choose one of the active currencies';
 const MSG_LOAD_FAILED = 'Failed to load the catalog';
 const MSG_SAVE_FAILED = 'Failed to save the catalog';
+const MSG_CLIENT_SERVICE_GONE = 'A chosen service is no longer offered';
 
 const PRICE_SELECT = {
   interval: true,
@@ -379,6 +381,139 @@ export class CatalogService {
     assertPickable(row ?? null, target, current);
     // assertPickable throws on a missing row, so it exists here.
     return { name: row?.name ?? '' };
+  }
+
+  /**
+   * Onboarding (plan 21, 5.4): the services a client setup suggests from an
+   * accepted quotation's lines. A service line gives that service; a package
+   * line gives the package's included services. Archived services are left
+   * out. Order follows the lines, duplicates are dropped (a service chosen on
+   * its own line wins over the same service inside a package).
+   */
+  async suggestServices(
+    db: Pick<Db, 'service' | 'servicePackage'>,
+    companyId: string,
+    lines: readonly {
+      serviceId: string | null;
+      packageId: string | null;
+    }[],
+  ): Promise<ClientServiceSuggestion[]> {
+    const serviceIds = [
+      ...new Set(
+        lines.flatMap((line) => (line.serviceId ? [line.serviceId] : [])),
+      ),
+    ];
+    const packageIds = [
+      ...new Set(
+        lines.flatMap((line) => (line.packageId ? [line.packageId] : [])),
+      ),
+    ];
+    const [services, packages] = await Promise.all([
+      serviceIds.length === 0
+        ? []
+        : db.service.findMany({
+            where: { companyId, id: { in: serviceIds }, archivedAt: null },
+            select: { id: true, name: true, defaultFrequency: true },
+          }),
+      packageIds.length === 0
+        ? []
+        : db.servicePackage.findMany({
+            where: { companyId, id: { in: packageIds } },
+            select: {
+              id: true,
+              name: true,
+              services: {
+                where: { included: true },
+                orderBy: { position: 'asc' },
+                select: {
+                  service: {
+                    select: {
+                      id: true,
+                      name: true,
+                      defaultFrequency: true,
+                      archivedAt: true,
+                    },
+                  },
+                },
+              },
+            },
+          }),
+    ]);
+    const byService = new Map(services.map((row) => [row.id, row]));
+    const byPackage = new Map(packages.map((row) => [row.id, row]));
+    const out = new Map<string, ClientServiceSuggestion>();
+    for (const line of lines) {
+      if (line.serviceId === null) continue;
+      const row = byService.get(line.serviceId);
+      if (row === undefined) continue;
+      out.set(row.id, {
+        serviceId: row.id,
+        name: row.name,
+        frequency: row.defaultFrequency,
+        fromPackage: null,
+      });
+    }
+    for (const line of lines) {
+      if (line.packageId === null) continue;
+      const pack = byPackage.get(line.packageId);
+      if (pack === undefined) continue;
+      for (const entry of pack.services) {
+        const service = entry.service;
+        if (service.archivedAt !== null || out.has(service.id)) continue;
+        out.set(service.id, {
+          serviceId: service.id,
+          name: service.name,
+          frequency: service.defaultFrequency,
+          fromPackage: pack.name,
+        });
+      }
+    }
+    return [...out.values()];
+  }
+
+  /**
+   * Onboarding (plan 21, 5.6), inside the setup transaction: share-locks the
+   * chosen services in id order, so a delete or archive cannot slip in. 400 on
+   * `services` when one is missing, belongs to another company or is newly
+   * chosen while archived; a service the setup already has may stay archived.
+   */
+  async lockForClient(
+    tx: Pick<Db, '$queryRaw'>,
+    companyId: string,
+    serviceIds: readonly string[],
+    current: readonly string[],
+  ): Promise<void> {
+    if (serviceIds.length === 0) return;
+    const ids = [...new Set(serviceIds)].sort();
+    const rows = await tx.$queryRaw<{ id: string; archivedAt: Date | null }[]>`
+      SELECT "id"::text AS "id", "archivedAt" FROM "Service"
+      WHERE "companyId" = ${companyId}::uuid
+        AND "id" IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))})
+      ORDER BY "id" FOR SHARE`;
+    const found = new Map(rows.map((row) => [row.id, row]));
+    for (const id of ids) {
+      const row = found.get(id);
+      if (
+        row === undefined ||
+        (row.archivedAt !== null && !current.includes(id))
+      ) {
+        throw fieldError('services', MSG_CLIENT_SERVICE_GONE);
+      }
+    }
+  }
+
+  /** Names for the services of a setup, one query. */
+  async serviceNames(
+    db: Pick<Db, 'service'>,
+    companyId: string,
+    ids: readonly string[],
+  ): Promise<Map<string, string>> {
+    if (ids.length === 0) return new Map();
+    const rows = await db.service.findMany({
+      where: { companyId, id: { in: [...ids] } },
+      select: { id: true, name: true },
+    });
+    return new Map(rows.map((row) => [row.id, row.name]));
   }
 
   /**
@@ -1261,6 +1396,12 @@ export class CatalogService {
         `This ${kind === 'SERVICE' ? 'service' : 'package'} is on ${plural(proformas, 'proforma')}. Archive it instead`,
       );
     }
+    const clients = this.usageOf(result, 'clientServices', kind, id);
+    if (clients > 0) {
+      throw new ConflictException(
+        `This service is on ${plural(clients, 'client')}. Archive it instead`,
+      );
+    }
     if (this.otherUses(result, kind, id) > 0) {
       throw new ConflictException(MSG_IN_USE);
     }
@@ -1279,7 +1420,7 @@ export class CatalogService {
     );
   }
 
-  /** Uses by every registered counter except deals, quotations and proformas, which have their own words (client services, rules later). */
+  /** Uses by every registered counter except deals, quotations, proformas and client services, which have their own words (rules later). */
   private otherUses(
     result: CatalogUsageResult,
     kind: CatalogKind,
@@ -1287,7 +1428,12 @@ export class CatalogService {
   ): number {
     let total = 0;
     for (const key of result.keys()) {
-      if (key !== 'deals' && key !== 'quotations' && key !== 'proformas') {
+      if (
+        key !== 'deals' &&
+        key !== 'quotations' &&
+        key !== 'proformas' &&
+        key !== 'clientServices'
+      ) {
         total += this.usageOf(result, key, kind, id);
       }
     }
@@ -1609,6 +1755,12 @@ export class CatalogService {
       const deals = this.usageOf(counted, 'deals', 'SERVICE', row.id);
       const quotations = this.usageOf(counted, 'quotations', 'SERVICE', row.id);
       const proformas = this.usageOf(counted, 'proformas', 'SERVICE', row.id);
+      const clients = this.usageOf(
+        counted,
+        'clientServices',
+        'SERVICE',
+        row.id,
+      );
       const elsewhere = this.otherUses(counted, 'SERVICE', row.id);
       return {
         id: row.id,
@@ -1621,10 +1773,10 @@ export class CatalogService {
         archivedAt: row.archivedAt?.toISOString() ?? null,
         version: row.version,
         updatedAt: row.updatedAt.toISOString(),
-        usage: { packages, deals, quotations, proformas },
+        usage: { packages, deals, quotations, proformas, clients },
         actions: catalogActions(
           user,
-          packages + deals + quotations + proformas + elsewhere,
+          packages + deals + quotations + proformas + clients + elsewhere,
         ),
       };
     });

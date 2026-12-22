@@ -50,6 +50,15 @@ These are inconsistencies in `context/`. Until the docs are fixed, follow this t
 | E-signature on quotations is out of scope | In scope for feature 19b: online link, typed name plus drawn signature with an audit trail, offline signed upload, manual payment link after acceptance (developer decision, 2026-12-19) |
 | `/settings/templates` holds quotation templates | Plan 19a: `/settings/quotation-templates` |
 | `COMPANY_BRANDING` holds the logo file | Plan 19a: it points at a `BrandImage`; brand images and quotation templates are tables |
+| db-schema `Engagement` has `mode` + `interval`, `ownerId`, optional `dealId`, `autoGenerateCycles` | Plan 21: one `billingInterval`, no `ownerId` (follows the deal owner), required unique `dealId` and `quotationId`; `autoGenerateCycles` left to 22 (developer decision, 2026-12-22) |
+| architecture: `POST /deals/:id/onboard` with billing mode and amount | Plan 21: `POST /deals/:dealId/engagement { startDate, endDate?, billingContactIds, services }`; mode, interval and amount come from the accepted quotation (developer decision, 2026-12-22) |
+| architecture: onboarding emits `engagement.created` | Plan 21: no event; feature 23 plans reminders from a change feed (feature 17 decision) (developer decision, 2026-12-22) |
+| Plan 20 5.17: feature 22 adds `ProformaInvoice.billingCycleId` | Plan 21 adds it and joins the first-payment proforma to the first billing period; setting up a client never makes a bill (developer decision, 2026-12-22) |
+| `/clients` shows only ACTIVE / PAUSED / CHURNED | Plan 21: also companies with a set-up, shown as "Waiting for first payment" (developer decision, 2026-12-22) |
+| ui-rules onboarding steps "Client → Billing mode → Services → Review" with RadioGroup; six client tabs | Plan 21: Company → Billing (read-only) → Services → Review; tabs Overview and Engagement only (developer decision, 2026-12-22) |
+| db-schema `ClientService`: `engagementId` or `accountId`, `assigneeId` required | Plan 21: both `engagementId` and an `accountId` copy; `assigneeId` optional until feature 24 (developer decision, 2026-12-22) |
+| db-schema `BillingCycle` dates all required | Plan 21: `periodEnd` null for one-time work (developer decision, 2026-12-22) |
+| architecture: changing an engagement regenerates only future cycles that are unpaid and have no issued document | Plan 21 5.7: the first period's dates may move while nothing is paid, even after its proforma was sent (a first-payment proforma prints no dates) (developer decision, 2026-12-22) |
 
 ## Commands
 

@@ -80,8 +80,8 @@ export class FirstProformaHandlerService
     const [state, open, job] = await Promise.all([
       this.payments.firstPaymentState(this.prisma, companyId, dealId),
       this.openProforma(companyId, dealId, quotationId, timezone),
-      this.prisma.autoProforma.findUnique({
-        where: { quotationId },
+      this.prisma.autoProforma.findFirst({
+        where: { quotationId, companyId },
         select: { status: true },
       }),
     ]);
@@ -168,8 +168,8 @@ export class FirstProformaHandlerService
             quotationId: true,
           },
         }),
-        this.prisma.autoProforma.findUnique({
-          where: { quotationId: input.quotationId },
+        this.prisma.autoProforma.findFirst({
+          where: { quotationId: input.quotationId, companyId: user.companyId },
           select: {
             status: true,
             reason: true,

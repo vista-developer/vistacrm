@@ -35,6 +35,8 @@ export type QuotationSource =
       sentById: string | null;
       /** The contacts it was emailed to, newest send first (plan 20, 5.8). */
       sentToContactIds: string[];
+      /** When it was accepted (ISO instant); null for old rows without it. */
+      decidedAt: string | null;
     };
 
 const ITEM_SELECT = {
@@ -109,6 +111,7 @@ export class QuotationSourceService {
         content: true,
         sentById: true,
         sentToContactIds: true,
+        decidedAt: true,
         images: { select: { slot: true, brandImageId: true } },
         items: { orderBy: { position: 'asc' }, select: ITEM_SELECT },
       },
@@ -153,6 +156,7 @@ export class QuotationSourceService {
       look: lookFrom(accepted.content, accepted.images),
       sentById: accepted.sentById,
       sentToContactIds: accepted.sentToContactIds,
+      decidedAt: accepted.decidedAt?.toISOString() ?? null,
     };
   }
 

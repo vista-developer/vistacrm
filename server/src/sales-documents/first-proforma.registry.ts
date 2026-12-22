@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
+import { describeSafeError } from '../common/errors/describe-error';
 import type { Prisma } from '../generated/prisma/client';
 import type { AuthUser } from '../common/types/auth-user';
 
@@ -76,6 +77,7 @@ export type FirstProformaHandler = {
 /** Same pattern as `CatalogUsageRegistry`. */
 @Injectable()
 export class FirstProformaRegistry {
+  private readonly logger = new Logger(FirstProformaRegistry.name);
   private handler: FirstProformaHandler | null = null;
 
   register(handler: FirstProformaHandler): void {
@@ -95,8 +97,9 @@ export class FirstProformaRegistry {
   kick(quotationId: string): void {
     try {
       this.handler?.kick(quotationId);
-    } catch {
+    } catch (error) {
       // The timer picks the row up; nothing here may fail an acceptance.
+      this.logger.warn(`[first-proforma:kick] ${describeSafeError(error)}`);
     }
   }
 

@@ -27,6 +27,7 @@ import { isDeadlock } from '../common/db-helpers';
 import {
   describeError,
   describeMailError,
+  describeSafeError,
   describeStorageError,
 } from '../common/errors/describe-error';
 import { fieldError } from '../common/errors/field-error';
@@ -84,6 +85,9 @@ const MSG_MAIL_FAILED =
   'The email could not be sent. Nothing was changed. Try again';
 const MSG_PDF_MISSING = 'The PDF could not be found';
 const MSG_SEND_FAILED = 'The proforma could not be sent. Try again';
+/** Step B committed (the email has gone) but the answer could not be read: never "try again". */
+const MSG_SENT_RELOAD =
+  'The proforma was sent, but this page could not be refreshed. Reload the page';
 const MSG_LOAD_FAILED = 'Failed to load the proforma';
 const MSG_BUSY = 'This is being changed right now. Try again';
 const MSG_RECIPIENT = "One of these contacts can't receive this proforma";
@@ -378,7 +382,13 @@ export class ProformaSendService {
         ? null
         : await this.view.detailWithin(this.prisma, user, id);
     } catch (error) {
-      if (!settled) await this.undoIssue(actor, id, lease, reserved);
+      if (settled) {
+        this.logger.warn(
+          `[proformas:${method}] sent, then the read failed proforma=${id}: ${describeSafeError(error)}`,
+        );
+        throw new InternalServerErrorException(MSG_SENT_RELOAD);
+      }
+      await this.undoIssue(actor, id, lease, reserved);
       throw this.fail(method, error, MSG_SEND_FAILED);
     }
   }

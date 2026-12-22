@@ -52,6 +52,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { TagsService } from '../tags/tags.service';
 import type {
   AccountRef,
+  BillingContactChange,
+  BillingContactsView,
   ContactDetail,
   ContactEmailOption,
   ContactDuplicateMatch,
@@ -77,6 +79,9 @@ const MSG_EMAIL_TAKEN = 'Another contact already uses this email';
 const MSG_BAD_PHONE = 'Enter a valid phone number';
 const MSG_NEEDS_ACCOUNT = 'Choose a company first';
 const MSG_LINK_INVALID = 'Choose an active contact of this company';
+const MSG_CHOOSE_CONTACTS = 'Choose contacts of this company';
+const MSG_NEEDS_EMAIL = 'Choose at least one contact with an email address';
+const BILLING_CONTACTS_MAX = 100;
 const MSG_PRIMARY_LOCKED =
   "This company already has a primary contact you can't change";
 const MSG_PRIMARY_RACE = 'The primary contact was just changed. Try again';
@@ -318,6 +323,164 @@ export class ContactsService implements OwnedRecords, RecordAccess {
     } catch (error) {
       throw this.fail('emailOptions', error, MSG_LOAD_FAILED);
     }
+  }
+
+  // --- for client setup (plan 21, 5.2 and 5.6) ---------------------------------
+
+  /**
+   * The company's contacts the reader may see (not archived, at most 100),
+   * primary first, then billing; and how many billing contacts they may not
+   * see. Without CONTACTS view the list is empty and every billing contact is
+   * hidden. Names and emails of hidden contacts never leave this method.
+   */
+  async billingContactsOf(
+    db: Pick<Prisma.TransactionClient, 'contact'>,
+    user: AuthUser,
+    accountId: string,
+  ): Promise<BillingContactsView> {
+    try {
+      const own = { companyId: user.companyId, accountId, archivedAt: null };
+      const canView = hasPermission(user, MODULE, 'view');
+      const [rows, billing, visibleBilling] = await Promise.all([
+        canView
+          ? db.contact.findMany({
+              where: { ...this.scopeWhere(user), accountId, archivedAt: null },
+              orderBy: [
+                { isPrimary: 'desc' },
+                { isBillingContact: 'desc' },
+                { firstName: 'asc' },
+                { lastName: 'asc' },
+                { id: 'asc' },
+              ],
+              take: BILLING_CONTACTS_MAX,
+              select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                email: true,
+                isPrimary: true,
+                isBillingContact: true,
+              },
+            })
+          : [],
+        db.contact.count({ where: { ...own, isBillingContact: true } }),
+        canView
+          ? db.contact.count({
+              where: {
+                ...this.scopeWhere(user),
+                accountId,
+                archivedAt: null,
+                isBillingContact: true,
+              },
+            })
+          : 0,
+      ]);
+      return {
+        contacts: rows.map((row) => ({
+          id: row.id,
+          name: fullName(row.firstName, row.lastName),
+          email: row.email,
+          isPrimary: row.isPrimary,
+          isBillingContact: row.isBillingContact,
+        })),
+        hiddenBilling: Math.max(0, billing - visibleBilling),
+      };
+    } catch (error) {
+      throw this.fail('billingContactsOf', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  /**
+   * Inside the client setup transaction (plan 21, 5.6): ticks `ids` as the
+   * company's billing contacts and unticks the other contacts the reader may
+   * see. Contacts the reader cannot see keep their ticks. No CONTACTS edit is
+   * needed: the ticks are part of the setup. Locks the company's visible
+   * contacts in id order, writes one `contact.updated` audit row for each
+   * that changed, then checks that the company still has a billing contact
+   * with an email, counting the hidden ones. 400 on `billingContactIds`.
+   */
+  async setBillingContactsWithin(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    accountId: string,
+    ids: readonly string[],
+  ): Promise<BillingContactChange> {
+    const wanted = [...new Set(ids)];
+    const owners = hasPermission(user, MODULE, 'view')
+      ? scopeUserIds(user, MODULE)
+      : [];
+    if (owners?.length === 0) {
+      if (wanted.length > 0) {
+        throw fieldError('billingContactIds', MSG_CHOOSE_CONTACTS);
+      }
+      throw fieldError('billingContactIds', MSG_NEEDS_EMAIL);
+    }
+    const scope =
+      owners === null
+        ? Prisma.empty
+        : Prisma.sql`AND "ownerId" IN (${Prisma.join(owners.map((owner) => Prisma.sql`${owner}::uuid`))})`;
+    const visible = await tx.$queryRaw<
+      { id: string; isBillingContact: boolean }[]
+    >`
+      SELECT "id"::text AS "id", "isBillingContact" FROM "Contact"
+      WHERE "companyId" = ${user.companyId}::uuid AND "accountId" = ${accountId}::uuid
+        AND "archivedAt" IS NULL ${scope}
+      ORDER BY "id" FOR NO KEY UPDATE`;
+    const known = new Map(visible.map((row) => [row.id, row.isBillingContact]));
+    if (wanted.some((id) => !known.has(id))) {
+      throw fieldError('billingContactIds', MSG_CHOOSE_CONTACTS);
+    }
+    const toTick = wanted.filter((id) => known.get(id) === false);
+    const toUntick = visible
+      .filter((row) => row.isBillingContact && !wanted.includes(row.id))
+      .map((row) => row.id);
+    if (toTick.length > 0) {
+      await tx.contact.updateMany({
+        where: { id: { in: toTick }, companyId: user.companyId, accountId },
+        data: { isBillingContact: true },
+      });
+    }
+    if (toUntick.length > 0) {
+      await tx.contact.updateMany({
+        where: { id: { in: toUntick }, companyId: user.companyId, accountId },
+        data: { isBillingContact: false },
+      });
+    }
+    const rows = [
+      ...toTick.map((id) => ({ id, from: false, to: true })),
+      ...toUntick.map((id) => ({ id, from: true, to: false })),
+    ];
+    if (rows.length > 0) {
+      await this.audit.record(
+        tx,
+        user,
+        rows.map((row) => ({
+          action: 'contact.updated' as const,
+          entityId: row.id,
+          before: { isBillingContact: row.from },
+          after: { isBillingContact: row.to },
+        })),
+      );
+    }
+    const withEmail = await tx.contact.count({
+      where: {
+        companyId: user.companyId,
+        accountId,
+        archivedAt: null,
+        isBillingContact: true,
+        email: { not: null },
+      },
+    });
+    if (withEmail === 0) {
+      throw fieldError('billingContactIds', MSG_NEEDS_EMAIL);
+    }
+    return {
+      before: visible
+        .filter((row) => row.isBillingContact)
+        .map((row) => row.id)
+        .sort(),
+      after: [...wanted].sort(),
+    };
   }
 
   /**

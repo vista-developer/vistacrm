@@ -83,6 +83,7 @@ import { ProformasService } from './proformas.service';
       useFactory: () => validateEnv(process.env).linkSecret,
     },
   ],
+  exports: [ProformasService],
 })
 export class ProformasModule implements NestModule {
   /** Every public answer, errors included, carries the private-page headers. */

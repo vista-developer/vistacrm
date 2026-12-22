@@ -139,6 +139,33 @@ export type ProformaValues = {
   lines: QuotationLineValues[];
 };
 
+/** An engagement in a payload (plan 21, 5.12): ids, codes and figures only. */
+export type EngagementValues = {
+  dealId: string;
+  quotationId: string;
+  billingInterval: string;
+  startDate: string;
+  endDate: string | null;
+  currency: string;
+  amount: string;
+  serviceIds: string[];
+  billingContactIds: string[];
+  /** The first-payment proforma joined to the first period, or null. */
+  proformaId: string | null;
+};
+
+/** What a change of a setup can touch. */
+export type EngagementChangeValues = {
+  startDate: string;
+  endDate: string | null;
+  serviceIds: string[];
+  /** "serviceId:FREQUENCY" per service. */
+  serviceFrequencies: string[];
+  billingContactIds: string[];
+  /** "serviceId:userId" per assigned service. */
+  assigneeIds: string[];
+};
+
 /** A quotation template in a payload: settings and structure, never the text itself (plan 19a, 5.14). */
 export type QuotationTemplateValues = {
   name: string;
@@ -406,6 +433,13 @@ export type AuditPayloads = FileAuditPayloads & {
   'proforma.paid_mark_cleared': {
     before: { paidOn: string; method: string; reference: string | null };
   };
+  /** Engagements (plan 21, 5.12): ids, codes and figures only. */
+  'engagement.created': { after: EngagementValues };
+  'engagement.updated': {
+    before: Partial<EngagementChangeValues>;
+    after: Partial<EngagementChangeValues>;
+  };
+  'engagement.deleted': { before: EngagementValues };
   /** Quotation templates and brand images (plan 19a, 5.14). */
   'quotationtemplate.created': {
     after: Omit<QuotationTemplateValues, 'changedSections'>;
@@ -578,6 +612,9 @@ export const ACTION_ENTITY: Record<AuditAction, AuditEntity> = {
   'proforma.cancelled': AuditEntity.PROFORMA,
   'proforma.paid_by_hand': AuditEntity.PROFORMA,
   'proforma.paid_mark_cleared': AuditEntity.PROFORMA,
+  'engagement.created': AuditEntity.ENGAGEMENT,
+  'engagement.updated': AuditEntity.ENGAGEMENT,
+  'engagement.deleted': AuditEntity.ENGAGEMENT,
   'quotationtemplate.created': AuditEntity.QUOTATION_TEMPLATE,
   'quotationtemplate.updated': AuditEntity.QUOTATION_TEMPLATE,
   'quotationtemplate.archived': AuditEntity.QUOTATION_TEMPLATE,
@@ -676,6 +713,21 @@ const PROFORMA_FIELDS: readonly string[] = [
   'currency',
   'total',
   'lines',
+];
+
+const ENGAGEMENT_FIELDS: readonly string[] = [
+  'dealId',
+  'quotationId',
+  'billingInterval',
+  'startDate',
+  'endDate',
+  'currency',
+  'amount',
+  'serviceIds',
+  'billingContactIds',
+  'proformaId',
+  'serviceFrequencies',
+  'assigneeIds',
 ];
 
 const QUOTATION_TEMPLATE_FIELDS: readonly string[] = [
@@ -854,6 +906,9 @@ export const AUDIT_FIELD_ALLOW_LIST: Partial<
   ],
   'proforma.paid_by_hand': ['paidOn', 'method', 'reference'],
   'proforma.paid_mark_cleared': ['paidOn', 'method', 'reference'],
+  'engagement.created': ENGAGEMENT_FIELDS,
+  'engagement.updated': ENGAGEMENT_FIELDS,
+  'engagement.deleted': ENGAGEMENT_FIELDS,
   'quotationtemplate.created': QUOTATION_TEMPLATE_FIELDS,
   'quotationtemplate.updated': QUOTATION_TEMPLATE_FIELDS,
   'quotationtemplate.made_default': ['previousDefaultId'],

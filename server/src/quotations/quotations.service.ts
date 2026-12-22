@@ -39,6 +39,7 @@ import { hasCode, isDeadlock, p2002Targets } from '../common/db-helpers';
 import {
   describeError,
   describeMailError,
+  describeSafeError,
   describeStorageError,
 } from '../common/errors/describe-error';
 import { fieldError } from '../common/errors/field-error';
@@ -170,6 +171,9 @@ const MSG_MAIL_FAILED =
   'The email could not be sent. Nothing was changed. Try again';
 const MSG_PDF_MISSING = 'The PDF could not be found';
 const MSG_SEND_FAILED = 'The quotation could not be sent. Try again';
+/** Step B committed (the email has gone) but the answer could not be read: never "try again". */
+const MSG_SENT_RELOAD =
+  'The quotation was sent, but this page could not be refreshed. Reload the page';
 const MSG_BUSY = 'This is being changed right now. Try again';
 const MSG_HAS_DRAFT = 'This deal already has a draft';
 const MSG_CURRENCY = 'Choose one of the active currencies';
@@ -1290,7 +1294,13 @@ export class QuotationsService implements OnModuleInit {
       );
       return await this.get(user, id);
     } catch (error) {
-      if (!settled) await this.undoIssue(user, id, lease, reserved);
+      if (settled) {
+        this.logger.warn(
+          `[quotations:${method}] sent, then the read failed quotation=${id}: ${describeSafeError(error)}`,
+        );
+        throw new InternalServerErrorException(MSG_SENT_RELOAD);
+      }
+      await this.undoIssue(user, id, lease, reserved);
       throw this.fail(method, error, MSG_SEND_FAILED);
     }
   }

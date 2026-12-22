@@ -69,27 +69,30 @@ export function DealDetailView({ id }: { id: string }) {
       onValueChange={(value) => setTab(toTab(value))}
       className="min-w-0 gap-3"
     >
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <BackButton href={back} label="Deals" />
         {deal && !missing ? (
-          <TabsList aria-label="Deal details">
-            <TabsTrigger value="overview" className="px-3">
-              Overview
-            </TabsTrigger>
-            {canSeeQuotations ? (
-              <TabsTrigger value="quotations" className="px-3">
-                Quotations
+          // Many tabs scroll sideways here on phones, never the page (as on companies).
+          <div className="-m-1 max-w-[calc(100%+0.5rem)] overflow-x-auto overflow-y-hidden p-1 [scrollbar-width:none]">
+            <TabsList aria-label="Deal details">
+              <TabsTrigger value="overview" className="px-3">
+                Overview
               </TabsTrigger>
-            ) : null}
-            {canSeeProformas ? (
-              <TabsTrigger value="proformas" className="px-3">
-                Proformas
+              {canSeeQuotations ? (
+                <TabsTrigger value="quotations" className="px-3">
+                  Quotations
+                </TabsTrigger>
+              ) : null}
+              {canSeeProformas ? (
+                <TabsTrigger value="proformas" className="px-3">
+                  Proformas
+                </TabsTrigger>
+              ) : null}
+              <TabsTrigger value="activity" className="px-3">
+                Activity
               </TabsTrigger>
-            ) : null}
-            <TabsTrigger value="activity" className="px-3">
-              Activity
-            </TabsTrigger>
-          </TabsList>
+            </TabsList>
+          </div>
         ) : null}
       </div>
       {isLoading || (!error && !deal) ? (

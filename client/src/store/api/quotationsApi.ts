@@ -35,6 +35,8 @@ function afterChange(id: string, dealId: string) {
     { type: "Quotation" as const, id },
     LIST,
     dealTag(dealId),
+    // The deal card's "Set up client" follows the quotations of the deal.
+    { type: "Engagement" as const, id: `deal-${dealId}` },
     ...CATALOG_USAGE,
   ];
 }
@@ -46,6 +48,7 @@ function afterSend(id: string, dealId: string) {
     { type: "Quotation" as const, id: `SEND-${id}` },
     LIST,
     dealTag(dealId),
+    { type: "Engagement" as const, id: `deal-${dealId}` },
     { type: "Activity" as const, id: `DEALS:${dealId}` },
     "Notification" as const,
   ];
@@ -250,6 +253,7 @@ export const quotationsApi = baseApi.injectEndpoints({
               { type: "Quotation" as const, id },
               LIST,
               dealTag(dealId),
+              { type: "Engagement" as const, id: `deal-${dealId}` },
               { type: "Deal" as const, id: dealId },
               { type: "Deal" as const, id: "LIST" },
               { type: "DealStageHistory" as const, id: dealId },

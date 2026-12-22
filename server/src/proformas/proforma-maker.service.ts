@@ -13,6 +13,7 @@ import {
 import type { QuotationDealFacts } from '../deals/deals.types';
 import type { Prisma, ProformaPurpose } from '../generated/prisma/client';
 import type { QuotationSource } from '../quotations/quotation-source.service';
+import { FirstCycleRegistry } from '../sales-documents/first-cycle.registry';
 import { toDate } from '../sales-documents/dates';
 import {
   quotationTotals,
@@ -87,6 +88,7 @@ export class ProformaMakerService {
     private readonly audit: AuditService,
     private readonly settings: SettingsService,
     private readonly salesLines: SalesLinesService,
+    private readonly firstCycles: FirstCycleRegistry,
   ) {}
 
   async makeWithin(
@@ -146,6 +148,16 @@ export class ProformaMakerService {
 
     const number = await this.takeNumber(tx, actor, setting, now);
     const dueOn = addLocalDays(today, setting.dueDays);
+    // A setup made before this proforma owns the first period (plan 21, 5.1).
+    const billingCycleId =
+      input.purpose === 'FIRST_PAYMENT'
+        ? await this.firstCycles.cycleFor(tx, {
+            companyId,
+            dealId: input.dealId,
+            currency,
+            total: amounts.total,
+          })
+        : null;
     const created = await tx.proformaInvoice.create({
       data: {
         companyId,
@@ -159,6 +171,7 @@ export class ProformaMakerService {
         billingInterval,
         dueOn: toDate(dueOn),
         attentionName: input.attentionName,
+        billingCycleId,
         vatRate: amounts.vatRate,
         subtotal: amounts.subtotal,
         discountTotal: amounts.discountTotal,

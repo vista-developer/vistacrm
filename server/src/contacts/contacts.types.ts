@@ -5,6 +5,28 @@ import type { UserRef } from '../users/users.types';
 export type { Paginated } from '../common/types/paginated';
 export type { AccountRef, TagRef, UserRef };
 
+/** A contact of a company as the client setup lists it (plan 21, 4.4). */
+export type BillingContactOption = {
+  id: string;
+  name: string;
+  email: string | null;
+  isPrimary: boolean;
+  isBillingContact: boolean;
+};
+
+/** The contacts of a company the reader may see, and how many billing ones they may not. */
+export type BillingContactsView = {
+  contacts: BillingContactOption[];
+  hiddenBilling: number;
+};
+
+/** What a change of the billing ticks did. Ids only. */
+export type BillingContactChange = {
+  /** Visible billing contacts before and after, sorted. */
+  before: string[];
+  after: string[];
+};
+
 export type ContactSummary = {
   id: string;
   firstName: string;

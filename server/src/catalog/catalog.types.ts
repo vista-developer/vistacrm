@@ -35,8 +35,18 @@ export type ServiceItem = {
     deals: number;
     quotations: number;
     proformas: number;
+    /** Companies that bought it (plan 21): distinct client companies. */
+    clients: number;
   };
   actions: { edit: boolean; archive: boolean; delete: boolean };
+};
+
+/** A service as onboarding suggests it (plan 21, 4.4 `services`). */
+export type ClientServiceSuggestion = {
+  serviceId: string;
+  name: string;
+  frequency: BillingInterval;
+  fromPackage: string | null;
 };
 
 export type PackageLine = {

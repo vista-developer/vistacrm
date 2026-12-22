@@ -2326,3 +2326,208 @@ export type MarkProformaPaidRequest = {
   method: PaymentMethod;
   reference?: string | null;
 };
+
+// Onboarding and engagements (feature 21). Mirrors section 4.4 of plans/21-onboarding-and-engagements.md.
+export type ClientStatus = "SETTING_UP" | "ACTIVE" | "PAUSED" | "CHURNED";
+export type EngagementStatus = "PENDING" | "ACTIVE" | "PAUSED" | "ENDED";
+export type BillingCycleStatus = "UNPAID" | "PARTIAL" | "PAID" | "WAIVED";
+
+export type OnboardingBlocker =
+  | "NO_ACCEPTED_QUOTATION"
+  | "ALREADY_SET_UP"
+  | "DEAL_LOST"
+  | "DEAL_ARCHIVED"
+  | "COMPANY_ARCHIVED"
+  | "NO_CONTACT_ACCESS";
+
+export type OnboardingStart = {
+  blocker: OnboardingBlocker | null;
+  deal: { id: string; title: string; ownerName: string };
+  company: {
+    id: string;
+    name: string;
+    trn: string | null;
+    tradeLicenseNumber: string | null;
+    phone: string | null;
+    website: string | null;
+    addressLine1: string | null;
+    addressLine2: string | null;
+    city: string | null;
+    region: string | null;
+    postalCode: string | null;
+    country: string | null;
+    canEdit: boolean;
+  };
+  quotation: {
+    id: string;
+    number: string;
+    version: number;
+    decidedAt: string;
+    billingInterval: BillingInterval;
+    currency: string;
+    vatRate: string;
+    netAmount: string;
+    vatAmount: string;
+    total: string;
+  } | null;
+  firstPayment: {
+    proforma: {
+      id: string | null;
+      number: string;
+      state: ProformaState;
+      total: string;
+      currency: string;
+      joins: boolean;
+    } | null;
+    received: { number: string | null; on: string | null } | null;
+  };
+  contacts: {
+    id: string;
+    name: string;
+    email: string | null;
+    isPrimary: boolean;
+    isBillingContact: boolean;
+    quotationRecipient: boolean;
+  }[];
+  hiddenBillingContacts: number;
+  services: {
+    serviceId: string;
+    name: string;
+    frequency: BillingInterval;
+    fromPackage: string | null;
+  }[];
+  defaultStartDate: string;
+  startDateRange: { min: string; max: string };
+};
+
+export type EngagementSummary = {
+  id: string;
+  status: EngagementStatus;
+  billingInterval: BillingInterval;
+  startDate: string;
+  endDate: string | null;
+  currency: string;
+  amount: string;
+  deal: { id: string; title: string };
+};
+
+export type DealEngagement = {
+  engagement: EngagementSummary | null;
+  canStart: boolean;
+  blocker: OnboardingBlocker | null;
+};
+
+export type EngagementDetail = EngagementSummary & {
+  vatRate: string;
+  netAmount: string;
+  vatAmount: string;
+  activatedAt: string | null;
+  createdAt: string;
+  /** The If-Match version. */
+  updatedAt: string;
+  createdBy: { id: string; name: string };
+  account: { id: string; name: string };
+  dealOwner: { id: string; name: string };
+  quotation: { id: string; number: string; version: number } | null;
+  firstCycle: {
+    id: string;
+    sequence: number;
+    periodStart: string;
+    periodEnd: string | null;
+    dueDate: string;
+    amount: string;
+    paidAmount: string;
+    status: BillingCycleStatus;
+    proforma: { id: string | null; number: string; state: ProformaState } | null;
+  };
+  firstPaymentReceived: { on: string | null } | null;
+  /** A live first proforma that asks for another amount than this setup. */
+  firstProformaDiffers: { number: string } | null;
+  services: {
+    id: string;
+    serviceId: string;
+    name: string;
+    frequency: BillingInterval;
+    status: "ACTIVE" | "PAUSED" | "ENDED";
+    assignee: { id: string; name: string } | null;
+  }[];
+  billingContacts: { id: string; name: string; email: string | null }[];
+  hiddenBillingContacts: number;
+  actions: { edit: boolean; cancel: boolean };
+};
+
+export type OnboardServiceInput = {
+  serviceId: string;
+  frequency: BillingInterval;
+  assigneeId?: string | null;
+};
+
+export type OnboardClientRequest = {
+  startDate: string;
+  endDate?: string | null;
+  billingContactIds: string[];
+  services: OnboardServiceInput[];
+};
+
+export type UpdateEngagementRequest = Partial<OnboardClientRequest>;
+
+export type ClientListItem = {
+  id: string;
+  name: string;
+  status: ClientStatus;
+  owner: { id: string; name: string };
+  billing: {
+    billingInterval: BillingInterval;
+    amount: string;
+    currency: string;
+    more: number;
+  } | null;
+  startDate: string | null;
+  createdAt: string;
+};
+
+export type ClientDetail = {
+  id: string;
+  name: string;
+  status: ClientStatus;
+  owner: { id: string; name: string };
+  trn: string | null;
+  tradeLicenseNumber: string | null;
+  phone: string | null;
+  website: string | null;
+  addressLine1: string | null;
+  addressLine2: string | null;
+  city: string | null;
+  region: string | null;
+  postalCode: string | null;
+  country: string | null;
+  primaryContact: {
+    id: string;
+    name: string;
+    email: string | null;
+    phone: string | null;
+  } | null;
+  billingContacts: { id: string; name: string; email: string | null }[];
+  canViewEngagements: boolean;
+};
+
+export type ClientSort =
+  | "name"
+  | "-name"
+  | "startDate"
+  | "-startDate"
+  | "createdAt"
+  | "-createdAt";
+
+export type ListClientsParams = {
+  page?: number;
+  limit?: number;
+  search?: string;
+  /** Comma-separated lists: any of the values matches. At most 50 each. */
+  statuses?: string;
+  ownerIds?: string;
+  intervals?: string;
+  /** The server takes `sort` and `order` apart; the page keeps one value such as "-name". */
+  sort?: "name" | "startDate" | "createdAt";
+  order?: "asc" | "desc";
+};

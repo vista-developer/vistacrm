@@ -27,6 +27,10 @@ const COMPANY_BANK_SETTING = { type: "Setting", id: "COMPANY_BANK" } as const;
 const dealTag = (dealId: string) =>
   ({ type: "Proforma", id: `DEAL-${dealId}` }) as const;
 
+/** The deal's client setup card and the Engagement tab show the first proforma. */
+const engagementTag = (dealId: string) =>
+  ({ type: "Engagement", id: `deal-${dealId}` }) as const;
+
 /** The proforma lines are counted on the catalog lists ("on 2 proformas"). */
 const CATALOG_USAGE = [
   { type: "Service", id: "LIST" } as const,
@@ -48,6 +52,7 @@ function afterChange(id: string, dealId: string, quotationId?: string | null) {
     { type: "Proforma" as const, id: `SEND-${id}` },
     LIST,
     dealTag(dealId),
+    engagementTag(dealId),
     ...CATALOG_USAGE,
     ...sourceQuotation(quotationId),
   ];
@@ -60,6 +65,7 @@ function afterSend(id: string, dealId: string, quotationId?: string | null) {
     { type: "Proforma" as const, id: `SEND-${id}` },
     LIST,
     dealTag(dealId),
+    engagementTag(dealId),
     { type: "Activity" as const, id: `DEALS:${dealId}` },
     "Notification" as const,
     ...sourceQuotation(quotationId),
@@ -72,6 +78,7 @@ function afterState(id: string, dealId: string, quotationId: string | null) {
     { type: "Proforma" as const, id },
     LIST,
     dealTag(dealId),
+    engagementTag(dealId),
     ...sourceQuotation(quotationId),
   ];
 }
@@ -82,6 +89,7 @@ function afterLink(id: string, dealId: string, quotationId: string | null) {
     { type: "Proforma" as const, id },
     { type: "Proforma" as const, id: `SEND-${id}` },
     dealTag(dealId),
+    engagementTag(dealId),
     ...sourceQuotation(quotationId),
   ];
 }
@@ -157,6 +165,7 @@ export const proformasApi = baseApi.injectEndpoints({
       invalidatesTags: (result, _error, { dealId }) => [
         LIST,
         dealTag(dealId),
+        engagementTag(dealId),
         PROFORMAS_SETTING,
         ...CATALOG_USAGE,
         ...sourceQuotation(result?.quotation?.id),

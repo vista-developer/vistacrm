@@ -73,6 +73,7 @@ import { DEFAULT_VAT_RATE } from '../settings/vat';
 import { toTagRef } from '../tags/tag-color';
 import { TagsService } from '../tags/tags.service';
 import { UsersService } from '../users/users.service';
+import { DealCloseGuardRegistry } from './deal-close-guard.registry';
 import { resolveStageMove } from './deal-stage';
 import {
   assertCanChangeLink,
@@ -243,6 +244,7 @@ export class DealsService implements OwnedRecords, RecordAccess, OnModuleInit {
     private readonly audit: AuditService,
     private readonly catalog: CatalogService,
     private readonly catalogUsage: CatalogUsageRegistry,
+    private readonly closeGuards: DealCloseGuardRegistry,
   ) {}
 
   /** Deals count as "in use" for the catalog's delete check (plan 18, 5.4). */
@@ -684,6 +686,7 @@ export class DealsService implements OwnedRecords, RecordAccess, OnModuleInit {
         updatedAt: true,
         stage: { select: { type: true } },
         sourceLead: { select: { id: true } },
+        engagement: { select: { id: true } },
         tags: {
           where: { createdAt: { gt: ctx.convertedAt } },
           take: 1,
@@ -732,6 +735,7 @@ export class DealsService implements OwnedRecords, RecordAccess, OnModuleInit {
         row._count.attachments > 0 ||
         row._count.quotations > 0 ||
         row._count.proformas > 0 ||
+        row.engagement !== null ||
         row._count.followUps > 0,
     };
   }
@@ -1103,6 +1107,14 @@ export class DealsService implements OwnedRecords, RecordAccess, OnModuleInit {
         ) {
           throw new ConflictException(MSG_CHANGED);
         }
+        // A deal with a client setup keeps its company (plan 21, 5.9).
+        if (accountChanged) {
+          await this.closeGuards.assertCanClose(tx, {
+            companyId: user.companyId,
+            dealId: id,
+            action: 'MOVE_COMPANY',
+          });
+        }
         const before = await tx.deal.findFirst({
           where: { id, ...this.scopeWhere(user) },
           include: LIST_INCLUDE,
@@ -1361,6 +1373,14 @@ export class DealsService implements OwnedRecords, RecordAccess, OnModuleInit {
           throw new ConflictException(MSG_STAGE_GONE);
         }
 
+        // A deal with a client setup cannot be marked lost (plan 21, 5.9).
+        if (target.type === 'LOST' && current.type !== 'LOST') {
+          await this.closeGuards.assertCanClose(tx, {
+            companyId: user.companyId,
+            dealId: id,
+            action: 'LOST',
+          });
+        }
         const at = new Date();
         const move = resolveStageMove(
           {
@@ -1461,6 +1481,13 @@ export class DealsService implements OwnedRecords, RecordAccess, OnModuleInit {
     try {
       const detail = await this.write(async (tx) => {
         const locked = await this.lockRow(tx, user, id);
+        if (archive && locked.archivedAt === null) {
+          await this.closeGuards.assertCanClose(tx, {
+            companyId: user.companyId,
+            dealId: id,
+            action: 'ARCHIVE',
+          });
+        }
         const result = await tx.deal.updateMany({
           where: {
             id,

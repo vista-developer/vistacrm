@@ -2,8 +2,12 @@
 import type {
   BillingInterval,
   PaymentMethod,
+  Prisma,
 } from '../generated/prisma/client';
-import type { GatewayMode } from '../online-payments/online-payments.types';
+import type {
+  FirstPaymentState,
+  GatewayMode,
+} from '../online-payments/online-payments.types';
 import type {
   QuotationDealRef,
   QuotationLine,
@@ -17,6 +21,32 @@ export type { Paginated } from '../common/types/paginated';
 export type { ProformaState };
 
 export type ProformaPurposeName = 'FIRST_PAYMENT' | 'LATER_PERIOD';
+
+/** The deal's live first-payment proforma, for billing (plan 21, 5.5). */
+export type LiveFirstProforma = {
+  id: string;
+  number: string;
+  status: 'DRAFT' | 'SENT';
+  currency: string;
+  total: Prisma.Decimal;
+  /** The period it is joined to, or null. */
+  billingCycleId: string | null;
+};
+
+/** What billing needs to know about the first payment of a deal. */
+export type FirstPaymentFacts = {
+  live: LiveFirstProforma | null;
+  /** Null unless asked for: the money that arrived from every place it can. */
+  received: FirstPaymentState | null;
+};
+
+/** The proforma billed against one period, as the engagement shows it. */
+export type CycleProforma = {
+  /** Null when the reader may not open proformas. */
+  id: string | null;
+  number: string;
+  state: ProformaState;
+};
 
 export type ProformaListItem = {
   id: string;

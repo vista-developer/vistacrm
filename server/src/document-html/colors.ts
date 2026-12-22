@@ -22,8 +22,10 @@ function luminance(hex: string): number {
 export const INK = '#1A1A1A';
 
 /**
- * The minimum contrast for white text on a brand colour. Text on brand
- * backgrounds is bold, and WCAG asks 3:1 for large or bold text.
+ * The minimum contrast for white text on a brand colour. WCAG asks 3:1 only
+ * for large text (18pt, or 14pt bold); the bold 10 to 11pt text on brand
+ * backgrounds is below that size, so this is the developer's choice of
+ * white over strict AA, not an AA guarantee.
  */
 export const WHITE_TEXT_MIN_CONTRAST = 3;
 

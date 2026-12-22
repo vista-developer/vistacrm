@@ -8,6 +8,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import {
   Archive02Icon,
   Edit02Icon,
+  UserAccountIcon,
   UserSwitchIcon,
 } from "@hugeicons/core-free-icons";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -40,6 +41,7 @@ import { ArchiveAccountDialog } from "@/components/accounts/ArchiveAccountDialog
 import { ContentSurface } from "@/components/layout/ContentSurface";
 import { useUnarchiveAccount } from "@/hooks/useUnarchiveAccount";
 import { useGetAccountQuery } from "@/store/api/accountsApi";
+import { useGetClientQuery } from "@/store/api/clientsApi";
 import { ACCOUNT_SIZES, industryLabel } from "@/lib/constants";
 import type { AccountDetail } from "@/types";
 
@@ -199,6 +201,8 @@ export function AccountDetailView({ id }: { id: string }) {
   const backHref = useListReturnUrl("/companies");
   const canViewContacts = usePermission("CONTACTS", "view");
   const canViewDeals = usePermission("DEALS", "view");
+  // A company that is a client links to its client page; a 404 (not a client) shows nothing.
+  const { data: clientPage } = useGetClientQuery(id);
   const editDialog = useExitableDialog<true>();
   const archiveDialog = useExitableDialog<true>();
   const reassignDialog = useExitableDialog<ReassignSnapshot>();
@@ -344,6 +348,20 @@ export function AccountDetailView({ id }: { id: string }) {
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
+              {clientPage ? (
+                <Button
+                  variant="outline"
+                  nativeButton={false}
+                  render={<Link href={`/clients/${clientPage.id}`} />}
+                >
+                  <HugeiconsIcon
+                    icon={UserAccountIcon}
+                    strokeWidth={2}
+                    data-icon="inline-start"
+                  />
+                  Open client page
+                </Button>
+              ) : null}
               {actions.edit ? (
                 <Button
                   type="button"

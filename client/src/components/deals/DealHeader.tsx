@@ -7,6 +7,7 @@ import {
   Archive02Icon,
   MoreHorizontalIcon,
 } from "@hugeicons/core-free-icons";
+import { DealSetUpAction } from "@/components/billing/SetUpClientButton";
 import { ContentSurface } from "@/components/layout/ContentSurface";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -94,6 +95,7 @@ export function DealHeader({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
+          <DealSetUpAction dealId={deal.id} />
           {actions.edit ? (
             <Button type="button" variant="outline" size="sm" onClick={onEdit}>
               Edit

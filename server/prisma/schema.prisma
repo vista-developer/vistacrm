@@ -94,6 +94,9 @@ model Company {
   autoProformas        AutoProforma[]
   proformaItems        ProformaItem[]
   proformaImages       ProformaImage[]
+  engagements          Engagement[]
+  billingCycles        BillingCycle[]
+  clientServices       ClientService[]
 }
 
 model CompanyRole {
@@ -202,6 +205,8 @@ model User {
   paidMarkedProformas          ProformaInvoice[]     @relation("ProformaPaidMarker")
   createdProformaLinks         ProformaLink[]        @relation("ProformaLinkCreator")
   revokedProformaLinks         ProformaLink[]        @relation("ProformaLinkRevoker")
+  createdEngagements           Engagement[]          @relation("EngagementCreator")
+  assignedClientServices       ClientService[]       @relation("ClientServiceAssignee")
 
   @@index([companyId, isActive])
   @@index([companyRoleId])
@@ -317,6 +322,8 @@ model Account {
   followUps      FollowUp[]
   attachments    Attachment[]
   deals          Deal[]
+  engagements    Engagement[]
+  clientServices ClientService[]
 
   // Postgres treats NULLs as distinct, so no partial index is needed.
   @@unique([companyId, normalizedDomain])
@@ -439,6 +446,7 @@ enum AuditEntity {
   QUOTATION_TEMPLATE
   BRAND_IMAGE
   PROFORMA
+  ENGAGEMENT
 }
 
 // Sources that code must be able to find whatever they are renamed to.
@@ -790,6 +798,7 @@ model Deal {
   attachments    Attachment[]
   quotations     Quotation[]
   proformas      ProformaInvoice[]
+  engagement     Engagement?
   autoProformas  AutoProforma[]
 
   @@index([companyId, ownerId])
@@ -1116,6 +1125,7 @@ model Service {
   deals          Deal[]
   quotationItems QuotationItem[]
   proformaItems  ProformaItem[]
+  clientServices ClientService[]
 
   @@unique([companyId, normalizedName])
   @@index([companyId, archivedAt, position])
@@ -1315,6 +1325,7 @@ model Quotation {
   signedFile     QuotationSignedFile?
   onlinePayments OnlinePayment[]
   proformas      ProformaInvoice[]
+  engagement     Engagement?
   autoProforma   AutoProforma?
 
   @@unique([dealId, version])
@@ -1691,6 +1702,8 @@ model ProformaInvoice {
   paidReference   String?
   paidMarkedById  String?         @db.Uuid
   paidMarkedAt    DateTime?       @db.Timestamptz(3)
+  // The period this proforma bills. Feature 21 sets it on the first-payment proforma; 22 on later periods.
+  billingCycleId  String?         @db.Uuid
   createdAt       DateTime        @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime        @updatedAt @db.Timestamptz(3)
 
@@ -1705,6 +1718,7 @@ model ProformaInvoice {
   images         ProformaImage[]
   links          ProformaLink[]
   autoProforma   AutoProforma?
+  billingCycle   BillingCycle?   @relation(fields: [billingCycleId], references: [id], onDelete: SetNull)
   onlinePayments OnlinePayment[]
 
   @@unique([companyId, number])
@@ -1712,6 +1726,7 @@ model ProformaInvoice {
   @@index([companyId, status, dueOn])
   @@index([companyId, createdAt])
   @@index([quotationId])
+  @@index([billingCycleId])
 }
 
 model ProformaItem {
@@ -1838,4 +1853,130 @@ model AutoProforma {
   @@index([dealId])
   @@index([companyId])
   @@index([status, runAfter])
+}
+
+enum EngagementStatus {
+  PENDING // set up, waiting for the first payment (UI "Waiting for first payment")
+  ACTIVE // first payment recorded (feature 22)
+  PAUSED
+  ENDED
+}
+
+enum BillingCycleStatus {
+  UNPAID
+  PARTIAL
+  PAID
+  WAIVED
+}
+
+enum ClientServiceStatus {
+  ACTIVE
+  PAUSED
+  ENDED
+}
+
+// One per deal: the agreement to bill a company for the accepted quotation of that deal. No ownerId:
+// scope follows the deal's owner, as quotations and proformas do. Price, VAT, currency and
+// interval are copied from the accepted quotation and never typed by a person.
+model Engagement {
+  id              String           @id @default(uuid()) @db.Uuid
+  companyId       String           @db.Uuid
+  accountId       String           @db.Uuid
+  dealId          String           @unique @db.Uuid
+  // The accepted quotation it was set up from. Restrict: an accepted quotation is never deleted while used.
+  quotationId     String           @unique @db.Uuid
+  // ONE_TIME or the recurring interval.
+  billingInterval BillingInterval
+  // First day of the first period (company date).
+  startDate       DateTime         @db.Date
+  // Recurring only (CHECK). Null: until stopped.
+  endDate         DateTime?        @db.Date
+  currency        String           @db.Char(3)
+  vatRate         Decimal          @db.Decimal(5, 2)
+  // Per period (the whole amount for one-time). amount = netAmount + vatAmount (CHECK).
+  netAmount       Decimal          @db.Decimal(14, 2)
+  vatAmount       Decimal          @db.Decimal(14, 2)
+  amount          Decimal          @db.Decimal(14, 2)
+  status          EngagementStatus @default(PENDING)
+  // Feature 22 sets it with ACTIVE.
+  activatedAt     DateTime?        @db.Timestamptz(3)
+  endedAt         DateTime?        @db.Timestamptz(3)
+  createdById     String           @db.Uuid
+  createdAt       DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime         @updatedAt @db.Timestamptz(3)
+
+  company        Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  account        Account         @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  deal           Deal            @relation(fields: [dealId], references: [id], onDelete: Restrict)
+  quotation      Quotation       @relation(fields: [quotationId], references: [id], onDelete: Restrict)
+  createdBy      User            @relation("EngagementCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  cycles         BillingCycle[]
+  clientServices ClientService[]
+
+  @@index([companyId, status])
+  @@index([accountId])
+  @@index([createdById])
+}
+
+// One payable period. Feature 21 writes only the first (sequence 1); feature 22 generates the rest
+// and keeps paidAmount and status from payments (never set by hand).
+model BillingCycle {
+  id           String             @id @default(uuid()) @db.Uuid
+  companyId    String             @db.Uuid
+  engagementId String             @db.Uuid
+  // 1 for the first period, then 2, 3 ...
+  sequence     Int
+  periodStart  DateTime           @db.Date
+  // Null exactly for one-time work.
+  periodEnd    DateTime?          @db.Date
+  // The first day of the period.
+  dueDate      DateTime           @db.Date
+  currency     String             @db.Char(3)
+  netAmount    Decimal            @db.Decimal(14, 2)
+  vatAmount    Decimal            @db.Decimal(14, 2)
+  amount       Decimal            @db.Decimal(14, 2)
+  paidAmount   Decimal            @default(0) @db.Decimal(14, 2)
+  status       BillingCycleStatus @default(UNPAID)
+  createdAt    DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime           @updatedAt @db.Timestamptz(3)
+
+  company    Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  // Cascade only matters when a setup still waiting for its first payment is cancelled.
+  engagement Engagement        @relation(fields: [engagementId], references: [id], onDelete: Cascade)
+  proformas  ProformaInvoice[]
+
+  @@unique([engagementId, periodStart])
+  @@unique([engagementId, sequence])
+  @@index([companyId, status, dueDate])
+}
+
+// A service the client bought. Feature 24 adds service cycles, the board and a required assignee.
+model ClientService {
+  id           String              @id @default(uuid()) @db.Uuid
+  companyId    String              @db.Uuid
+  engagementId String              @db.Uuid
+  // Copy of Engagement.accountId, for the client's services list (24) without a join.
+  accountId    String              @db.Uuid
+  serviceId    String              @db.Uuid
+  // How often the work is done; independent of billing.
+  frequency    BillingInterval
+  startDate    DateTime            @db.Date
+  endDate      DateTime?           @db.Date
+  // Optional until feature 24.
+  assigneeId   String?             @db.Uuid
+  status       ClientServiceStatus @default(ACTIVE)
+  createdAt    DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime            @updatedAt @db.Timestamptz(3)
+
+  company    Company    @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  engagement Engagement @relation(fields: [engagementId], references: [id], onDelete: Cascade)
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  // Restrict: a service a client uses cannot be deleted.
+  service    Service    @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  assignee   User?      @relation("ClientServiceAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+
+  @@unique([engagementId, serviceId])
+  @@index([companyId, assigneeId])
+  @@index([accountId])
+  @@index([serviceId])
 }

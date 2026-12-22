@@ -48,7 +48,7 @@ function build(setup: Setup = {}) {
       ),
     },
     autoProforma: {
-      findUnique: jest.fn(() => Promise.resolve(setup.job ?? null)),
+      findFirst: jest.fn(() => Promise.resolve(setup.job ?? null)),
     },
   };
   const payments: any = {

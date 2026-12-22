@@ -64,6 +64,7 @@ import {
   p2002Targets,
 } from '../common/db-helpers';
 import { toTagRef } from '../tags/tag-color';
+import { AccountArchiveGuardRegistry } from './account-archive-guard.registry';
 import type { AccountOptionsDto } from './dto/account-options.dto';
 import type { CheckAccountDuplicatesDto } from './dto/check-account-duplicates.dto';
 import type {
@@ -177,6 +178,7 @@ export class AccountsService implements OwnedRecords, RecordAccess {
     private readonly prisma: PrismaService,
     private readonly tags: TagsService,
     private readonly audit: AuditService,
+    private readonly archiveGuards: AccountArchiveGuardRegistry,
   ) {}
 
   async reassign(
@@ -790,6 +792,91 @@ export class AccountsService implements OwnedRecords, RecordAccess {
     };
   }
 
+  // --- client setup (plan 21) ---------------------------------------------
+
+  /**
+   * The company behind a deal, for the setup sheet: whether it is archived
+   * (known even when the reader may not see it) and, when the reader has
+   * ACCOUNTS view and scope, its details and whether they may edit it.
+   */
+  async setupFacts(
+    db: AccountDb,
+    user: AuthUser,
+    accountId: string,
+  ): Promise<{
+    archived: boolean;
+    details: {
+      trn: string | null;
+      tradeLicenseNumber: string | null;
+      phone: string | null;
+      website: string | null;
+      addressLine1: string | null;
+      addressLine2: string | null;
+      city: string | null;
+      region: string | null;
+      postalCode: string | null;
+      country: string | null;
+    } | null;
+    canEdit: boolean;
+  } | null> {
+    const row = await db.account.findFirst({
+      where: { id: accountId, companyId: user.companyId },
+      select: {
+        ownerId: true,
+        archivedAt: true,
+        trn: true,
+        tradeLicenseNumber: true,
+        phone: true,
+        website: true,
+        addressLine1: true,
+        addressLine2: true,
+        city: true,
+        region: true,
+        postalCode: true,
+        country: true,
+      },
+    });
+    if (row === null) return null;
+    const visible =
+      hasPermission(user, MODULE, 'view') &&
+      isInScope(user, MODULE, row.ownerId);
+    return {
+      archived: row.archivedAt !== null,
+      details: visible
+        ? {
+            trn: row.trn,
+            tradeLicenseNumber: row.tradeLicenseNumber,
+            phone: row.phone,
+            website: row.website,
+            addressLine1: row.addressLine1,
+            addressLine2: row.addressLine2,
+            city: row.city,
+            region: row.region,
+            postalCode: row.postalCode,
+            country: row.country,
+          }
+        : null,
+      canEdit: visible && hasPermission(user, MODULE, 'edit'),
+    };
+  }
+
+  /**
+   * Inside the setup transaction: locks the company row FOR NO KEY UPDATE, so
+   * an archive (whose update takes the same lock) waits for the setup and
+   * sees it. Returns whether the company is archived; null when it is gone.
+   */
+  async lockForSetup(
+    tx: Pick<Prisma.TransactionClient, '$queryRaw'>,
+    companyId: string,
+    accountId: string,
+  ): Promise<{ archived: boolean } | null> {
+    const [row] = await tx.$queryRaw<{ archivedAt: Date | null }[]>`
+      SELECT "archivedAt" FROM "Account"
+      WHERE "id" = ${accountId}::uuid AND "companyId" = ${companyId}::uuid
+      FOR NO KEY UPDATE`;
+    return row === undefined ? null : { archived: row.archivedAt !== null };
+  }
+
   // --- undo of a lead conversion (plan 11a) ----------------------------------
 
   /**
@@ -836,6 +923,8 @@ export class AccountsService implements OwnedRecords, RecordAccess {
             activities: { where: notFromLead(ctx.leadId) },
             attachments: { where: notFromLead(ctx.leadId) },
             followUps: true,
+            engagements: true,
+            clientServices: true,
           },
         },
       },
@@ -857,7 +946,11 @@ export class AccountsService implements OwnedRecords, RecordAccess {
       otherLeads: counts.convertedLeads > 0,
       childCompanies: counts.children > 0,
       otherRecords:
-        counts.activities > 0 || counts.attachments > 0 || counts.followUps > 0,
+        counts.activities > 0 ||
+        counts.attachments > 0 ||
+        counts.followUps > 0 ||
+        counts.engagements > 0 ||
+        counts.clientServices > 0,
     };
   }
 
@@ -920,6 +1013,13 @@ export class AccountsService implements OwnedRecords, RecordAccess {
           throw new ConflictException(
             archive ? MSG_ALREADY_ARCHIVED : MSG_NOT_ARCHIVED,
           );
+        }
+        // The update above holds the row lock, so a setup cannot start now.
+        if (archive) {
+          await this.archiveGuards.assertCanArchive(tx, {
+            companyId: user.companyId,
+            accountId: id,
+          });
         }
         await this.audit.record(tx, user, [
           {

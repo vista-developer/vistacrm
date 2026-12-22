@@ -2,6 +2,7 @@
 
 import { format } from "date-fns";
 import { ContentSurface } from "@/components/layout/ContentSurface";
+import { DealEngagementCard } from "@/components/billing/DealEngagementCard";
 import { RecordNotes } from "@/components/activities/RecordNotes";
 import { RecordFollowUps } from "@/components/follow-ups/RecordFollowUps";
 import { RecordFileDrop } from "@/components/files/RecordFileDrop";
@@ -113,6 +114,7 @@ export function DealOverview({
             </Detail>
           </dl>
         </ContentSurface>
+        <DealEngagementCard dealId={deal.id} />
         {canViewLeads ? <DealLead dealId={deal.id} /> : null}
         <ContentSurface
           aria-labelledby="deal-stage-history"

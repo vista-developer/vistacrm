@@ -76,6 +76,7 @@ const MSG_LAST_SUPER_ADMIN =
   'The company must keep at least one active Super Admin.';
 const MSG_NO_LIST_ACCESS = "You don't have access to this list";
 const MSG_ASSIGNEE_INVALID = 'Choose an active person you can assign these to';
+const MSG_WORK_ASSIGNEE_INVALID = 'Choose someone who can sign in';
 const MSG_CANNOT_OPEN =
   "This person can't open this record. Choose someone else, or reassign the record first";
 const MSG_SAVE_FAILED = 'Failed to save user';
@@ -441,6 +442,30 @@ export class UsersService {
       ))
     ) {
       throw fieldError(field, MSG_ASSIGNEE_INVALID);
+    }
+  }
+
+  /**
+   * Onboarding (plan 21, 5.6): share-locks the people named as who does a
+   * client's service and checks they are active in this company, so nobody is
+   * given work at the moment they are deactivated. 400 on `field` otherwise,
+   * with one message, so nothing leaks.
+   */
+  async lockActiveForWork(
+    tx: Pick<Prisma.TransactionClient, '$queryRaw'>,
+    companyId: string,
+    ids: readonly string[],
+    field = 'services',
+  ): Promise<void> {
+    if (ids.length === 0) return;
+    const sorted = [...new Set(ids)].sort();
+    const rows = await tx.$queryRaw<{ id: string }[]>`
+      SELECT "id"::text AS "id" FROM "User"
+      WHERE "companyId" = ${companyId}::uuid AND "isActive"
+        AND "id" IN (${Prisma.join(sorted.map((id) => Prisma.sql`${id}::uuid`))})
+      ORDER BY "id" FOR SHARE`;
+    if (rows.length !== sorted.length) {
+      throw fieldError(field, MSG_WORK_ASSIGNEE_INVALID);
     }
   }
 

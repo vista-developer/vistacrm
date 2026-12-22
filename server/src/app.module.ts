@@ -23,6 +23,8 @@ import { LeadsModule } from './leads/leads.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { OnlinePaymentsModule } from './online-payments/online-payments.module';
 import { RemindersModule } from './reminders/reminders.module';
+import { BillingModule } from './billing/billing.module';
+import { ClientsModule } from './clients/clients.module';
 import { OwnershipModule } from './ownership/ownership.module';
 import { PipelinesModule } from './pipelines/pipelines.module';
 import { PrismaModule } from './prisma/prisma.module';
@@ -59,6 +61,8 @@ import { UsersModule } from './users/users.module';
     OwnershipModule,
     NotificationsModule,
     RemindersModule,
+    BillingModule,
+    ClientsModule,
   ],
   controllers: [AppController],
   providers: [

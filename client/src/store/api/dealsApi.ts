@@ -123,6 +123,7 @@ export const dealsApi = baseApi.injectEndpoints({
       // A failed move may mean the stages changed under the board, so the options refetch too.
       invalidatesTags: (_result, error, { id }) => [
         { type: "Deal", id },
+        { type: "Engagement", id: `deal-${id}` },
         DEAL_LIST,
         { type: "DealStageHistory", id },
         ...(error ? [{ type: "Pipeline", id: "OPTIONS" } as const] : []),
@@ -141,6 +142,7 @@ export const dealsApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: (_result, _error, id) => [
         { type: "Deal", id },
+        { type: "Engagement", id: `deal-${id}` },
         DEAL_LIST,
         OWNED,
         "FollowUp",
@@ -155,6 +157,7 @@ export const dealsApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: (_result, _error, id) => [
         { type: "Deal", id },
+        { type: "Engagement", id: `deal-${id}` },
         DEAL_LIST,
         OWNED,
         "FollowUp",

@@ -3793,11 +3793,181 @@ Last updated: 2026-12-22
 
 **Pattern notes:** The first-payment proforma of an accepted quotation: its number, state and how the automatic job went. The automatic line is hidden once the first payment is paid. It renders nothing when there is neither a proforma nor a job. The "Create proforma" button is in the quotation header, not here.
 
+### OnboardingWizard
+
+Files: `client/src/components/billing/OnboardingWizard.tsx` (steps: `OnboardingCompanyStep.tsx`, `OnboardingBillingStep.tsx`, `OnboardingServicesStep.tsx`, `OnboardingReviewStep.tsx`; state and validation in `onboarding-state.ts`)
+Last updated: 2026-12-22
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Side `Sheet`; footer `SheetFooter flex-row justify-end border-t` |
+| Primary text | Step headings `text-sm font-medium` (review section titles) and `text-base font-semibold` (company name) |
+| Secondary text | Hints `text-sm text-muted-foreground`; read-only facts in `dl` |
+| Spacing | Body `flex-1 overflow-y-auto px-6 pb-6`; steps `grid gap-6`; fields `Field gap-1.5` |
+| Interactive states | Back and Next in the footer; review "Change" is `Button variant="ghost" size="sm"` with an `sr-only` target name; contacts are checkboxes in a `fieldset` |
+| Feedback | Errors in an `aria-live="polite"` region as `Alert variant="destructive"` or `FieldError role="alert"`; progress text as `AlertDescription role="status"` |
+| Accent | None |
+
+**Pattern notes:** Four steps: Company → Billing (read-only, from the accepted quotation) → Services → Review. A validation error jumps to the step it belongs to (`ERROR_STEP`). The Billing step never edits amounts, currency, VAT or interval. Use this wizard for the set-up of a client only; keep the step rules in `onboarding-state.ts`, not in the steps.
+
+### EngagementStatusBadge
+
+Files: `client/src/components/billing/EngagementStatusBadge.tsx`
+Last updated: 2026-12-22
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `Badge`, `w-fit`; PENDING and ACTIVE solid, PAUSED and ENDED `variant="secondary"` |
+| Primary text | Label from `ENGAGEMENT_STATUS_LABEL`; PENDING `text-lead-foreground`, ACTIVE `text-stage-foreground` |
+| Secondary text | None |
+| Spacing | Icon as `data-icon="inline-start"` |
+| Interactive states | None (display only) |
+| Feedback | Status is text plus icon, so colour is not the only signal |
+| Accent | PENDING `bg-lead-atc`; ACTIVE `bg-stage-won` |
+
+**Pattern notes:** Solid tones with white or token text, as the proforma and client badges. Icons are Hugeicons and `aria-hidden`.
+
+### ClientStatusBadge
+
+Files: `client/src/components/clients/ClientStatusBadge.tsx` (labels in `client/src/lib/engagements.ts`)
+Last updated: 2026-12-22
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `Badge`, `w-fit`; SETTING_UP, ACTIVE and CHURNED solid; PAUSED `variant="secondary"` |
+| Primary text | `CLIENT_STATUS_LABEL`; SETTING_UP "Waiting for first payment" |
+| Secondary text | None |
+| Spacing | Icon as `data-icon="inline-start"` |
+| Interactive states | None (display only) |
+| Feedback | Text plus icon (Clock, Checkmark, Pause, Cancel) |
+| Accent | SETTING_UP `bg-lead-atc text-lead-foreground`; ACTIVE `bg-stage-won text-stage-foreground`; PAUSED secondary; CHURNED `bg-stage-lost text-stage-foreground` |
+
+**Pattern notes:** Same tones and rules as `EngagementStatusBadge`. Use it for any client status display; do not add status colours in the page.
+
+### EngagementPanel
+
+Files: `client/src/components/billing/EngagementPanel.tsx` (the Engagement tab of `/clients/[id]`)
+Last updated: 2026-12-22
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Plain `section`s inside the tab; no nested card |
+| Primary text | Title `text-lg font-semibold tracking-tight` (deal name); section headings `h3 text-sm font-medium` ("First period", "Services", "Bills go to") |
+| Secondary text | `text-muted-foreground` for empty states ("No proforma yet", "Until stopped", "No end date") |
+| Spacing | Root `grid min-w-0 gap-5`; facts `dl grid-cols-2 gap-x-6 gap-y-4 lg:grid-cols-4`; header `flex flex-wrap justify-between gap-3` |
+| Interactive states | Action buttons `variant="outline"` in a `flex flex-wrap gap-2`; links `underline-offset-4 hover:underline` |
+| Feedback | `EngagementStatusBadge` at the top; `ProformaStatusBadge` per cycle; warning icon `Alert02Icon` beside a period (what it flags is not recorded here; see the file) |
+| Accent | None beyond the badges |
+
+**Pattern notes:** Read view of one engagement. Long text uses `wrap-anywhere`. Cancelling goes through `CancelSetupDialog`, not inline.
+
+### CancelSetupDialog
+
+Files: `client/src/components/billing/CancelSetupDialog.tsx`
+Last updated: 2026-12-22
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn dialog (default content) |
+| Primary text | Dialog title for cancelling the set-up |
+| Secondary text | Plain description of what is removed and what stays (the quotation, the deal) |
+| Spacing | Default header and footer |
+| Interactive states | Confirm is `variant="destructive"`; Cancel closes without a change |
+| Feedback | Errors in an `aria-live="polite"` region as `Alert variant="destructive"` with `AlertDescription role="alert"` |
+| Accent | Destructive confirm only |
+
+**Pattern notes:** Show the server's message for a refused cancel; do not re-decide the rule in the client. The rules themselves are in the server (`server/src/billing/`).
+
+### DealEngagementCard
+
+Files: `client/src/components/billing/DealEngagementCard.tsx` (on the deal Overview)
+Last updated: 2026-12-22
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `section` labelled by `deal-engagement-heading`, `grid min-w-0 gap-3` (no card border of its own) |
+| Primary text | `h3` `text-sm font-medium` |
+| Secondary text | `text-sm text-muted-foreground` for the no-set-up text; facts in `dl grid-cols-2 gap-x-6 gap-y-3` |
+| Spacing | `gap-3` between parts |
+| Interactive states | `variant="outline"` buttons |
+| Feedback | Loading as `Skeleton h-16` in `aria-busy` region; errors as `Alert variant="destructive"` |
+| Accent | `EngagementStatusBadge` |
+
+**Pattern notes:** The deal's view of its set-up. "Open client" can lead to "Client not found" for a reader who sees the deal but not the company (open, left as is in feature 21).
+
+### SetUpClientButton and DealSetUpAction
+
+Files: `client/src/components/billing/SetUpClientButton.tsx` (exports `SetUpClientButton` and `DealSetUpAction`)
+Last updated: 2026-12-22
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `Button` |
+| Primary text | Button label "Set up client" |
+| Secondary text | Not recorded for this entry; see the file |
+| Spacing | Not recorded for this entry; see the file |
+| Interactive states | Hidden without contact access (NO_CONTACT_ACCESS, per feature 21) |
+| Feedback | Not recorded for this entry; see the file |
+| Accent | Not recorded for this entry; see the file |
+
+**Pattern notes:** `DealSetUpAction` is the deal-page version and takes only `dealId`. The button does not decide whether set-up is allowed; the server does (blockers in `ONBOARDING_BLOCKER_TEXT`).
+
+### onboarding-state helper
+
+Files: `client/src/components/billing/onboarding-state.ts` (pure functions; the labels come from `client/src/lib/engagements.ts`)
+Last updated: 2026-12-22
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Not a visual pattern |
+| Primary text | Not a visual pattern |
+| Secondary text | Error messages `MSG_*` constants |
+| Spacing | Not a visual pattern |
+| Interactive states | Not a visual pattern |
+| Feedback | `validateValues`, `firstErrorStep` (jumps to the first step with an error) |
+| Accent | Not a visual pattern |
+
+**Pattern notes:** Holds `STEPS`, the wizard types, validation, `chosenServices`, `toCreateRequest`, `toUpdateRequest` and `isDirty`. Keep wizard rules here so the steps and tests use one copy.
+
+### ClientTable
+
+Files: `client/src/components/clients/ClientTable.tsx` (list of `/clients`)
+Last updated: 2026-12-22
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Not recorded for this entry; see the file |
+| Primary text | Not recorded for this entry; see the file |
+| Secondary text | Not recorded for this entry; see the file |
+| Spacing | Not recorded for this entry; see the file |
+| Interactive states | Not recorded for this entry; see the file |
+| Feedback | `ClientStatusBadge` per row; SETTING_UP shows "Waiting for first payment" |
+| Accent | Badge tones from `ClientStatusBadge` |
+
+**Pattern notes:** `/clients` lists onboarded accounts (ACTIVE, PAUSED, CHURNED) and companies with a set-up (SETTING_UP, shown as "Waiting for first payment").
+
+### Horizontal-scroll tab strip (record detail pages)
+
+Files: `client/src/components/accounts/AccountDetailView.tsx` (the company page, where it was first used); `client/src/components/deals/DealDetailView.tsx` (the same wrapper, added in feature 21)
+Last updated: 2026-12-22
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None (wrapper only) |
+| Primary text | Tabs inherit `TabsList` / `TabsTrigger` |
+| Secondary text | Inherited |
+| Spacing | Wrapper `-m-1 max-w-[calc(100%+0.5rem)] overflow-x-auto overflow-y-hidden p-1 [scrollbar-width:none]` |
+| Interactive states | Tabs inherit; the strip scrolls sideways, never the page |
+| Feedback | None |
+| Accent | None |
+
+**Pattern notes:** Wrap any `TabsList` on a record page with more tabs than fit a phone, so the strip scrolls and the page itself does not scroll sideways. Copy the wrapper as is.
+
 ## Planned patterns (register when built)
 
 - `StatusBadge` — maps lead/deal/task state to `status-*` tokens
 - `QuickLogDialog` — log call / meeting / note + optional follow-up task
 - `KpiCard`, `FunnelChart`, `ForecastChart`
-- `OnboardingWizard` — billing mode, interval, services
 - `BillingCycleTable`, `RecordPaymentDialog`, `AttachTaxInvoiceDialog`
+- `ServiceCycleBoard`
 - `ServiceCycleBoard`

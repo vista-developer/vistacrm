@@ -7,6 +7,7 @@ import { PipelinesModule } from '../pipelines/pipelines.module';
 import { SettingsModule } from '../settings/settings.module';
 import { TagsModule } from '../tags/tags.module';
 import { UsersModule } from '../users/users.module';
+import { DealCloseGuardRegistry } from './deal-close-guard.registry';
 import { DealsController } from './deals.controller';
 import { DealsService } from './deals.service';
 
@@ -23,7 +24,7 @@ import { DealsService } from './deals.service';
     CatalogModule,
   ],
   controllers: [DealsController],
-  providers: [DealsService],
-  exports: [DealsService],
+  providers: [DealsService, DealCloseGuardRegistry],
+  exports: [DealsService, DealCloseGuardRegistry],
 })
 export class DealsModule {}

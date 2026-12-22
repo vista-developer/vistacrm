@@ -120,6 +120,11 @@ export const CONTACT_TAGS_MAX = 10;
 export const CONTACT_DUPLICATES_MAX = 5;
 export const CONTACT_SEARCH_MAX_WORDS = 5;
 
+/** Onboarding and engagements (plan 21, 5.13). */
+export const ONBOARDING_START_RANGE_DAYS = 365;
+export const ENGAGEMENT_BILLING_CONTACTS_MAX = 20;
+export const ENGAGEMENT_SERVICES_MAX = 50;
+
 /** Ownership changes (plan 08). */
 export const REASSIGN_MAX_RECORDS = 100;
 export const HANDOVER_BATCH_SIZE = 500;
