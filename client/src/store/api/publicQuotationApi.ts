@@ -54,12 +54,14 @@ export const publicQuotationApi = baseApi.injectEndpoints({
       invalidatesTags: [PUBLIC],
     }),
     /**
-     * Opens a Stripe Checkout page: returns `{ url }` for the browser to go to. Refreshes the page's
-     * answer on an error, so a state that changed (paid, being confirmed, no longer open) shows.
+     * The address of the proforma's page, made on the client's click. It holds a token, so it must
+     * never be kept: always start it with `initiate(undefined, { track: false })`, check it with
+     * `lib/proforma-link`, go there, and let it go out of scope. Writes nothing. Refreshes the
+     * page's answer on an error (409: not ready yet), so the next step shows what is true now.
      */
-    startPublicCheckout: builder.mutation<{ url: string }, void>({
+    openPublicProforma: builder.mutation<{ url: string }, void>({
       query: () =>
-        publicRequest("/public/quotation/checkout", { method: "POST", body: {} }),
+        publicRequest("/public/quotation/proforma", { method: "POST", body: {} }),
       invalidatesTags: (_result, error) => (error ? [PUBLIC] : []),
     }),
     /** A mutation so nothing is cached: it returns an object URL. Use `initiate(arg, { track: false })`. */
@@ -76,5 +78,4 @@ export const {
   useGetPublicQuotationQuery,
   useGetPublicQuotationDocumentQuery,
   useAcceptPublicQuotationMutation,
-  useStartPublicCheckoutMutation,
 } = publicQuotationApi;

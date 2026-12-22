@@ -1526,8 +1526,6 @@ export type QuotationOnline = {
     url: string | null;
     createdAt: string;
     firstOpenedAt: string | null;
-    /** The client may pay online (feature 19b, part B). */
-    allowPayment: boolean;
   } | null;
   signature: {
     name: string;
@@ -1540,10 +1538,8 @@ export type QuotationOnline = {
     uploadedBy: QuotationPerson;
     uploadedAt: string;
   } | null;
-  /** The company's online payment setup. Nothing about payment shows when OFF, except recorded payments. */
-  gateway: OnlinePaymentGateway;
-  /** Newest first. */
-  payments: QuotationPayment[];
+  /** Payments taken through the quotation before feature 20. Newest first; usually empty. */
+  payments: DocumentPayment[];
 };
 
 export type OnlinePaymentGateway = "OFF" | "TEST" | "LIVE";
@@ -1560,8 +1556,8 @@ export type QuotationPaymentIssue =
   | "DUPLICATE"
   | "DEAL_CLOSED";
 
-/** One payment attempt on a quotation (feature 19b, part B). Money is a string. */
-export type QuotationPayment = {
+/** One payment attempt on a quotation or a proforma (feature 19b, feature 20). Money is a string. */
+export type DocumentPayment = {
   id: string;
   status: QuotationPaymentStatus;
   testMode: boolean;
@@ -1576,12 +1572,22 @@ export type QuotationPayment = {
   paidAt: string | null;
 };
 
-export type PublicPayment = {
-  /** AFTER_ACCEPT: payment is offered once the quotation is accepted. */
-  state: "OFF" | "AFTER_ACCEPT" | "READY" | "PROCESSING" | "PAID";
-  testMode: boolean;
-  paidAt: string | null;
-};
+/** What /q offers after the client accepts (feature 20, section 4.6). */
+export type PublicNextStep =
+  | { state: "NONE" }
+  | { state: "AFTER_ACCEPT" }
+  | { state: "PREPARING" }
+  | {
+      state: "READY";
+      number: string;
+      /** YYYY-MM-DD. */
+      dueOn: string;
+      canPayOnline: boolean;
+      testMode: boolean;
+    }
+  | { state: "CONTACT" }
+  | { state: "PROCESSING"; testMode: boolean }
+  | { state: "PAID"; testMode: boolean; paidOn: string | null };
 
 export type PublicSeller = {
   name: string;
@@ -1628,7 +1634,7 @@ export type PublicQuotationShown = {
   acceptedAt: string | null;
   signedBy: string | null;
   canDownloadSigned: boolean;
-  payment: PublicPayment;
+  payment: PublicNextStep;
 };
 
 export type AcceptPublicQuotationRequest = {
@@ -1662,6 +1668,19 @@ export type QuotationDetail = QuotationListItem & {
   /** Who decided it: a signed-in person, or the client on the public page. */
   decidedVia: QuotationDecisionChannel | null;
   online: QuotationOnline;
+  /** Only while ACCEPTED, else null (feature 20, section 4.6). */
+  firstPayment: {
+    /** The live first-payment proforma of the deal, whatever it was made from. */
+    proforma: {
+      /** Null without PROFORMAS view in scope. */
+      id: string | null;
+      number: string;
+      state: ProformaState;
+      testMode: boolean;
+    } | null;
+    /** The automatic job of this quotation. Null: none. */
+    automatic: AutoProformaView | null;
+  } | null;
   /** A send lease is active. */
   sending: boolean;
   /** For If-Match. */
@@ -1680,8 +1699,6 @@ export type QuotationDetail = QuotationListItem & {
     link: boolean;
     /** Add or replace the signed paper copy (accepted by staff only). */
     addSignedCopy: boolean;
-    /** Turn online payment on or off for this link. */
-    togglePayment: boolean;
   };
 };
 
@@ -1708,10 +1725,6 @@ export type QuotationSendOptions = {
   senderEmail: string;
   /** The sender may include the online link in the email. */
   canLink: boolean;
-  /** The company's online payment setup. */
-  onlinePayment: OnlinePaymentGateway;
-  /** Where the "Let the client pay online" switch starts: the last choice for this version. */
-  allowPayment: boolean;
 };
 
 export type QuotationResetEvery = "YEAR" | "MONTH" | "NEVER";
@@ -1848,8 +1861,6 @@ export type SendQuotationRequest = {
   copyMe?: boolean;
   /** Default true on the server. */
   includeLink?: boolean;
-  /** Default true on the server. */
-  allowPayment?: boolean;
 };
 
 export type DecideQuotationRequest = {
@@ -2089,9 +2100,14 @@ export type ProformaDetail = ProformaListItem & {
     total: string;
     canOpen: boolean;
   } | null;
-  createdBy: QuotationPerson;
+  /** Null: made by the system after the client accepted online. */
+  createdBy: QuotationPerson | null;
+  /** Null on a draft, and on one the system issued. */
   sentBy: QuotationPerson | null;
+  /** True also when the automatic email went out. */
   sentByEmail: boolean | null;
+  /** How the automatic first proforma went. Null when a person made it. */
+  automatic: AutoProformaView | null;
   cancelled: { at: string; by: QuotationPerson } | null;
   paidByHand: {
     on: string;
@@ -2111,21 +2127,31 @@ export type ProformaDetail = ProformaListItem & {
     markPaid: boolean;
     clearPaid: boolean;
     download: boolean;
-    /** Part B; false in Part A. */
+    /** Make, replace or turn off the online link. */
     link: boolean;
     togglePayment: boolean;
   };
-  /** Part B. In Part A: gateway OFF, no link, no payments. */
   online: {
     gateway: OnlinePaymentGateway;
     link: {
+      /** Null without PROFORMAS send. */
       url: string | null;
       createdAt: string;
       firstOpenedAt: string | null;
       allowPayment: boolean;
     } | null;
-    payments: QuotationPayment[];
+    /** False: the amount or currency can't be taken online, whatever the switch says. */
+    canPayAmount: boolean;
+    /** Newest first. */
+    payments: DocumentPayment[];
   };
+};
+
+export type AutoProformaView = {
+  status: "PENDING" | "DONE" | "NEEDS_ATTENTION";
+  /** Staff words for the reason. Null while pending and when all went well. */
+  message: string | null;
+  emailedAt: string | null;
 };
 
 export type DealProformas = {
@@ -2151,12 +2177,64 @@ export type DealProformas = {
   };
 };
 
-export type ProformaSendOptions = QuotationSendOptions;
+export type ProformaSendOptions = QuotationSendOptions & {
+  /** OFF also when this amount or currency can't be taken online. */
+  onlinePayment: OnlinePaymentGateway;
+  allowPayment: boolean;
+};
+
+export type UpdateProformaLinkRequest = { allowPayment: boolean };
+
+export type PublicProformaBank = {
+  accountName: string;
+  bankName: string;
+  iban: string;
+  accountNumber: string | null;
+  branch: string | null;
+  swift: string | null;
+};
+
+/** What the client sees on /p. No id of any record is ever in it. */
+export type PublicProforma = PublicProformaOpen | PublicProformaEnded;
+
+export type PublicProformaOpen = {
+  state: "OPEN";
+  number: string;
+  seller: PublicSeller;
+  clientName: string;
+  /** YYYY-MM-DD. */
+  issuedOn: string;
+  dueOn: string;
+  overdue: boolean;
+  /** "First month", "1 Jan 2027 to 31 Jan 2027"; null for one-time work. */
+  periodText: string | null;
+  currency: string;
+  subtotal: string;
+  vatAmount: string;
+  total: string;
+  vatRate: string;
+  lines: PublicQuotationLine[];
+  /** As frozen in the document. Null: none printed. */
+  bank: PublicProformaBank | null;
+  payment: {
+    state: "OFF" | "READY" | "PROCESSING" | "PAID";
+    testMode: boolean;
+    paidOn: string | null;
+  };
+};
+
+export type PublicProformaEnded = {
+  state: "CANCELLED" | "CLOSED";
+  number: string;
+  seller: PublicSeller;
+};
 
 export type CompanyBankDetails = {
   accountName: string;
   bankName: string;
   iban: string;
+  accountNumber: string | null;
+  branch: string | null;
   swift: string | null;
 };
 
@@ -2237,6 +2315,10 @@ export type SendProformaRequest = {
   subject: string;
   message: string;
   copyMe?: boolean;
+  /** Default true on the server. */
+  includeLink?: boolean;
+  /** Unchanged on the server when omitted. */
+  allowPayment?: boolean;
 };
 
 export type MarkProformaPaidRequest = {

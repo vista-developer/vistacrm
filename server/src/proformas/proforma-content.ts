@@ -27,6 +27,8 @@ export type ProformaContent = {
     accountName: string;
     bankName: string;
     iban: string;
+    accountNumber: string | null;
+    branch: string | null;
     swift: string | null;
   } | null;
   /** YYYY-MM-DD, company calendar. */
@@ -150,7 +152,18 @@ export function readProformaContent(value: unknown): ProformaContent | null {
   if (bank !== null) {
     if (
       !isRecord(bank) ||
-      !exactKeys(bank, ['accountName', 'bankName', 'iban', 'swift'])
+      // Proformas issued before account number and branch existed have neither.
+      !(
+        exactKeys(bank, ['accountName', 'bankName', 'iban', 'swift']) ||
+        exactKeys(bank, [
+          'accountName',
+          'bankName',
+          'iban',
+          'accountNumber',
+          'branch',
+          'swift',
+        ])
+      )
     ) {
       return null;
     }
@@ -158,15 +171,20 @@ export function readProformaContent(value: unknown): ProformaContent | null {
     const bankName = bank['bankName'];
     const iban = bank['iban'];
     const swift = textOrNull(bank['swift'], 11);
+    const accountNumber =
+      'accountNumber' in bank ? textOrNull(bank['accountNumber'], 34) : null;
+    const branch = 'branch' in bank ? textOrNull(bank['branch'], 120) : null;
     if (
       typeof accountName !== 'string' ||
       typeof bankName !== 'string' ||
       typeof iban !== 'string' ||
-      swift === undefined
+      swift === undefined ||
+      accountNumber === undefined ||
+      branch === undefined
     ) {
       return null;
     }
-    readBank = { accountName, bankName, iban, swift };
+    readBank = { accountName, bankName, iban, accountNumber, branch, swift };
   }
   return {
     schema: 1,

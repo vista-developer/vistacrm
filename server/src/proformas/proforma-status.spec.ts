@@ -125,10 +125,25 @@ describe('proformaActions', () => {
     expect(a.download).toBe(true);
   });
 
-  it('keeps Part B actions off', () => {
-    const a = proformaActions(facts(), ALL);
-    expect(a.link).toBe(false);
-    expect(a.togglePayment).toBe(false);
+  it('offers the link on a sent proforma, and the payment switch only with a link and a gateway', () => {
+    expect(proformaActions(facts(), ALL).link).toBe(true);
+    expect(proformaActions(facts(), ALL).togglePayment).toBe(false);
+    expect(
+      proformaActions(facts(), ALL, { hasLink: true, gateway: 'TEST' })
+        .togglePayment,
+    ).toBe(true);
+    expect(
+      proformaActions(facts(), ALL, { hasLink: true, gateway: 'OFF' })
+        .togglePayment,
+    ).toBe(false);
+    expect(
+      proformaActions(facts(), ALL, { hasLink: false, gateway: 'LIVE' })
+        .togglePayment,
+    ).toBe(false);
+    expect(
+      proformaActions(facts({ status: 'DRAFT', state: 'DRAFT' }), ALL).link,
+    ).toBe(false);
+    expect(proformaActions(facts(), { ...ALL, send: false }).link).toBe(false);
   });
 
   it('follows the deal: archived blocks edits, lost blocks sending', () => {

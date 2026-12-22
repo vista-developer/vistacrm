@@ -1,16 +1,10 @@
 import type {
-  BillingInterval,
   QuotationPaymentIssue,
   QuotationPaymentStatus,
 } from "@/types";
 
-/** "for the first month": the quotation link takes the first period only (later ones are invoiced). */
-export const FIRST_PERIOD_WORDS: Record<BillingInterval, string | null> = {
-  ONE_TIME: null,
-  MONTHLY: "for the first month",
-  QUARTERLY: "for the first quarter",
-  YEARLY: "for the first year",
-};
+/** The kind of document a payment attempt belongs to, for staff wording. */
+export type PaymentDocumentWord = "quotation" | "proforma";
 
 /** Staff wording for one payment attempt. */
 export const PAYMENT_STATUS_LABEL: Record<QuotationPaymentStatus, string> = {
@@ -22,13 +16,21 @@ export const PAYMENT_STATUS_LABEL: Record<QuotationPaymentStatus, string> = {
 };
 
 /** What to tell staff when a payment needs a person to look at it. */
-export const PAYMENT_ISSUE_TEXT: Record<QuotationPaymentIssue, string> = {
-  DUPLICATE: "Two payments arrived for this quotation. Check them in Stripe.",
-  AMOUNT_MISMATCH:
-    "The amount received is not the amount of the quotation. Check it in Stripe.",
-  DEAL_CLOSED:
-    "This payment arrived after the deal was closed. Check it in Stripe.",
-};
+export function paymentIssueText(
+  issue: QuotationPaymentIssue,
+  word: PaymentDocumentWord,
+): string {
+  switch (issue) {
+    case "DUPLICATE":
+      return `This payment arrived after the ${word} was already paid. Check it in Stripe.`;
+    case "AMOUNT_MISMATCH":
+      return `The amount received is not the amount of the ${word}. Check it in Stripe.`;
+    case "DEAL_CLOSED":
+      return word === "proforma"
+        ? "This payment arrived after the proforma was cancelled or the deal was closed. Check it in Stripe."
+        : "This payment arrived after the deal was closed. Check it in Stripe.";
+  }
+}
 
 /** Attempts that never took money; they sit behind "Show earlier attempts". */
 export function isUnpaidAttempt(status: QuotationPaymentStatus): boolean {

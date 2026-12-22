@@ -16,6 +16,7 @@ import type {
   SaveCompanyBankRequest,
   SaveProformaSettingsRequest,
   SendProformaRequest,
+  UpdateProformaLinkRequest,
   UpdateProformaRequest,
 } from "@/types";
 
@@ -32,19 +33,28 @@ const CATALOG_USAGE = [
   { type: "ServicePackage", id: "LIST" } as const,
 ];
 
-/** Every write that changes what a proforma holds. The send dialog's options (subject, message) follow it. */
-function afterChange(id: string, dealId: string) {
+/** The source quotation's "Proforma" block (its first-payment line) follows every proforma write. */
+function sourceQuotation(quotationId: string | null | undefined) {
+  return quotationId ? [{ type: "Quotation" as const, id: quotationId }] : [];
+}
+
+/**
+ * Every write that changes what a proforma holds. The send dialog's options (subject, message)
+ * follow it. `quotationId` is the source quotation, when there is one.
+ */
+function afterChange(id: string, dealId: string, quotationId?: string | null) {
   return [
     { type: "Proforma" as const, id },
     { type: "Proforma" as const, id: `SEND-${id}` },
     LIST,
     dealTag(dealId),
     ...CATALOG_USAGE,
+    ...sourceQuotation(quotationId),
   ];
 }
 
 /** The deal's timeline and the bell, which a send writes to. */
-function afterSend(id: string, dealId: string) {
+function afterSend(id: string, dealId: string, quotationId?: string | null) {
   return [
     { type: "Proforma" as const, id },
     { type: "Proforma" as const, id: `SEND-${id}` },
@@ -52,6 +62,7 @@ function afterSend(id: string, dealId: string) {
     dealTag(dealId),
     { type: "Activity" as const, id: `DEALS:${dealId}` },
     "Notification" as const,
+    ...sourceQuotation(quotationId),
   ];
 }
 
@@ -61,7 +72,17 @@ function afterState(id: string, dealId: string, quotationId: string | null) {
     { type: "Proforma" as const, id },
     LIST,
     dealTag(dealId),
-    ...(quotationId ? [{ type: "Quotation" as const, id: quotationId }] : []),
+    ...sourceQuotation(quotationId),
+  ];
+}
+
+/** The link and the payment switch change the send options and the source quotation's block. */
+function afterLink(id: string, dealId: string, quotationId: string | null) {
+  return [
+    { type: "Proforma" as const, id },
+    { type: "Proforma" as const, id: `SEND-${id}` },
+    dealTag(dealId),
+    ...sourceQuotation(quotationId),
   ];
 }
 
@@ -133,11 +154,12 @@ export const proformasApi = baseApi.injectEndpoints({
         method: "POST",
         body,
       }),
-      invalidatesTags: (_result, _error, { dealId }) => [
+      invalidatesTags: (result, _error, { dealId }) => [
         LIST,
         dealTag(dealId),
         PROFORMAS_SETTING,
         ...CATALOG_USAGE,
+        ...sourceQuotation(result?.quotation?.id),
       ],
     }),
     updateProforma: builder.mutation<
@@ -157,20 +179,20 @@ export const proformasApi = baseApi.injectEndpoints({
         body,
       }),
       onQueryStarted: showSaved,
-      invalidatesTags: (_result, error, { id, dealId }) =>
-        error ? [] : afterChange(id, dealId),
+      invalidatesTags: (result, error, { id, dealId }) =>
+        error ? [] : afterChange(id, dealId, result?.quotation?.id),
     }),
     deleteProforma: builder.mutation<
       { id: string },
-      { id: string; dealId: string }
+      { id: string; dealId: string; quotationId: string | null }
     >({
       query: ({ id }) => ({
         url: `/proformas/${id}`,
         method: "DELETE",
         body: {},
       }),
-      invalidatesTags: (_result, error, { id, dealId }) =>
-        error ? [] : afterChange(id, dealId),
+      invalidatesTags: (_result, error, { id, dealId, quotationId }) =>
+        error ? [] : afterChange(id, dealId, quotationId),
     }),
     sendProforma: builder.mutation<
       ProformaDetail,
@@ -188,8 +210,10 @@ export const proformasApi = baseApi.injectEndpoints({
         body,
       }),
       onQueryStarted: showSaved,
-      invalidatesTags: (_result, error, { id, dealId }) =>
-        error ? [{ type: "Proforma" as const, id }] : afterSend(id, dealId),
+      invalidatesTags: (result, error, { id, dealId }) =>
+        error
+          ? [{ type: "Proforma" as const, id }]
+          : afterSend(id, dealId, result?.quotation?.id),
     }),
     markProformaSent: builder.mutation<
       ProformaDetail,
@@ -202,8 +226,10 @@ export const proformasApi = baseApi.injectEndpoints({
         body: {},
       }),
       onQueryStarted: showSaved,
-      invalidatesTags: (_result, error, { id, dealId }) =>
-        error ? [{ type: "Proforma" as const, id }] : afterSend(id, dealId),
+      invalidatesTags: (result, error, { id, dealId }) =>
+        error
+          ? [{ type: "Proforma" as const, id }]
+          : afterSend(id, dealId, result?.quotation?.id),
     }),
     cancelProforma: builder.mutation<
       ProformaDetail,
@@ -248,6 +274,49 @@ export const proformasApi = baseApi.injectEndpoints({
       onQueryStarted: showSaved,
       invalidatesTags: (_result, error, { id, dealId, quotationId }) =>
         error ? [] : afterState(id, dealId, quotationId),
+    }),
+    /** Makes the online link of a sent proforma, or replaces the active one (the old address stops working). */
+    createProformaLink: builder.mutation<
+      ProformaDetail,
+      { id: string; dealId: string; quotationId: string | null }
+    >({
+      query: ({ id }) => ({
+        url: `/proformas/${id}/link`,
+        method: "POST",
+        body: {},
+      }),
+      onQueryStarted: showSaved,
+      invalidatesTags: (_result, error, { id, dealId, quotationId }) =>
+        error ? [] : afterLink(id, dealId, quotationId),
+    }),
+    /** Turns online payment on or off for the active link. */
+    updateProformaLink: builder.mutation<
+      ProformaDetail,
+      {
+        id: string;
+        dealId: string;
+        quotationId: string | null;
+        body: UpdateProformaLinkRequest;
+      }
+    >({
+      query: ({ id, body }) => ({
+        url: `/proformas/${id}/link`,
+        method: "PATCH",
+        body,
+      }),
+      onQueryStarted: showSaved,
+      invalidatesTags: (_result, error, { id, dealId, quotationId }) =>
+        error ? [] : afterLink(id, dealId, quotationId),
+    }),
+    /** Safe to repeat. */
+    turnOffProformaLink: builder.mutation<
+      ProformaDetail,
+      { id: string; dealId: string; quotationId: string | null }
+    >({
+      query: ({ id }) => ({ url: `/proformas/${id}/link`, method: "DELETE" }),
+      onQueryStarted: showSaved,
+      invalidatesTags: (_result, error, { id, dealId, quotationId }) =>
+        error ? [] : afterLink(id, dealId, quotationId),
     }),
     /**
      * A mutation so nothing is cached: it returns an object URL for the PDF. Start it with
@@ -301,6 +370,9 @@ export const {
   useCancelProformaMutation,
   useMarkProformaPaidMutation,
   useClearProformaPaidMutation,
+  useCreateProformaLinkMutation,
+  useUpdateProformaLinkMutation,
+  useTurnOffProformaLinkMutation,
   useGetProformaSettingsQuery,
   useSaveProformaSettingsMutation,
   useGetCompanyBankQuery,

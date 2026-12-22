@@ -22,7 +22,7 @@ import { UsersModule } from '../users/users.module';
 import { CLIENT_URL } from '../auth/auth.tokens';
 import { validateEnv } from '../common/config/env';
 import { PublicThrottlerGuard } from '../common/guards/public-throttler.guard';
-import { LINK_SECRET } from './online/online.tokens';
+import { LINK_SECRET } from '../sales-documents/online.tokens';
 import { publicHeaders } from '../sales-documents/public-headers.middleware';
 import { PublicQuotationController } from './online/public-quotation.controller';
 import { PublicQuotationService } from './online/public-quotation.service';

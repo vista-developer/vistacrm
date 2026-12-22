@@ -10,7 +10,6 @@ import {
   ViewIcon,
 } from "@hugeicons/core-free-icons";
 import type { QuotationActions } from "@/components/quotations/useQuotationActions";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -20,8 +19,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { OnlinePaymentList } from "@/components/quotations/OnlinePaymentList";
-import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import {
   Tooltip,
   TooltipContent,
@@ -51,9 +48,6 @@ export function QuotationOnlineSection({
   const when = (at: string) => fullDateTime(at, zone);
   const locked = quotation.sending;
   const canDownload = signature !== null || signedFile !== null;
-  // Nothing about payment shows when the gateway is off, except payments already recorded.
-  const paymentOn = online.gateway !== "OFF";
-  const showPayment = (paymentOn && link !== null) || online.payments.length > 0;
 
   return (
     <section aria-label="Online link and signature" className="grid gap-5">
@@ -213,24 +207,10 @@ export function QuotationOnlineSection({
         ) : null}
       </div>
 
-      {showPayment ? (
+      {online.payments.length > 0 ? (
         <div className="grid gap-2">
-          <h3 className="text-sm font-medium">Online payment</h3>
-          {paymentOn && link && a.togglePayment ? (
-            <div className="flex flex-wrap items-center gap-3">
-              <Switch
-                id={`pay-${quotation.id}`}
-                checked={link.allowPayment}
-                disabled={locked || actions.updatingPayment}
-                onCheckedChange={(on) => void actions.setPayment(quotation, on)}
-              />
-              <Label htmlFor={`pay-${quotation.id}`}>Client can pay online</Label>
-              {online.gateway === "TEST" ? (
-                <Badge variant="outline">Test mode</Badge>
-              ) : null}
-            </div>
-          ) : null}
-          <OnlinePaymentList payments={online.payments} />
+          <h3 className="text-sm font-medium">Payments made through this quotation</h3>
+          <OnlinePaymentList payments={online.payments} word="quotation" />
         </div>
       ) : null}
     </section>

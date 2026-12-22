@@ -47,6 +47,35 @@ describe('IBAN', () => {
     ).toBeNull();
     expect(parseCompanyBank('x')).toBeNull();
   });
+
+  it('reads details saved before account number and branch existed', () => {
+    expect(
+      parseCompanyBank({
+        accountName: 'A',
+        bankName: 'B',
+        iban: 'AE070331234567890123456',
+        swift: null,
+      }),
+    ).toMatchObject({ accountNumber: null, branch: null });
+  });
+
+  it('keeps the account number and branch, and refuses a bad account number', () => {
+    const base = {
+      accountName: 'A',
+      bankName: 'B',
+      iban: 'AE070331234567890123456',
+      swift: null,
+    };
+    expect(
+      parseCompanyBank({
+        ...base,
+        accountNumber: '0331-2345 678',
+        branch: 'Dubai',
+      }),
+    ).toMatchObject({ accountNumber: '0331-2345 678', branch: 'Dubai' });
+    expect(parseCompanyBank({ ...base, accountNumber: '<x>' })).toBeNull();
+    expect(parseCompanyBank({ ...base, branch: '' })).toBeNull();
+  });
 });
 
 describe('proforma settings', () => {

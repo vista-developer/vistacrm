@@ -11,6 +11,8 @@ const BANK = {
   accountName: 'Vista <b>Accounts</b>',
   bankName: 'Bank & Co',
   iban: 'AE070331234567890123456',
+  accountNumber: '0331234567890',
+  branch: 'Dubai <Main>',
   swift: null,
 };
 
@@ -112,6 +114,8 @@ describe('proforma document', () => {
     expect(html).not.toContain('<b>Accounts</b>');
     expect(html).not.toContain('<script>alert(1)</script>');
     expect(html).toContain('Bank &amp; Co');
+    expect(html).toContain('Dubai &lt;Main&gt;');
+    expect(html).toContain('0331234567890');
   });
 
   it('marks a draft', () => {

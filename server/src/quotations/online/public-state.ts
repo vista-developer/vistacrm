@@ -29,7 +29,6 @@ export const MSG_LINK_INVALID = 'This link is not valid. Ask for a new one';
 export const MSG_ALREADY_ACCEPTED = 'This quotation is already accepted';
 export const MSG_CANNOT_ACCEPT =
   'This quotation can no longer be accepted. Contact us';
-export const MSG_NOT_ACCEPTED_YET = 'Accept the quotation first';
 export const MSG_NOT_SIGNED_ONLINE = 'There is no signed copy to download';
 
 const DAY_MS = 86_400_000;

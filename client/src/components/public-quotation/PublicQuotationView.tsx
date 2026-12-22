@@ -12,15 +12,14 @@ import {
 } from "@hugeicons/core-free-icons";
 import { toast } from "sonner";
 import { AcceptQuotationForm } from "@/components/public-quotation/AcceptQuotationForm";
-import { PayPanel } from "@/components/public-quotation/PayPanel";
-import { usePaymentCheck } from "@/components/public-quotation/usePaymentCheck";
-import { PublicNotice } from "@/components/public-quotation/PublicNotice";
+import { ProformaStep } from "@/components/public-quotation/ProformaStep";
+import { PublicNotice } from "@/components/public/PublicNotice";
 import {
   PublicQuotationSummary,
   type ShownQuotation,
 } from "@/components/public-quotation/PublicQuotationSummary";
 import { QuotationDocumentFrame } from "@/components/public-quotation/QuotationDocumentFrame";
-import { SellerContact } from "@/components/public-quotation/SellerContact";
+import { SellerContact } from "@/components/public/SellerContact";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { isApiError } from "@/lib/api-error";
@@ -49,14 +48,7 @@ type Session = {
   token: string | null;
   /** Cache key only (never the token): bumps when another link is opened in this tab. */
   link: number;
-  /** From the return page after Stripe: `?result=done` or `?result=cancelled`. */
-  result: "done" | "cancelled" | null;
 };
-
-function readResult(): Session["result"] {
-  const value = new URLSearchParams(window.location.search).get("result");
-  return value === "done" || value === "cancelled" ? value : null;
-}
 
 function PageSkeleton() {
   return (
@@ -122,11 +114,13 @@ function AcceptedBanner({
   focusOnShow,
   onDownloadSigned,
   downloading,
+  onRefresh,
 }: {
   quotation: ShownQuotation;
   focusOnShow: boolean;
   onDownloadSigned: () => void;
   downloading: boolean;
+  onRefresh: () => void;
 }) {
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -154,9 +148,13 @@ function AcceptedBanner({
           <p className="text-sm text-muted-foreground wrap-anywhere">
             {when ? `Accepted on ${when}` : "Accepted"}
             {quotation.signedBy ? ` by ${quotation.signedBy}.` : "."} Thank you.
-            We will be in touch about the next steps.
           </p>
         </div>
+        <ProformaStep
+          step={quotation.payment}
+          seller={quotation.seller}
+          onRefresh={onRefresh}
+        />
         {quotation.canDownloadSigned ? (
           <Button
             type="button"
@@ -188,14 +186,11 @@ export function PublicQuotationView() {
     // and strips the address bar, the second finds it in memory.
     const read = () => {
       const { token, fresh } = captureQuotationToken();
-      const result = readResult();
       setSession((previous) => {
         const link = (previous?.link ?? 0) + (fresh && previous ? 1 : 0);
-        return previous?.token === token &&
-          previous.link === link &&
-          previous.result === result
+        return previous?.token === token && previous.link === link
           ? previous
-          : { token, link, result };
+          : { token, link };
       });
     };
     read();
@@ -215,20 +210,12 @@ function OpenedQuotation({ session }: { session: Session }) {
   const [justAccepted, setJustAccepted] = useState(false);
   const [downloading, setDownloading] = useState<"pdf" | "signed" | null>(null);
   const busy = useRef(false);
+  // Back on the tab (also from the proforma page), the server is asked again.
   const { data, error, isFetching, refetch } = useGetPublicQuotationQuery(
     session.token ? session.link : skipToken,
+    { refetchOnFocus: true, refetchOnReconnect: true },
   );
-  const refreshPayment = useCallback(() => void refetch(), [refetch]);
-  const payState =
-    data && (data.state === "OPEN" || data.state === "ACCEPTED")
-      ? data.payment.state
-      : null;
-  // Only the server says "paid": after Stripe the page watches for up to a minute.
-  const check = usePaymentCheck({
-    returned: session.result === "done",
-    settled: payState === "PAID" || (data !== undefined && payState === null),
-    refresh: refreshPayment,
-  });
+  const refresh = useCallback(() => void refetch(), [refetch]);
 
   async function download(kind: "pdf" | "signed", number: string, version: number) {
     if (busy.current) return;
@@ -351,16 +338,7 @@ function OpenedQuotation({ session }: { session: Session }) {
           onDownloadSigned={() =>
             void download("signed", quotation.number, quotation.version)
           }
-        />
-      ) : null}
-
-      {accepted ? (
-        <PayPanel
-          quotation={quotation}
-          result={session.result}
-          checking={check.checking}
-          checkTimedOut={check.timedOut}
-          onRefresh={refreshPayment}
+          onRefresh={refresh}
         />
       ) : null}
 

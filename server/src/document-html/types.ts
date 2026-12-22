@@ -81,6 +81,8 @@ export type DocumentPayment = {
     accountName: string;
     bankName: string;
     iban: string;
+    accountNumber: string | null;
+    branch: string | null;
     swift: string | null;
   } | null;
   /** The document number the client quotes. */

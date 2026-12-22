@@ -85,6 +85,24 @@ export const FULL = {
     select: { id: true, number: true, version: true, total: true },
   },
   createdBy: { select: { id: true, name: true } },
+  links: {
+    where: { revokedAt: null },
+    take: 1,
+    select: {
+      id: true,
+      createdAt: true,
+      firstOpenedAt: true,
+      allowPayment: true,
+    },
+  },
+  autoProforma: {
+    select: {
+      status: true,
+      reason: true,
+      emailedAt: true,
+      leasedUntil: true,
+    },
+  },
   sentBy: { select: { id: true, name: true } },
   cancelledBy: { select: { id: true, name: true } },
   paidMarkedBy: { select: { id: true, name: true } },
@@ -161,7 +179,11 @@ export function factsOf(
   return {
     status: row.status,
     state: stateOf(row, money, today),
-    sending: leaseActive(row.sendStartedAt, now),
+    // The automatic job holding the row counts as a send in progress.
+    sending:
+      leaseActive(row.sendStartedAt, now) ||
+      (row.autoProforma?.status === 'PENDING' &&
+        leaseActive(row.autoProforma.leasedUntil, now)),
     zeroTotal: row.total.lte(0),
     paidByHand: paidByHandOf(row),
     deal: {

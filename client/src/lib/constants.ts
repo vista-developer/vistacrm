@@ -29,6 +29,7 @@ export function getApiBaseUrl(): string {
 export const TAG_TYPES = [
   "Quotation",
   "PublicQuotation",
+  "PublicProforma",
   "QuotationTemplate",
   "BrandImage",
   "Proforma",

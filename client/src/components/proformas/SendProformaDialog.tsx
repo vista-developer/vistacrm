@@ -45,8 +45,6 @@ function SendBody({
   });
   const [send] = useSendProformaMutation();
   const canOpenSettings = usePermission("SETTINGS", "configure");
-  // With no bank details and no online payment the client has no way to see how to pay.
-  const noPayWay = !proforma.hasBankDetails && proforma.online.gateway === "OFF";
   return (
     <SendOptionsGate query={query} onClose={onClose}>
       {(options) => (
@@ -55,8 +53,17 @@ function SendBody({
           accountName={proforma.deal.accountName}
           fileName={proformaPdfFileName(proforma.number)}
           label={`Sending ${proforma.number}`}
-          notice={
-            noPayWay ? (
+          withLink
+          linkLabel="Add the online link"
+          linkHint={({ payOnline }) =>
+            payOnline
+              ? "The client can view the proforma and pay by card."
+              : "The client can view the proforma and the bank details."
+          }
+          paymentHint="The client pays by card on a secure Stripe page."
+          notice={({ payOnline }) =>
+            // With no bank details and no online payment the client has no way to see how to pay.
+            !proforma.hasBankDetails && !payOnline ? (
               <Alert>
                 <AlertDescription>
                   The client will not see how to pay. No bank details are saved

@@ -1,9 +1,7 @@
 import type { Metadata } from "next";
 
-// No number, client name or company in the title: it shows in browser history and link previews.
+// Each page sets its own title (`/q`, `/p`): none names a number, client or company.
 export const metadata: Metadata = {
-  title: "Quotation",
-  description: "View and accept your quotation.",
   robots: { index: false, follow: false },
   referrer: "no-referrer",
 };

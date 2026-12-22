@@ -17,6 +17,7 @@ import { CreateProformaButton } from "@/components/proformas/CreateProformaButto
 import { DocumentStatusBadge } from "@/components/quotations/DocumentStatusBadge";
 import { PaymentStatusBadge } from "@/components/quotations/PaymentStatusBadge";
 import { QuotationEditor } from "@/components/quotations/QuotationEditor";
+import { QuotationProformaBlock } from "@/components/quotations/QuotationProformaBlock";
 import { QuotationOnlineSection } from "@/components/quotations/QuotationOnlineSection";
 import { QuotationReadOnly } from "@/components/quotations/QuotationReadOnly";
 import { useQuotationActions } from "@/components/quotations/useQuotationActions";
@@ -32,6 +33,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
+import { usePollWhileVisible } from "@/hooks/usePollWhileVisible";
 import {
   Tooltip,
   TooltipContent,
@@ -53,6 +55,8 @@ import {
 import type { QuotationDetail } from "@/types";
 
 const POLL_MS = 5000;
+/** The automatic job is waited for at most this long; after that a reload shows the state. */
+const AUTOMATIC_POLL_LIMIT_MS = 120_000;
 
 /**
  * `/quotations/[id]`: a header with the number, status, deal, total and the actions the server
@@ -70,12 +74,19 @@ export function QuotationDetailView({ id }: { id: string }) {
   const { currentData, error, isLoading, isFetching, refetch } =
     useGetQuotationQuery(id, {
       pollingInterval: pollMs,
+      skipPollingIfUnfocused: true,
       refetchOnFocus: focusRefetch,
     });
   const wantedPoll = currentData?.sending ? POLL_MS : 0;
   if (wantedPoll !== pollMs) setPollMs(wantedPoll);
   const wantedFocus = currentData ? currentData.status !== "DRAFT" : false;
   if (wantedFocus !== focusRefetch) setFocusRefetch(wantedFocus);
+  usePollWhileVisible({
+    active: currentData?.firstPayment?.automatic?.status === "PENDING",
+    intervalMs: POLL_MS,
+    limitMs: AUTOMATIC_POLL_LIMIT_MS,
+    onTick: () => void refetch(),
+  });
   const missing =
     isApiError(error) && (error.status === 404 || error.status === 400);
   const quotation = currentData;
@@ -149,6 +160,7 @@ export function QuotationDetailView({ id }: { id: string }) {
           ) : null}
           <QuotationHeader quotation={quotation} actions={actions} />
           {quotation.isLatest ? null : <OlderVersionNotice quotation={quotation} />}
+          <QuotationProformaBlock quotation={quotation} />
           <ContentSurface className="min-w-0">
             {quotation.status === "DRAFT" && quotation.actions.edit ? (
               <QuotationEditor
@@ -211,6 +223,13 @@ function QuotationHeader({
   const a = quotation.actions;
   const locked = quotation.sending;
   const hasMenu = a.markSent || a.accept || a.reject || a.revise || a.delete;
+  // Accepted, with no live first proforma and no automatic job on its way.
+  const first = quotation.firstPayment;
+  const canCreateProforma =
+    quotation.status === "ACCEPTED" &&
+    first !== null &&
+    first.proforma === null &&
+    first.automatic?.status !== "PENDING";
   const reviseFirst =
     a.revise && (quotation.status === "REJECTED" || quotation.status === "EXPIRED");
   const dealLink = quotation.deal.canOpen ? (
@@ -270,8 +289,8 @@ function QuotationHeader({
               {actions.revising ? "Creating…" : "Revise"}
             </Button>
           ) : null}
-          {quotation.status === "ACCEPTED" ? (
-            <CreateProformaButton dealId={quotation.deal.id} />
+          {canCreateProforma ? (
+            <CreateProformaButton dealId={quotation.deal.id} variant="default" />
           ) : null}
           {a.download ? (
             <>

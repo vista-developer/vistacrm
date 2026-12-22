@@ -12,7 +12,8 @@ function row(extra: Partial<PaymentRow> = {}): PaymentRow {
   return {
     id: 'p1',
     companyId: 'c1',
-    quotationId: 'q1',
+    quotationId: null,
+    proformaId: 'p1',
     status: 'PROCESSING',
     livemode: false,
     amount: new Prisma.Decimal('100.00'),

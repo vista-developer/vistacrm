@@ -380,6 +380,23 @@ export type AuditPayloads = FileAuditPayloads & {
       resend: boolean;
       total: string;
       vatRate: string;
+      /** True when the system sent it after an online acceptance (null actor). */
+      automatic?: boolean;
+    };
+  };
+  /** Plan 20 part B: the online link and the money received. No payload key may contain link, url or token. */
+  'proforma.link_created': Record<never, never>;
+  'proforma.link_replaced': Record<never, never>;
+  'proforma.link_turned_off': Record<never, never>;
+  'proforma.payment_switched': { after: { allowPayment: boolean } };
+  'proforma.payment_received': {
+    after: {
+      amount: string;
+      currency: string;
+      receivedAmount: string;
+      receivedCurrency: string;
+      testMode: boolean;
+      issue: 'AMOUNT_MISMATCH' | 'DUPLICATE' | 'DEAL_CLOSED' | null;
     };
   };
   'proforma.cancelled': Record<never, never>;
@@ -553,6 +570,11 @@ export const ACTION_ENTITY: Record<AuditAction, AuditEntity> = {
   'proforma.updated': AuditEntity.PROFORMA,
   'proforma.deleted': AuditEntity.PROFORMA,
   'proforma.sent': AuditEntity.PROFORMA,
+  'proforma.link_created': AuditEntity.PROFORMA,
+  'proforma.link_replaced': AuditEntity.PROFORMA,
+  'proforma.link_turned_off': AuditEntity.PROFORMA,
+  'proforma.payment_switched': AuditEntity.PROFORMA,
+  'proforma.payment_received': AuditEntity.PROFORMA,
   'proforma.cancelled': AuditEntity.PROFORMA,
   'proforma.paid_by_hand': AuditEntity.PROFORMA,
   'proforma.paid_mark_cleared': AuditEntity.PROFORMA,
@@ -813,7 +835,23 @@ export const AUDIT_FIELD_ALLOW_LIST: Partial<
   'proforma.created': PROFORMA_FIELDS,
   'proforma.updated': PROFORMA_FIELDS,
   'proforma.deleted': PROFORMA_FIELDS,
-  'proforma.sent': ['byEmail', 'contactIds', 'resend', 'total', 'vatRate'],
+  'proforma.sent': [
+    'byEmail',
+    'contactIds',
+    'resend',
+    'total',
+    'vatRate',
+    'automatic',
+  ],
+  'proforma.payment_switched': ['allowPayment'],
+  'proforma.payment_received': [
+    'amount',
+    'currency',
+    'receivedAmount',
+    'receivedCurrency',
+    'testMode',
+    'issue',
+  ],
   'proforma.paid_by_hand': ['paidOn', 'method', 'reference'],
   'proforma.paid_mark_cleared': ['paidOn', 'method', 'reference'],
   'quotationtemplate.created': QUOTATION_TEMPLATE_FIELDS,

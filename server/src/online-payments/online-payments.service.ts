@@ -22,7 +22,15 @@ import { describeError } from '../common/errors/describe-error';
 import type { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { canPayOnline, toMinorUnits } from './minor-units';
-import type { GatewayMode, PaymentRow, Subject } from './online-payments.types';
+import type {
+  FirstPaymentState,
+  GatewayMode,
+  LockedSubject,
+  PaymentDb,
+  PaymentRow,
+  Subject,
+  SubjectKind,
+} from './online-payments.types';
 import {
   GatewayError,
   GatewaySignatureError,
@@ -52,6 +60,7 @@ export const PAYMENT_ROW = {
   id: true,
   companyId: true,
   quotationId: true,
+  proformaId: true,
   status: true,
   livemode: true,
   amount: true,
@@ -71,6 +80,84 @@ type Reserved = {
   label: string;
   returnPath: string;
 };
+
+/** What a reservation came to: go on with a checkout, or settle other members' open ones first. */
+type Reservation =
+  | { kind: 'GO'; reserved: Reserved }
+  | { kind: 'CLOSE_OTHERS'; rows: PaymentRow[] };
+
+/** The subjects whose payments count together, and whether one was marked paid by hand. */
+type Group = { subjects: Subject[]; paidByHand: boolean };
+
+/** Three rounds at most: close another member's checkout, settle, start. */
+const START_PASSES = 3;
+
+/** The subject a payment row belongs to. */
+export function subjectOf(
+  row: Pick<PaymentRow, 'quotationId' | 'proformaId'>,
+): Subject {
+  if (row.quotationId !== null)
+    return { kind: 'QUOTATION', id: row.quotationId };
+  if (row.proformaId !== null) return { kind: 'PROFORMA', id: row.proformaId };
+  throw new Error('Payment row has no subject');
+}
+
+/** The rows of one subject. */
+function whereSubject(subject: Subject): Prisma.OnlinePaymentWhereInput {
+  switch (subject.kind) {
+    case 'QUOTATION':
+      return { quotationId: subject.id };
+    case 'PROFORMA':
+      return { proformaId: subject.id };
+    default: {
+      const unreachable: never = subject.kind;
+      return unreachable;
+    }
+  }
+}
+
+/** The columns that make a new row belong to a subject. */
+function subjectColumns(
+  subject: Subject,
+): { quotationId: string } | { proformaId: string } {
+  switch (subject.kind) {
+    case 'QUOTATION':
+      return { quotationId: subject.id };
+    case 'PROFORMA':
+      return { proformaId: subject.id };
+    default: {
+      const unreachable: never = subject.kind;
+      return unreachable;
+    }
+  }
+}
+
+function whereKind(
+  kind: SubjectKind,
+  ids: readonly string[],
+): Prisma.OnlinePaymentWhereInput {
+  switch (kind) {
+    case 'QUOTATION':
+      return { quotationId: { in: [...ids] } };
+    case 'PROFORMA':
+      return { proformaId: { in: [...ids] } };
+    default: {
+      const unreachable: never = kind;
+      return unreachable;
+    }
+  }
+}
+
+function whereGroup(
+  companyId: string,
+  subjects: readonly Subject[],
+): Prisma.OnlinePaymentWhereInput {
+  return { companyId, OR: subjects.map(whereSubject) };
+}
+
+function sameSubject(a: Subject, b: Subject): boolean {
+  return a.kind === b.kind && a.id === b.id;
+}
 
 /** How saving a new session ended (plan 19b, 5.7, step 3). */
 type Saved =
@@ -139,21 +226,193 @@ export class OnlinePaymentsService implements OnModuleInit {
   /** Every attempt of each subject, newest first. One query for any number of subjects. */
   async rowsFor(
     companyId: string,
+    kind: SubjectKind,
     subjectIds: readonly string[],
+    db: Pick<PaymentDb, 'onlinePayment'> = this.prisma,
   ): Promise<Map<string, PaymentRow[]>> {
     const out = new Map<string, PaymentRow[]>();
     if (subjectIds.length === 0) return out;
-    const rows = await this.prisma.onlinePayment.findMany({
-      where: { companyId, quotationId: { in: [...subjectIds] } },
+    const rows = await db.onlinePayment.findMany({
+      where: { companyId, ...whereKind(kind, subjectIds) },
       orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
       select: PAYMENT_ROW,
     });
     for (const row of rows) {
-      const list = out.get(row.quotationId) ?? [];
+      const key = subjectOf(row).id;
+      const list = out.get(key) ?? [];
       list.push(row);
-      out.set(row.quotationId, list);
+      out.set(key, list);
     }
     return out;
+  }
+
+  /**
+   * Everything that can hold the first payment of a deal: the accepted
+   * quotation (payments made before feature 20) and every first-payment
+   * proforma, cancelled ones included (plan 20, 5.10).
+   */
+  private async membersOf(
+    db: PaymentDb,
+    companyId: string,
+    dealId: string,
+  ): Promise<
+    { subject: Subject; number: string; paidByHandOn: string | null }[]
+  > {
+    const out: {
+      subject: Subject;
+      number: string;
+      paidByHandOn: string | null;
+    }[] = [];
+    // One query per kind, side by side: this is read on the client's pages.
+    const found = await Promise.all(
+      [...this.registry.all()].map(async ([kind, handler]) => ({
+        kind,
+        members: await handler.firstPayment(db, companyId, dealId),
+      })),
+    );
+    for (const { kind, members } of found) {
+      for (const member of members) {
+        out.push({
+          subject: { kind, id: member.id },
+          number: member.number,
+          paidByHandOn: member.paidByHandOn,
+        });
+      }
+    }
+    return out;
+  }
+
+  /** The group a subject's payments are judged in: its deal's first payment, or itself alone. */
+  private async groupOf(
+    db: PaymentDb,
+    companyId: string,
+    subject: Subject,
+    locked: Pick<LockedSubject, 'dealId' | 'firstPayment' | 'settledByHand'>,
+  ): Promise<Group> {
+    if (!locked.firstPayment) {
+      return { subjects: [subject], paidByHand: locked.settledByHand };
+    }
+    const members = await this.membersOf(db, companyId, locked.dealId);
+    const subjects = members.map((member) => member.subject);
+    if (!subjects.some((member) => sameSubject(member, subject))) {
+      subjects.push(subject);
+    }
+    return {
+      subjects,
+      paidByHand:
+        locked.settledByHand ||
+        members.some((member) => member.paidByHandOn !== null),
+    };
+  }
+
+  /**
+   * What the first payment of a deal is, from every place it can arrive: a
+   * counting card payment on any member, or a paid-by-hand mark. Create, send,
+   * the automatic job, the client pages and the deal tab all read this.
+   */
+  async firstPaymentState(
+    db: PaymentDb,
+    companyId: string,
+    dealId: string,
+  ): Promise<FirstPaymentState> {
+    const members = await this.membersOf(db, companyId, dealId);
+    const none: FirstPaymentState = {
+      state: 'NONE',
+      number: null,
+      paidAt: null,
+      paidByHandOn: null,
+      testMode: false,
+    };
+    if (members.length === 0) return none;
+    const byHand = members.find((member) => member.paidByHandOn !== null);
+    if (byHand !== undefined) {
+      return {
+        state: 'PAID',
+        number: byHand.number,
+        paidAt: null,
+        paidByHandOn: byHand.paidByHandOn,
+        testMode: false,
+      };
+    }
+    const rows = await db.onlinePayment.findMany({
+      where: whereGroup(
+        companyId,
+        members.map((member) => member.subject),
+      ),
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+      select: PAYMENT_ROW,
+    });
+    const numberOf = (row: PaymentRow): string | null => {
+      const owner = subjectOf(row);
+      return (
+        members.find((member) => sameSubject(member.subject, owner))?.number ??
+        null
+      );
+    };
+    const mode = this.gateway.mode;
+    const paid = rows.find((row) => row.status === 'PAID' && counts(row, mode));
+    if (paid !== undefined) {
+      return {
+        state: 'PAID',
+        number: numberOf(paid),
+        paidAt: paid.paidAt,
+        paidByHandOn: null,
+        testMode: !paid.livemode,
+      };
+    }
+    const running = rows.find(
+      (row) => row.status === 'PROCESSING' && counts(row, mode),
+    );
+    if (running !== undefined) {
+      return {
+        state: 'PROCESSING',
+        number: numberOf(running),
+        paidAt: null,
+        paidByHandOn: null,
+        testMode: !running.livemode,
+      };
+    }
+    return none;
+  }
+
+  /**
+   * For cancel and mark-as-paid, under the deal lock (plan 20, 5.11): what the
+   * card payments of a proforma's group say right now. `open` is a checkout
+   * in the current mode that has not ended.
+   */
+  async groupFacts(
+    db: PaymentDb,
+    companyId: string,
+    subject: Subject,
+    group: { dealId: string; firstPayment: boolean },
+  ): Promise<{ paid: boolean; processing: boolean; open: boolean }> {
+    const subjects = group.firstPayment
+      ? (await this.membersOf(db, companyId, group.dealId)).map(
+          (member) => member.subject,
+        )
+      : [];
+    if (!subjects.some((member) => sameSubject(member, subject))) {
+      subjects.push(subject);
+    }
+    const rows = await db.onlinePayment.findMany({
+      where: whereGroup(companyId, subjects),
+      select: PAYMENT_ROW,
+    });
+    const mode = this.gateway.mode;
+    return {
+      paid: rows.some((row) => row.status === 'PAID' && counts(row, mode)),
+      processing: rows.some(
+        (row) => row.status === 'PROCESSING' && counts(row, mode),
+      ),
+      // With the gateway off nothing can be closed, so a recent page still counts.
+      open: rows.some(
+        (row) =>
+          row.status === 'OPEN' &&
+          (mode === 'OFF'
+            ? row.createdAt.getTime() > Date.now() - ONLINE_PAYMENT_STALE_MS
+            : row.livemode === (mode === 'LIVE')),
+      ),
+    };
   }
 
   // --- start ---------------------------------------------------------------------------
@@ -164,14 +423,19 @@ export class OnlinePaymentsService implements OnModuleInit {
    * request carries nothing: the amount is read under the lock.
    */
   async start(companyId: string, subject: Subject): Promise<{ url: string }> {
-    if (this.gateway.mode === 'OFF') {
+    // Only a proforma starts a payment; a quotation only settles old ones.
+    if (subject.kind !== 'PROFORMA' || this.gateway.mode === 'OFF') {
       throw new ConflictException(MSG_UNAVAILABLE);
     }
     try {
-      // Twice at most: the second pass follows a checkout that was just settled.
-      for (let pass = 0; pass < 2; pass += 1) {
-        const reserved = await this.reserve(companyId, subject);
-        const url = await this.proceed(reserved, new Date());
+      // A pass follows a checkout that was just settled or another member's that was closed.
+      for (let pass = 0; pass < START_PASSES; pass += 1) {
+        const step = await this.reserve(companyId, subject);
+        if (step.kind === 'CLOSE_OTHERS') {
+          await this.settleOthers(step.rows, new Date());
+          continue;
+        }
+        const url = await this.proceed(step.reserved, new Date());
         if (url !== null) return { url };
       }
       throw new ConflictException(MSG_BUSY);
@@ -187,21 +451,23 @@ export class OnlinePaymentsService implements OnModuleInit {
   private async reserve(
     companyId: string,
     subject: Subject,
-  ): Promise<Reserved> {
+  ): Promise<Reservation> {
     const live = this.gateway.mode === 'LIVE';
-    const run = (): Promise<Reserved> =>
+    const run = (): Promise<Reservation> =>
       this.prisma.$transaction(async (tx) => {
         const locked = await this.registry
           .get(subject.kind)
           .lock(tx, companyId, subject.id);
         if (locked === null) throw new NotFoundException(MSG_NOT_FOUND);
-        await this.lockRows(tx, companyId, subject);
+        const group = await this.groupOf(tx, companyId, subject, locked);
+        await this.lockRows(tx, companyId, group.subjects);
         const rows = await tx.onlinePayment.findMany({
-          where: { companyId, quotationId: subject.id },
+          where: whereGroup(companyId, group.subjects),
           orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
           select: PAYMENT_ROW,
         });
         if (
+          group.paidByHand ||
           rows.some(
             (row) => row.status === 'PAID' && counts(row, this.gateway.mode),
           )
@@ -218,20 +484,29 @@ export class OnlinePaymentsService implements OnModuleInit {
         if (!locked.payable || !canPayOnline(locked.amount, locked.currency)) {
           throw new ConflictException(MSG_UNAVAILABLE);
         }
-        const open = rows.find(
+        const openRows = rows.filter(
           (row) => row.status === 'OPEN' && row.livemode === live,
         );
+        const others = openRows.filter(
+          (row) => !sameSubject(subjectOf(row), subject),
+        );
+        // Another member's checkout (an old quotation one) is closed first.
+        if (others.length > 0) return { kind: 'CLOSE_OTHERS', rows: others };
+        const open = openRows[0];
         if (open !== undefined) {
           return {
-            row: open,
-            label: locked.label,
-            returnPath: locked.returnPath,
+            kind: 'GO',
+            reserved: {
+              row: open,
+              label: locked.label,
+              returnPath: locked.returnPath,
+            },
           };
         }
         const created = await tx.onlinePayment.create({
           data: {
             companyId,
-            quotationId: subject.id,
+            ...subjectColumns(subject),
             livemode: live,
             amount: locked.amount,
             currency: locked.currency,
@@ -240,9 +515,12 @@ export class OnlinePaymentsService implements OnModuleInit {
           select: PAYMENT_ROW,
         });
         return {
-          row: created,
-          label: locked.label,
-          returnPath: locked.returnPath,
+          kind: 'GO',
+          reserved: {
+            row: created,
+            label: locked.label,
+            returnPath: locked.returnPath,
+          },
         };
       }, DEFAULT_TX_OPTIONS);
     try {
@@ -250,6 +528,40 @@ export class OnlinePaymentsService implements OnModuleInit {
     } catch (error) {
       if (!isDeadlock(error)) throw error;
       return await run();
+    }
+  }
+
+  /**
+   * Other members' open checkouts, closed at the provider and settled from
+   * what it says. One that has no session yet and is still young is being made
+   * right now: the client is asked to try again.
+   */
+  private async settleOthers(
+    rows: readonly PaymentRow[],
+    now: Date,
+  ): Promise<void> {
+    for (const row of rows) {
+      if (row.providerSessionId === null) {
+        if (now.getTime() - row.createdAt.getTime() > ONLINE_PAYMENT_STALE_MS) {
+          await this.failUnstarted(row.id);
+          continue;
+        }
+        throw new ConflictException(MSG_BUSY);
+      }
+      const session = await this.fetchOrGone(
+        row,
+        row.providerSessionId,
+        'retrieve',
+      );
+      if (session === 'GONE') {
+        await this.expireGone(row.id, now);
+        continue;
+      }
+      const read =
+        session.status === 'OPEN'
+          ? await this.closeAndRead(row, session.id)
+          : session;
+      await this.applySession(row.id, read, 'SESSION');
     }
   }
 
@@ -338,13 +650,17 @@ export class OnlinePaymentsService implements OnModuleInit {
     row: PaymentRow,
     sessionId: string,
   ): Promise<Saved> {
-    const subject: Subject = { kind: 'QUOTATION', id: row.quotationId };
+    const subject = subjectOf(row);
     const run = (): Promise<Saved> =>
       this.prisma.$transaction(async (tx) => {
         const locked = await this.registry
           .get(subject.kind)
           .lock(tx, row.companyId, subject.id);
-        await this.lockRows(tx, row.companyId, subject);
+        const group =
+          locked === null
+            ? { subjects: [subject] }
+            : await this.groupOf(tx, row.companyId, subject, locked);
+        await this.lockRows(tx, row.companyId, group.subjects);
         const current = await tx.onlinePayment.findUnique({
           where: { id: row.id },
           select: PAYMENT_ROW,
@@ -425,15 +741,16 @@ export class OnlinePaymentsService implements OnModuleInit {
       this.prisma.$transaction(async (tx) => {
         const head = await tx.onlinePayment.findUnique({
           where: { id: paymentId },
-          select: { companyId: true, quotationId: true },
+          select: { companyId: true, quotationId: true, proformaId: true },
         });
         if (head === null) return;
-        const subject: Subject = { kind: 'QUOTATION', id: head.quotationId };
+        const subject = subjectOf(head);
         const locked = await this.registry
           .get(subject.kind)
           .lock(tx, head.companyId, subject.id);
         if (locked === null) return;
-        await this.lockRows(tx, head.companyId, subject);
+        const group = await this.groupOf(tx, head.companyId, subject, locked);
+        await this.lockRows(tx, head.companyId, group.subjects);
         const changed = await tx.onlinePayment.updateMany({
           where: {
             id: paymentId,
@@ -620,10 +937,10 @@ export class OnlinePaymentsService implements OnModuleInit {
   ): Promise<void> {
     const head = await tx.onlinePayment.findUnique({
       where: { id: paymentId },
-      select: { companyId: true, quotationId: true },
+      select: { companyId: true, quotationId: true, proformaId: true },
     });
     if (head === null) return;
-    const subject: Subject = { kind: 'QUOTATION', id: head.quotationId };
+    const subject = subjectOf(head);
     const handler = this.registry.get(subject.kind);
     const locked = await handler.lock(tx, head.companyId, subject.id);
     if (locked === null) {
@@ -633,7 +950,8 @@ export class OnlinePaymentsService implements OnModuleInit {
       );
       return;
     }
-    await this.lockRows(tx, head.companyId, subject);
+    const group = await this.groupOf(tx, head.companyId, subject, locked);
+    await this.lockRows(tx, head.companyId, group.subjects);
     const row = await tx.onlinePayment.findUnique({
       where: { id: paymentId },
       select: PAYMENT_ROW,
@@ -642,11 +960,12 @@ export class OnlinePaymentsService implements OnModuleInit {
       this.logger.log(`[online-payments:settle] ignored session=${session.id}`);
       return;
     }
+    // A card payment on any member in the same mode, or a mark by hand, means it was paid already.
     const otherPaid =
+      group.paidByHand ||
       (await tx.onlinePayment.count({
         where: {
-          companyId: row.companyId,
-          quotationId: row.quotationId,
+          ...whereGroup(row.companyId, group.subjects),
           livemode: row.livemode,
           status: 'PAID',
           id: { not: row.id },
@@ -732,15 +1051,28 @@ export class OnlinePaymentsService implements OnModuleInit {
   async closeOpen(companyId: string, subject: Subject): Promise<void> {
     if (this.gateway.mode === 'OFF') return;
     try {
+      const livemode = this.gateway.mode === 'LIVE';
       const rows = await this.prisma.onlinePayment.findMany({
         where: {
           companyId,
-          quotationId: subject.id,
+          ...whereSubject(subject),
           status: 'OPEN',
-          livemode: this.gateway.mode === 'LIVE',
+          livemode,
           providerSessionId: { not: null },
         },
         select: PAYMENT_ROW,
+      });
+      // A row that never got a session and is past the stale limit ends too.
+      await this.prisma.onlinePayment.updateMany({
+        where: {
+          companyId,
+          ...whereSubject(subject),
+          status: 'OPEN',
+          livemode,
+          providerSessionId: null,
+          createdAt: { lt: new Date(Date.now() - ONLINE_PAYMENT_STALE_MS) },
+        },
+        data: { status: 'FAILED' },
       });
       for (const row of rows) {
         if (row.providerSessionId === null) continue;
@@ -752,6 +1084,22 @@ export class OnlinePaymentsService implements OnModuleInit {
             `[online-payments:close] payment=${row.id} ${this.codes(error)}`,
           );
         }
+      }
+    } catch (error) {
+      this.logger.error(`[online-payments:close] ${describeError(error)}`);
+    }
+  }
+
+  /**
+   * The same for every member of a deal's first payment (plan 20, 5.11): used
+   * before cancel and mark-as-paid, so an open Stripe page ends first. Never throws.
+   */
+  async closeFirstPayment(companyId: string, dealId: string): Promise<void> {
+    if (this.gateway.mode === 'OFF') return;
+    try {
+      const members = await this.membersOf(this.prisma, companyId, dealId);
+      for (const member of members) {
+        await this.closeOpen(companyId, member.subject);
       }
     } catch (error) {
       this.logger.error(`[online-payments:close] ${describeError(error)}`);
@@ -788,11 +1136,18 @@ export class OnlinePaymentsService implements OnModuleInit {
   private async lockRows(
     tx: Prisma.TransactionClient,
     companyId: string,
-    subject: Subject,
+    subjects: readonly Subject[],
   ): Promise<void> {
+    const quotationIds = subjects
+      .filter((subject) => subject.kind === 'QUOTATION')
+      .map((subject) => subject.id);
+    const proformaIds = subjects
+      .filter((subject) => subject.kind === 'PROFORMA')
+      .map((subject) => subject.id);
     await tx.$queryRaw`
       SELECT "id" FROM "OnlinePayment"
-      WHERE "quotationId" = ${subject.id}::uuid AND "companyId" = ${companyId}::uuid
+      WHERE "companyId" = ${companyId}::uuid
+        AND ("quotationId" = ANY(${quotationIds}::uuid[]) OR "proformaId" = ANY(${proformaIds}::uuid[]))
       ORDER BY "createdAt", "id" FOR UPDATE`;
   }
 }

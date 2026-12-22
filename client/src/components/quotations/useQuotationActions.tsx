@@ -21,7 +21,6 @@ import { useAppDispatch } from "@/store";
 import {
   quotationsApi,
   useCreateQuotationLinkMutation,
-  useUpdateQuotationLinkMutation,
   useReviseQuotationMutation,
 } from "@/store/api/quotationsApi";
 import type { QuotationDetail } from "@/types";
@@ -53,12 +52,9 @@ export type QuotationActions = {
   downloadSigned: (quotation: QuotationDetail) => Promise<void>;
   /** Shows the signed PDF, or the uploaded signed copy, in the preview dialog. */
   viewSigned: (quotation: QuotationDetail) => Promise<void>;
-  /** Turns online payment on or off for the active link. */
-  setPayment: (quotation: QuotationDetail, allow: boolean) => Promise<void>;
   creatingLink: boolean;
   downloadingSigned: boolean;
   viewingSigned: boolean;
-  updatingPayment: boolean;
   /** The dialogs; render them once, anywhere in the page. */
   dialogs: ReactNode;
 };
@@ -94,8 +90,6 @@ export function useQuotationActions({
   const [creatingLink, setCreatingLink] = useState(false);
   const [downloadingSigned, setDownloadingSigned] = useState(false);
   const [viewingSigned, setViewingSigned] = useState(false);
-  const [updatingPayment, setUpdatingPayment] = useState(false);
-  const [updateLinkMutation] = useUpdateQuotationLinkMutation();
   const [revising, setRevising] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [viewing, setViewing] = useState(false);
@@ -301,29 +295,6 @@ export function useQuotationActions({
     }
   }
 
-  async function setPayment(quotation: QuotationDetail, allow: boolean) {
-    if (busy.current) return;
-    busy.current = true;
-    setUpdatingPayment(true);
-    try {
-      await updateLinkMutation({
-        id: quotation.id,
-        dealId: quotation.deal.id,
-        allowPayment: allow,
-      }).unwrap();
-      toast.success(allow ? "Online payment is on" : "Online payment is off");
-    } catch (failure) {
-      toast.error(
-        isApiError(failure)
-          ? failure.message
-          : "Could not change online payment. Try again.",
-      );
-    } finally {
-      busy.current = false;
-      setUpdatingPayment(false);
-    }
-  }
-
   async function revise(quotation: QuotationDetail) {
     if (busy.current) return;
     busy.current = true;
@@ -427,11 +398,9 @@ export function useQuotationActions({
     addSignedCopy: (quotation) => signedCopyDialog.show(quotation),
     downloadSigned,
     viewSigned,
-    setPayment,
     creatingLink,
     downloadingSigned,
     viewingSigned,
-    updatingPayment,
     download,
     view,
     revising,

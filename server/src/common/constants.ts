@@ -125,12 +125,13 @@ export const REASSIGN_MAX_RECORDS = 100;
 export const HANDOVER_BATCH_SIZE = 500;
 export const AUDIT_INSERT_CHUNK = 1000;
 /** Transactions that write many rows in a fixed number of statements. */
-export const BULK_TX_OPTIONS = { maxWait: 5_000, timeout: 20_000 } as const;
+export const BULK_TX_OPTIONS = { maxWait: 5_000, timeout: 30_000 } as const;
 /**
- * Default for every other transaction. The database is remote, so the Prisma
- * default (5 s) leaves little room once audit statements are added.
+ * Default for every other transaction. The development database is remote
+ * (about 200 ms a statement), and a send or an acceptance runs about fifty
+ * statements, so 10 s was too close (P2028 on quotation send, 2026-12-22).
  */
-export const DEFAULT_TX_OPTIONS = { maxWait: 5_000, timeout: 10_000 } as const;
+export const DEFAULT_TX_OPTIONS = { maxWait: 5_000, timeout: 30_000 } as const;
 
 /** Entities that can change owner. Values are PermissionModule values. */
 export const REASSIGN_ENTITIES = [
@@ -363,6 +364,18 @@ export const PROFORMA_TOKEN_HEADER = 'x-proforma-token';
 export const PROFORMA_LIST_MAX_LIMIT = 100;
 export const PROFORMA_DUE_DAYS_MAX = 365;
 export const PROFORMA_PAID_REFERENCE_MAX = 120;
+
+/** The automatic first proforma after an online acceptance (plan 20, 5.8). */
+export const AUTO_PROFORMA_KICK_GRACE_MS = 60_000;
+export const AUTO_PROFORMA_LEASE_MS = 600_000;
+export const AUTO_PROFORMA_FIRST_RUN_MS = 20_000;
+export const AUTO_PROFORMA_INTERVAL_MS = 60_000;
+export const AUTO_PROFORMA_BATCH = 5;
+export const AUTO_PROFORMA_MAX_ATTEMPTS = 5;
+/** Minutes before the next try after the 1st, 2nd, 3rd and 4th failure. */
+export const AUTO_PROFORMA_RETRY_MINUTES: readonly number[] = [1, 5, 15, 60];
+/** The contacts a quotation remembers it was emailed to. */
+export const QUOTATION_SENT_TO_MAX = 10;
 
 /**
  * Online payment through the gateway (plan 19b, 5.7). The minimum is set a

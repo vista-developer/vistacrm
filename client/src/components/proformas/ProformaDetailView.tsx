@@ -12,7 +12,9 @@ import {
 import { BackButton } from "@/components/common/BackButton";
 import { MoneyValue } from "@/components/common/MoneyValue";
 import { ContentSurface } from "@/components/layout/ContentSurface";
+import { AutoProformaNotice } from "@/components/proformas/AutoProformaNotice";
 import { ProformaEditor } from "@/components/proformas/ProformaEditor";
+import { ProformaOnlineSection } from "@/components/proformas/ProformaOnlineSection";
 import { ProformaReadOnly } from "@/components/proformas/ProformaReadOnly";
 import { ProformaStatusBadge } from "@/components/proformas/ProformaStatusBadge";
 import {
@@ -31,6 +33,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
+import { usePollWhileVisible } from "@/hooks/usePollWhileVisible";
 import {
   Tooltip,
   TooltipContent,
@@ -45,11 +48,14 @@ import { useGetProformaQuery } from "@/store/api/proformasApi";
 import type { ProformaDetail } from "@/types";
 
 const POLL_MS = 5000;
+/** The automatic job is waited for at most this long; after that a reload shows the state. */
+const AUTOMATIC_POLL_LIMIT_MS = 120_000;
 
 /**
  * `/proformas/[id]`: a header with the number, status, deal, total, due date and the actions the
- * server allows, then the editor (a draft the reader may edit) or the read-only proforma. A proforma
- * being sent is polled every 5 seconds until the send ends.
+ * server allows, a line about the automatic first proforma, the online link of a sent one, then the
+ * editor (a draft the reader may edit) or the read-only proforma. A proforma being sent, or held by
+ * the automatic job, is polled every 5 seconds (at most 2 minutes for the job) while the page shows.
  */
 export function ProformaDetailView({ id }: { id: string }) {
   const listUrl = useListReturnUrl("/proformas");
@@ -61,12 +67,19 @@ export function ProformaDetailView({ id }: { id: string }) {
   const { currentData, error, isLoading, isFetching, refetch } =
     useGetProformaQuery(id, {
       pollingInterval: pollMs,
+      skipPollingIfUnfocused: true,
       refetchOnFocus: focusRefetch,
     });
   const wantedPoll = currentData?.sending ? POLL_MS : 0;
   if (wantedPoll !== pollMs) setPollMs(wantedPoll);
   const wantedFocus = currentData ? currentData.state !== "DRAFT" : false;
   if (wantedFocus !== focusRefetch) setFocusRefetch(wantedFocus);
+  usePollWhileVisible({
+    active: currentData?.automatic?.status === "PENDING",
+    intervalMs: POLL_MS,
+    limitMs: AUTOMATIC_POLL_LIMIT_MS,
+    onTick: () => void refetch(),
+  });
   const missing =
     isApiError(error) && (error.status === 404 || error.status === 400);
   const proforma = currentData;
@@ -143,6 +156,19 @@ export function ProformaDetailView({ id }: { id: string }) {
             </Alert>
           ) : null}
           <ProformaHeader proforma={proforma} actions={actions} dirty={dirty} />
+          {/* Once paid, a note that the email did not arrive needs nobody any more. */}
+          {proforma.automatic &&
+          !(proforma.state === "PAID" && proforma.automatic.status === "NEEDS_ATTENTION") ? (
+            <AutoProformaNotice
+              automatic={proforma.automatic}
+              pendingText="Being sent to the client…"
+            />
+          ) : null}
+          {proforma.sentAt ? (
+            <ContentSurface className="min-w-0">
+              <ProformaOnlineSection proforma={proforma} actions={actions} />
+            </ContentSurface>
+          ) : null}
           <ContentSurface className="min-w-0">
             {proforma.state === "DRAFT" && proforma.actions.edit ? (
               <ProformaEditor

@@ -5,7 +5,13 @@ import { companyDay } from '../common/company-time';
 import type { AuthUser } from '../common/types/auth-user';
 import { PermissionModule, type Prisma } from '../generated/prisma/client';
 import { OnlinePaymentsService } from '../online-payments/online-payments.service';
-import { badgeOf } from '../online-payments/payment-views';
+import { canPayOnline } from '../online-payments/minor-units';
+import type { PaymentRow } from '../online-payments/online-payments.types';
+import {
+  badgeOf,
+  counts,
+  documentPayment,
+} from '../online-payments/payment-views';
 import { PrismaService } from '../prisma/prisma.service';
 import { dateOnly } from '../sales-documents/dates';
 import { SalesLinesService } from '../sales-documents/sales-lines.service';
@@ -21,6 +27,8 @@ import {
   type FullRow,
   type ListRow,
 } from './proforma-rows';
+import { autoView } from './auto-proforma-rules';
+import { ProformaLinksService } from './online/proforma-links.service';
 import { proformaActions, type MoneyFacts } from './proforma-status';
 import type { ProformaDetail, ProformaListItem } from './proformas.types';
 
@@ -29,13 +37,18 @@ const DEALS = PermissionModule.DEALS;
 const QUOTATIONS = PermissionModule.QUOTATIONS;
 
 /** What the money of one proforma says, with the quotation it came through. */
-type MoneyRead = { money: MoneyFacts; testMode: boolean };
+type MoneyRead = {
+  money: MoneyFacts;
+  testMode: boolean;
+  /** The proforma's own payment attempts, newest first. */
+  own: PaymentRow[];
+};
 
 /**
  * Reads of proformas for people (plan 20, 4.5): list items, the detail and the
- * payment facts behind the state. No writes and no locks. In Part A the only
- * money besides the paid-by-hand mark is the accepted quotation's own online
- * payment of a first payment.
+ * payment facts behind the state. No writes and no locks. Money comes from
+ * the paid-by-hand mark, the proforma's own card payments and, for a first
+ * payment, a payment made through the quotation before feature 20.
  */
 @Injectable()
 export class ProformaViewService {
@@ -44,9 +57,10 @@ export class ProformaViewService {
     private readonly salesLines: SalesLinesService,
     private readonly payments: OnlinePaymentsService,
     private readonly settings: SettingsService,
+    private readonly links: ProformaLinksService,
   ) {}
 
-  /** One query for the whole page: the quotation payments behind first-payment rows. */
+  /** Two queries for the whole page: the proformas' own payments and the quotation payments behind first-payment rows. */
   async moneyFor(
     companyId: string,
     rows: readonly Pick<ListRow, 'id' | 'purpose' | 'quotationId'>[],
@@ -61,19 +75,33 @@ export class ProformaViewService {
         ),
       ),
     ];
-    const attempts = await this.payments.rowsFor(companyId, quotationIds);
+    const [attempts, ownAttempts] = await Promise.all([
+      this.payments.rowsFor(companyId, 'QUOTATION', quotationIds),
+      this.payments.rowsFor(
+        companyId,
+        'PROFORMA',
+        rows.map((row) => row.id),
+      ),
+    ]);
+    const mode = this.payments.mode;
     for (const row of rows) {
       const badge =
         row.purpose === 'FIRST_PAYMENT' && row.quotationId !== null
-          ? badgeOf(attempts.get(row.quotationId) ?? [], this.payments.mode)
+          ? badgeOf(attempts.get(row.quotationId) ?? [], mode)
           : null;
+      const own = ownAttempts.get(row.id) ?? [];
+      const ownBadge = badgeOf(own, mode);
+      const shown = ownBadge ?? badge;
       out.set(row.id, {
         money: {
           ...NO_MONEY,
+          paidOnline: ownBadge?.status === 'PAID',
+          processingOnline: ownBadge?.status === 'PROCESSING',
           quotationPaid: badge?.status === 'PAID',
           quotationProcessing: badge?.status === 'PROCESSING',
         },
-        testMode: badge?.testMode ?? false,
+        testMode: shown?.testMode ?? false,
+        own,
       });
     }
     return out;
@@ -109,11 +137,25 @@ export class ProformaViewService {
       currency: row.currency,
       total: row.total.toFixed(currencyDecimals(row.currency) ?? 2),
       dueOn: dateOnly(row.dueOn),
-      paidOn: row.paidOn === null ? null : dateOnly(row.paidOn),
+      paidOn: this.paidOnOf(user, row, read),
       sentAt: row.sentAt?.toISOString() ?? null,
       createdAt: row.createdAt.toISOString(),
       deal: this.dealRef(user, row.deal),
     };
+  }
+
+  /** The day money arrived: the mark by hand, else the company day of a counting card payment. */
+  private paidOnOf(
+    user: AuthUser,
+    row: Pick<ListRow, 'paidOn'>,
+    read: MoneyRead | null,
+  ): string | null {
+    if (row.paidOn !== null) return dateOnly(row.paidOn);
+    const mode = this.payments.mode;
+    const paid = read?.own.find(
+      (attempt) => attempt.status === 'PAID' && counts(attempt, mode),
+    );
+    return paid?.paidAt ? companyDay(paid.paidAt, user.company.timezone) : null;
   }
 
   dealRef(user: AuthUser, deal: ListRow['deal']): QuotationDealRef {
@@ -170,6 +212,7 @@ export class ProformaViewService {
     const read = (await this.moneyFor(user.companyId, [row])).get(row.id) ?? {
       money: NO_MONEY,
       testMode: false,
+      own: [],
     };
     const facts = factsOf(row, read.money, today, now);
     const items = await this.salesLines.lineViews(
@@ -179,6 +222,7 @@ export class ProformaViewService {
       row.currency,
     );
     const bank = await this.settings.companyBank(user.companyId, db);
+    const link = row.links[0] ?? null;
     const base = this.toListItem(user, row, read, today);
     const throughQuotation =
       row.purpose === 'FIRST_PAYMENT' &&
@@ -219,7 +263,15 @@ export class ProformaViewService {
             },
       createdBy: row.createdBy,
       sentBy: row.sentBy,
-      sentByEmail: row.sentByEmail,
+      // Frozen false on a system-sent proforma: the automatic email is on the job.
+      sentByEmail:
+        row.sentByEmail === false && row.autoProforma?.emailedAt != null
+          ? true
+          : row.sentByEmail,
+      automatic:
+        row.autoProforma === null
+          ? null
+          : autoView(row.autoProforma, { hasDraft: row.status === 'DRAFT' }),
       cancelled:
         row.cancelledAt === null || row.cancelledBy === null
           ? null
@@ -240,13 +292,32 @@ export class ProformaViewService {
           ? { kind: 'QUOTATION', number: row.quotation.number }
           : null,
       hasBankDetails: bank !== null,
-      actions: proformaActions(facts, {
-        edit: hasPermission(user, PermissionModule.PROFORMAS, 'edit'),
-        delete: hasPermission(user, PermissionModule.PROFORMAS, 'delete'),
-        send: hasPermission(user, PermissionModule.PROFORMAS, 'send'),
-        markPaid: hasPermission(user, PermissionModule.BILLING, 'create'),
-      }),
-      online: { gateway: 'OFF', link: null, payments: [] },
+      actions: proformaActions(
+        facts,
+        {
+          edit: hasPermission(user, PermissionModule.PROFORMAS, 'edit'),
+          delete: hasPermission(user, PermissionModule.PROFORMAS, 'delete'),
+          send: hasPermission(user, PermissionModule.PROFORMAS, 'send'),
+          markPaid: hasPermission(user, PermissionModule.BILLING, 'create'),
+        },
+        { hasLink: link !== null, gateway: this.payments.mode },
+      ),
+      online: {
+        gateway: this.payments.mode,
+        link:
+          link === null
+            ? null
+            : {
+                url: hasPermission(user, PermissionModule.PROFORMAS, 'send')
+                  ? this.links.urlOf(link.id)
+                  : null,
+                createdAt: link.createdAt.toISOString(),
+                firstOpenedAt: link.firstOpenedAt?.toISOString() ?? null,
+                allowPayment: link.allowPayment,
+              },
+        canPayAmount: canPayOnline(row.total, row.currency),
+        payments: read.own.map((attempt) => documentPayment(attempt)),
+      },
     };
   }
 }

@@ -69,7 +69,7 @@ function LinkBody({
         </AlertDialogTitle>
         <AlertDialogDescription>
           {off
-            ? `The online link for ${versionLabel(quotation.number, quotation.version)} stops working at once. You can make a new one later.`
+            ? `The online link for ${versionLabel(quotation.number, quotation.version)} stops working at once. The client can no longer read or accept it online. You can make a new one later.`
             : "The old link stops working at once. Copy the new link and send it to the client."}
         </AlertDialogDescription>
       </AlertDialogHeader>

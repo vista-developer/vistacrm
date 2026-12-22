@@ -773,6 +773,8 @@ export class SettingsService {
             accountName: dto.bank.accountName,
             bankName: dto.bank.bankName,
             iban: dto.bank.iban,
+            accountNumber: dto.bank.accountNumber ?? null,
+            branch: dto.bank.branch ?? null,
             swift: dto.bank.swift ?? null,
           };
     if (next !== null && parseCompanyBank(next) === null) {

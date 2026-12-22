@@ -320,6 +320,46 @@ export class ContactsService implements OwnedRecords, RecordAccess {
     }
   }
 
+  /**
+   * For the system (plan 20, 5.8): the contacts in `ids` that still belong to
+   * this company record, are not archived and have an email, in the order of
+   * `ids`. No user scope, because the system acts; never call it with ids a
+   * caller chose.
+   */
+  async emailsFor(
+    companyId: string,
+    accountId: string,
+    ids: readonly string[],
+  ): Promise<{ id: string; name: string; email: string }[]> {
+    if (ids.length === 0) return [];
+    try {
+      const rows = await this.prisma.contact.findMany({
+        where: {
+          companyId,
+          accountId,
+          id: { in: [...ids] },
+          archivedAt: null,
+          email: { not: null },
+        },
+        select: { id: true, firstName: true, lastName: true, email: true },
+      });
+      return ids.flatMap((id) => {
+        const row = rows.find((entry) => entry.id === id);
+        return row === undefined || row.email === null
+          ? []
+          : [
+              {
+                id: row.id,
+                name: fullName(row.firstName, row.lastName),
+                email: row.email,
+              },
+            ];
+      });
+    } catch (error) {
+      throw this.fail('emailsFor', error, MSG_LOAD_FAILED);
+    }
+  }
+
   /** The name of a contact the reader may see; null otherwise (never reveals a hidden one). */
   async visibleName(user: AuthUser, id: string): Promise<string | null> {
     if (!hasPermission(user, MODULE, 'view')) return null;

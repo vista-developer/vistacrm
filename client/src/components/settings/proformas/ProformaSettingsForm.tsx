@@ -252,7 +252,8 @@ export function ProformaSettingsForm({
               {errorText("emailMessage")}
               <p className="text-sm text-muted-foreground">
                 You can use {PLACEHOLDERS}. They are filled in when the proforma
-                is sent.
+                is sent. Also used when a proforma is sent automatically after a
+                client accepts online.
               </p>
             </div>
           </div>

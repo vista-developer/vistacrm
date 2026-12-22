@@ -109,14 +109,6 @@ export type QuotationActions = {
   link: boolean;
   /** Upload the paper copy of an acceptance staff recorded. */
   addSignedCopy: boolean;
-  /** Turn online payment on or off: a link exists and the gateway is on. */
-  togglePayment: boolean;
-};
-
-/** What the online side adds to the actions. */
-export type OnlineActionFacts = {
-  gateway: 'OFF' | 'TEST' | 'LIVE';
-  hasLink: boolean;
 };
 
 function dealOpen(deal: DealFacts): boolean {
@@ -128,7 +120,6 @@ export function quotationActions(
   facts: QuotationFacts,
   can: QuotationPermissions,
   today: string,
-  online: OnlineActionFacts = { gateway: 'OFF', hasLink: false },
 ): QuotationActions {
   const { status, deal } = facts;
   const writable = !deal.archived;
@@ -169,7 +160,6 @@ export function quotationActions(
       facts.acceptedVersion === null,
     download: true,
     link: canLink,
-    togglePayment: canLink && online.hasLink && online.gateway !== 'OFF',
     addSignedCopy:
       can.edit &&
       writable &&

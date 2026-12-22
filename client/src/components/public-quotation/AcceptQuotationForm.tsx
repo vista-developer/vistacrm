@@ -54,7 +54,7 @@ export function AcceptQuotationForm({
   seller: PublicSeller;
   statement: string;
   showsPackages: boolean;
-  /** Online payment is offered once the quotation is accepted. */
+  /** The client gets a proforma invoice with the payment details once the quotation is accepted. */
   payAfter?: boolean;
   onAccepted: () => void;
 }) {
@@ -252,7 +252,8 @@ export function AcceptQuotationForm({
 
       {payAfter ? (
         <p className="text-sm text-muted-foreground">
-          You can pay online after signing.
+          After you accept, we send you a proforma invoice with the payment
+          details.
         </p>
       ) : null}
 

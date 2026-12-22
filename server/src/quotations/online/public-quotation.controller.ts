@@ -93,14 +93,14 @@ export class PublicQuotationController {
     });
   }
 
-  @Post('checkout')
+  @Post('proforma')
   @HttpCode(200)
-  @SkipThrottle({ publicRead: true, publicAccept: true })
-  checkout(
+  @SkipThrottle({ publicAccept: true, publicCheckout: true })
+  proforma(
     @Body() dto: EmptyBodyDto,
     @Headers(QUOTATION_TOKEN_HEADER) token?: string,
   ): Promise<{ url: string }> {
     void dto;
-    return this.quotation.checkout(token);
+    return this.quotation.openProforma(token);
   }
 }

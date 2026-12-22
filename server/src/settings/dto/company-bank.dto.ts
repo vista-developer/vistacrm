@@ -4,6 +4,7 @@ import {
   IsOptional,
   IsString,
   Length,
+  Matches,
   Validate,
   ValidateIf,
   ValidateNested,
@@ -12,6 +13,7 @@ import {
 } from 'class-validator';
 import { collapseSpaces } from '../../common/transforms';
 import {
+  ACCOUNT_NUMBER_MAX,
   BANK_NAME_MAX,
   IBAN_MAX,
   IBAN_MIN,
@@ -19,6 +21,12 @@ import {
   normalizeIban,
   swiftValid,
 } from '../company-bank';
+
+function textOrNull({ value }: { value: unknown }): unknown {
+  if (typeof value !== 'string') return value;
+  const cleaned = value.replace(/\s+/g, ' ').trim();
+  return cleaned === '' ? null : cleaned;
+}
 
 @ValidatorConstraint({ name: 'isIban', async: false })
 class IsIbanConstraint implements ValidatorConstraintInterface {
@@ -66,6 +74,23 @@ export class BankDetailsDto {
   @Length(IBAN_MIN, IBAN_MAX, { message: 'Check the IBAN' })
   @Validate(IsIbanConstraint)
   iban!: string;
+
+  /** Left out or empty: none. */
+  @IsOptional()
+  @Transform(textOrNull)
+  @IsString()
+  @Length(1, ACCOUNT_NUMBER_MAX)
+  @Matches(/^[A-Za-z0-9][A-Za-z0-9 -]*$/, {
+    message: 'Use letters, digits, spaces or dashes',
+  })
+  accountNumber?: string | null;
+
+  /** Left out or empty: none. */
+  @IsOptional()
+  @Transform(textOrNull)
+  @IsString()
+  @Length(1, BANK_NAME_MAX)
+  branch?: string | null;
 
   /** Left out or empty: none. */
   @IsOptional()

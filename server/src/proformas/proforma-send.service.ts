@@ -18,7 +18,7 @@ import { AuditService } from '../audit/audit.service';
 import { BrandingService } from '../branding/branding.service';
 import { hasPermission } from '../common/authorization/has-permission';
 import { isInScope } from '../common/authorization/owner-scope';
-import { companyClock, companyDay } from '../common/company-time';
+import { addLocalDays, companyClock, companyDay } from '../common/company-time';
 import {
   DEFAULT_TX_OPTIONS,
   QUOTATION_PDF_MAX_BYTES,
@@ -41,8 +41,9 @@ import {
   proformaEmail,
 } from '../mail/templates/proforma.template';
 import { PrismaService } from '../prisma/prisma.service';
+import { OnlinePaymentsService } from '../online-payments/online-payments.service';
 import { QuotationSourceService } from '../quotations/quotation-source.service';
-import { dateOnly } from '../sales-documents/dates';
+import { dateOnly, toDate } from '../sales-documents/dates';
 import { sameVersion } from '../sales-documents/if-match';
 import { quotationTotals } from '../sales-documents/quotation-totals';
 import { storedLine } from '../sales-documents/sales-lines';
@@ -55,17 +56,19 @@ import {
   type StorageProvider,
 } from '../storage/storage.types';
 import type { SendProformaDto } from './dto/proforma-fields.dto';
+import { takeOverJob } from './auto-proforma-takeover';
+import { actorOf, type ProformaActor } from './proforma-actor';
 import {
   ProformaDocumentService,
   proformaFileName,
 } from './proforma-document.service';
 import type { ProformaContent } from './proforma-content';
-import { lockProformaById } from './proforma-lock';
+import { lockProformaById, lockProformaForSystem } from './proforma-lock';
+import { ProformaLinksService } from './online/proforma-links.service';
 import { NO_MONEY, factsOf, type FullRow, FULL } from './proforma-rows';
 import { MSG_FROZEN, assertCanSend } from './proforma-status';
 import { ProformaViewService } from './proforma-view.service';
 import {
-  firstPaymentBlock,
   firstSourceProblem,
   msgFirstConfirming,
   msgFirstReceived,
@@ -91,8 +94,22 @@ const DEALS = PermissionModule.DEALS;
 
 type Recipient = { id: string; name: string };
 
+/** One run of the internal issue path (plan 20, 5.5). */
+type IssueContext = {
+  actor: ProformaActor;
+  /** The signed-in sender; null when the system acts. */
+  user: AuthUser | null;
+  id: string;
+  /** Staff only. */
+  ifMatch: string | null;
+  /** The email to send; null for mark as sent and for the automatic step. */
+  dto: SendProformaDto | null;
+  /** The automatic job's check of its own lease, first in each transaction. */
+  guard: ((tx: Prisma.TransactionClient) => Promise<void>) | null;
+};
+
 /** How a period reads inside the email text. */
-function periodWords(
+export function periodWords(
   row: Pick<
     FullRow,
     'purpose' | 'billingInterval' | 'periodStart' | 'periodEnd'
@@ -143,6 +160,8 @@ export class ProformaSendService {
     private readonly quotationSource: QuotationSourceService,
     private readonly view: ProformaViewService,
     private readonly document: ProformaDocumentService,
+    private readonly payments: OnlinePaymentsService,
+    private readonly links: ProformaLinksService,
     @Inject(STORAGE_PROVIDER) private readonly storage: StorageProvider,
   ) {}
 
@@ -157,6 +176,21 @@ export class ProformaSendService {
       const primary = options.find(
         (option) => option.id === row.deal.primaryContactId,
       );
+      // A first payment from a quotation goes to whom the quotation was sent.
+      let defaults: string[] = primary === undefined ? [] : [primary.id];
+      if (row.purpose === 'FIRST_PAYMENT' && row.quotationId !== null) {
+        const source = await this.quotationSource.forDeal(
+          this.prisma,
+          user.companyId,
+          row.dealId,
+        );
+        if (source.kind === 'ACCEPTED' && source.id === row.quotationId) {
+          const sentTo = source.sentToContactIds.filter((contactId) =>
+            options.some((option) => option.id === contactId),
+          );
+          if (sentTo.length > 0) defaults = sentTo.slice(0, 5);
+        }
+      }
       const values = {
         number: row.number,
         company: profile.legalName,
@@ -168,10 +202,12 @@ export class ProformaSendService {
       return {
         mailConfigured: this.mail.isConfigured(),
         contacts: options,
-        defaultContactIds: primary === undefined ? [] : [primary.id],
-        canLink: false,
-        onlinePayment: 'OFF',
-        allowPayment: false,
+        defaultContactIds: defaults,
+        canLink: true,
+        onlinePayment: this.payments.canPay(row.total, row.currency)
+          ? this.payments.mode
+          : 'OFF',
+        allowPayment: await this.links.defaultAllowPayment(user.companyId, id),
         subject: fillProformaPlaceholders(setting.emailSubject, values),
         message: fillProformaPlaceholders(setting.emailMessage, values),
         senderEmail: user.email,
@@ -187,7 +223,7 @@ export class ProformaSendService {
     dto: SendProformaDto,
     ifMatch: string | undefined,
   ): Promise<ProformaDetail> {
-    return this.issue(user, id, ifMatch, dto);
+    return this.issueByStaff(user, id, ifMatch, dto);
   }
 
   markSent(
@@ -195,10 +231,10 @@ export class ProformaSendService {
     id: string,
     ifMatch: string | undefined,
   ): Promise<ProformaDetail> {
-    return this.issue(user, id, ifMatch, null);
+    return this.issueByStaff(user, id, ifMatch, null);
   }
 
-  private async issue(
+  private async issueByStaff(
     user: AuthUser,
     id: string,
     ifMatch: string | undefined,
@@ -210,26 +246,71 @@ export class ProformaSendService {
         HttpStatus.PRECONDITION_REQUIRED,
       );
     }
-    const method = dto === null ? 'markSent' : 'send';
     if (dto !== null && !this.mail.isConfigured()) {
       throw new ServiceUnavailableException(MSG_NO_MAIL);
     }
+    const detail = await this.issue({
+      actor: actorOf(user),
+      user,
+      id,
+      ifMatch,
+      dto,
+      guard: null,
+    });
+    if (detail === null)
+      throw new InternalServerErrorException(MSG_SEND_FAILED);
+    return detail;
+  }
+
+  /**
+   * The system's way through the same path (plan 20, 5.8, step 2): claim,
+   * render and store, settle to SENT with no sender and no email. `guard` runs
+   * first in both transactions and throws when the job lost its lease.
+   */
+  async issueAutomatically(
+    actor: ProformaActor,
+    id: string,
+    guard: (tx: Prisma.TransactionClient) => Promise<void>,
+  ): Promise<void> {
+    await this.issue({
+      actor,
+      user: null,
+      id,
+      ifMatch: null,
+      dto: null,
+      guard,
+    });
+  }
+
+  /**
+   * The one internal path (plan 20, 5.5): claim, render-and-store and settle.
+   * Staff send, mark as sent and the automatic job all go through here.
+   */
+  private async issue(ctx: IssueContext): Promise<ProformaDetail | null> {
+    const { actor, user, id, dto } = ctx;
+    const method =
+      ctx.guard !== null ? 'auto' : dto === null ? 'markSent' : 'send';
     // Set once the clean-up row exists: from then on a failure must settle it.
     const reserved: string[] = [];
     let lease: Date | null = null;
+    // Once step B has committed, the send stands: a failure after it never undoes it.
+    let settled = false;
     try {
       // Step A.
-      const claimed = await this.write((tx) =>
-        this.claimWithin(tx, user, id, ifMatch, dto),
-      );
+      const claimed = await this.write((tx) => this.claimWithin(tx, ctx));
       lease = claimed.lease;
 
       // Step 2, no transaction open.
       const row = await this.prisma.proformaInvoice.findFirst({
-        where: { id, companyId: user.companyId },
+        where: { id, companyId: actor.companyId },
         select: FULL,
       });
       if (!row) throw new NotFoundException(MSG_NOT_FOUND);
+      // Payment switched off by this send: a page that is open is closed now that the
+      // switch is committed (never throws; a paid or confirming one stays).
+      if (user !== null && claimed.linkId !== null && !claimed.allowPayment) {
+        await this.closeCheckouts(actor.companyId, row);
+      }
       const resend = row.status === 'SENT';
       let content: Buffer;
       let key = row.pdfStorageKey;
@@ -240,12 +321,12 @@ export class ProformaSendService {
         }
         content = await this.readStored(key, id);
       } else {
-        const rendered = await this.document.render(user, row, false);
+        const rendered = await this.document.render(actor, row, false);
         content = rendered.pdf;
         if (content.length > QUOTATION_PDF_MAX_BYTES) {
           throw new UnprocessableEntityException(MSG_PDF_TOO_LARGE);
         }
-        const base = `documents/${user.companyId}/proforma/${id}/${randomUUID()}`;
+        const base = `documents/${actor.companyId}/proforma/${id}/${randomUUID()}`;
         key = `${base}.pdf`;
         htmlKey = `${base}.html`;
         await this.cleanup.expect(key);
@@ -266,13 +347,21 @@ export class ProformaSendService {
           throw new InternalServerErrorException(MSG_SEND_FAILED);
         }
       }
-      if (dto !== null) {
-        await this.email(user, row, dto, claimed.emails, content);
+      if (dto !== null && user !== null) {
+        await this.email(
+          user,
+          row,
+          dto,
+          claimed.emails,
+          content,
+          claimed.linkId === null ? null : this.links.urlOf(claimed.linkId),
+          claimed.allowPayment && this.payments.canPay(row.total, row.currency),
+        );
       }
 
-      // Step B.
-      const detail = await this.write((tx) =>
-        this.settleWithin(tx, user, id, {
+      // Step B. The detail is read after it commits, so the transaction stays short.
+      await this.write((tx) =>
+        this.settleWithin(tx, ctx, {
           key: resend ? null : key,
           htmlKey: resend ? null : htmlKey,
           lease: resend ? null : lease,
@@ -281,48 +370,93 @@ export class ProformaSendService {
           recipients: claimed.recipients,
         }),
       );
-      this.logger.log(`[proformas:${method}] actor=${user.id} proforma=${id}`);
-      return detail;
+      settled = true;
+      this.logger.log(
+        `[proformas:${method}] actor=${actor.userId ?? 'system'} proforma=${id}`,
+      );
+      return user === null
+        ? null
+        : await this.view.detailWithin(this.prisma, user, id);
     } catch (error) {
-      await this.undoIssue(user, id, lease, reserved);
+      if (!settled) await this.undoIssue(actor, id, lease, reserved);
       throw this.fail(method, error, MSG_SEND_FAILED);
     }
   }
 
   private async claimWithin(
     tx: Prisma.TransactionClient,
-    user: AuthUser,
-    id: string,
-    ifMatch: string,
-    dto: SendProformaDto | null,
+    ctx: IssueContext,
   ): Promise<{
     lease: Date | null;
     emails: string[];
     recipients: Recipient[];
+    /** The active link, made here; its address goes in the email. */
+    linkId: string | null;
+    /** The staff switch of that link; false when there is none. */
+    allowPayment: boolean;
   }> {
-    const { row, deal } = await lockProformaById(tx, this.deals, user, id);
-    if (!sameVersion(ifMatch, row.updatedAt)) {
+    const { actor, user, id, dto, ifMatch } = ctx;
+    const { companyId } = actor;
+    const { row, deal } =
+      user === null
+        ? await lockProformaForSystem(tx, this.deals, companyId, id)
+        : await lockProformaById(tx, this.deals, user, id);
+    // The job's own lease is checked once the proforma rows are held (5.13).
+    if (ctx.guard !== null) await ctx.guard(tx);
+    if (ifMatch !== null && !sameVersion(ifMatch, row.updatedAt)) {
       throw new PreconditionFailedException(MSG_VERSION);
     }
     const now = new Date();
-    const today = companyDay(now, user.company.timezone);
-    const money = (await this.view.moneyFor(user.companyId, [row])).get(row.id);
+    const today = companyDay(now, actor.timezone);
+    if (user !== null) {
+      // A lease is a 409 and a waiting job ends as STAFF now; a call for attention
+      // is only ended when the send settles, so a send that fails leaves it standing.
+      await takeOverJob(tx, companyId, { proformaId: id }, 'EDIT', now);
+    }
+    const money = (await this.view.moneyFor(companyId, [row])).get(row.id);
     const facts = factsOf(row, money?.money ?? NO_MONEY, today, now);
     const firstSend = row.status === 'DRAFT';
-    assertCanSend({ ...facts, dueOn: dateOnly(row.dueOn) }, today, firstSend);
-    if (dto === null && !firstSend) throw new ConflictException(MSG_FROZEN);
+    let dueOn = dateOnly(row.dueOn);
+    // The job moves a date that passed while it waited; staff are asked to choose one.
+    if (ctx.guard !== null && firstSend && dueOn < today) {
+      const setting = await this.settings.proformaSettings(companyId, tx);
+      dueOn = addLocalDays(today, setting.dueDays);
+      await tx.proformaInvoice.update({
+        where: { id },
+        data: { dueOn: toDate(dueOn) },
+        select: { id: true },
+      });
+    }
+    // The job holds the row through its own lease, which must not stop itself.
+    const ownFacts = ctx.guard === null ? facts : { ...facts, sending: false };
+    assertCanSend({ ...ownFacts, dueOn }, today, firstSend);
+    if (dto === null && user !== null && !firstSend) {
+      throw new ConflictException(MSG_FROZEN);
+    }
     if (row.purpose === 'FIRST_PAYMENT') {
-      await this.assertFirstNotPaid(
+      if (firstSend) {
+        const problem = firstSourceProblem(
+          await this.quotationSource.forDeal(tx, companyId, row.dealId),
+          row.quotationId,
+        );
+        if (problem !== null) throw new ConflictException(problem);
+      }
+      const state = await this.payments.firstPaymentState(
         tx,
-        user.companyId,
+        companyId,
         row.dealId,
-        firstSend ? row.quotationId : undefined,
       );
+      if (state.state === 'PAID') {
+        throw new ConflictException(msgFirstReceived(state.number ?? ''));
+      }
+      if (state.state === 'PROCESSING') {
+        throw new ConflictException(msgFirstConfirming(state.number ?? ''));
+      }
     }
 
     let emails: string[] = [];
     let recipients: Recipient[] = [];
-    if (dto !== null) {
+    if (dto !== null && user !== null) {
       const options = await this.contacts.emailOptions(user, deal.accountId);
       const chosen = dto.contactIds.map((contactId) =>
         options.find((option) => option.id === contactId),
@@ -337,15 +471,34 @@ export class ProformaSendService {
         name: option.name,
       }));
     }
+    // The address exists before the email goes out. It answers 404 until step
+    // B marks the proforma SENT, and a failed send leaves it for the next try.
+    const wantsLink =
+      ctx.guard !== null || dto === null || dto.includeLink !== false;
+    const linkId = wantsLink
+      ? await this.links.ensureWithin(
+          tx,
+          { companyId, userId: actor.userId },
+          id,
+          ctx.guard !== null
+            ? true
+            : dto === null
+              ? undefined
+              : dto.allowPayment,
+        )
+      : null;
+    const allowPayment =
+      linkId !== null && (await this.links.allowsPaymentWithin(tx, linkId));
     // A proforma that was sent already is only emailed again; nothing changes.
-    if (!firstSend) return { lease: null, emails, recipients };
+    if (!firstSend)
+      return { lease: null, emails, recipients, linkId, allowPayment };
 
     const linesLocked =
       row.purpose === 'FIRST_PAYMENT' && row.quotationId !== null;
     let totals: ReturnType<typeof quotationTotals> | null = null;
     if (!linesLocked) {
       // Priced again at today's rate; the rate is frozen with the send.
-      const rate = await this.settings.vatRate(user.companyId, tx);
+      const rate = await this.settings.vatRate(companyId, tx);
       totals = quotationTotals(row.items.map(storedLine), rate, row.currency);
       for (const [position, stored] of row.items.entries()) {
         const worked = totals.lines[position];
@@ -362,7 +515,7 @@ export class ProformaSendService {
         });
       }
     }
-    const frozen = await this.freeze(tx, user, row);
+    const frozen = await this.freeze(tx, actor, row);
     const lease = new Date();
     await tx.proformaInvoice.update({
       where: { id },
@@ -381,30 +534,7 @@ export class ProformaSendService {
       },
       select: { id: true },
     });
-    return { lease, emails, recipients };
-  }
-
-  /** Part A guard: a first payment already taken through the quotation's own link is not asked for again. */
-  private async assertFirstNotPaid(
-    tx: Prisma.TransactionClient,
-    companyId: string,
-    dealId: string,
-    draftQuotationId?: string | null,
-  ): Promise<void> {
-    const source = await this.quotationSource.forDeal(tx, companyId, dealId);
-    if (draftQuotationId !== undefined) {
-      const problem = firstSourceProblem(source, draftQuotationId);
-      if (problem !== null) throw new ConflictException(problem);
-    }
-    const block = firstPaymentBlock(source, null);
-    if (block === null) return;
-    if (source.kind === 'ACCEPTED' && source.payment !== null) {
-      throw new ConflictException(
-        source.payment.status === 'PAID'
-          ? msgFirstReceived(source.number)
-          : msgFirstConfirming(source.number),
-      );
-    }
+    return { lease, emails, recipients, linkId, allowPayment };
   }
 
   /**
@@ -414,12 +544,12 @@ export class ProformaSendService {
    */
   private async freeze(
     tx: Prisma.TransactionClient,
-    user: AuthUser,
+    actor: ProformaActor,
     row: FullRow,
   ): Promise<ProformaContent> {
-    const companyId = user.companyId;
+    const companyId = actor.companyId;
     const look = await this.document.lookFor(tx, companyId, row.quotationId);
-    const live = await this.document.liveDetails(tx, user, row, look);
+    const live = await this.document.liveDetails(tx, actor, row, look);
     const logoId = await this.settings.currentLogoImageId(companyId, tx);
     const logo =
       logoId === null
@@ -467,8 +597,10 @@ export class ProformaSendService {
     dto: SendProformaDto,
     to: string[],
     content: Buffer,
+    link: string | null,
+    payOnline: boolean,
   ): Promise<void> {
-    const message = proformaEmail(dto.subject, dto.message, null, false);
+    const message = proformaEmail(dto.subject, dto.message, link, payOnline);
     try {
       await this.mail.send({
         to: to.join(', '),
@@ -495,8 +627,7 @@ export class ProformaSendService {
 
   private async settleWithin(
     tx: Prisma.TransactionClient,
-    user: AuthUser,
-    id: string,
+    ctx: IssueContext,
     result: {
       key: string | null;
       htmlKey: string | null;
@@ -505,9 +636,17 @@ export class ProformaSendService {
       resend: boolean;
       recipients: Recipient[];
     },
-  ): Promise<ProformaDetail> {
-    const { row, deal } = await lockProformaById(tx, this.deals, user, id);
+  ): Promise<void> {
+    const { actor, user, id } = ctx;
+    const { row, deal } =
+      user === null
+        ? await lockProformaForSystem(tx, this.deals, actor.companyId, id)
+        : await lockProformaById(tx, this.deals, user, id);
+    if (ctx.guard !== null) await ctx.guard(tx);
     const now = new Date();
+    if (user !== null) {
+      await takeOverJob(tx, actor.companyId, { proformaId: id }, 'WRITE', now);
+    }
     if (result.resend && row.status !== 'SENT') {
       throw new ConflictException(MSG_VERSION);
     }
@@ -534,7 +673,7 @@ export class ProformaSendService {
         data: {
           status: 'SENT',
           sentAt: now,
-          sentById: user.id,
+          sentById: actor.userId,
           sentByEmail: result.byEmail,
           pdfStorageKey: result.key,
           htmlStorageKey: result.htmlKey,
@@ -543,19 +682,25 @@ export class ProformaSendService {
         select: { id: true },
       });
     }
-    await this.audit.record(tx, user, [
-      {
-        action: 'proforma.sent',
-        entityId: id,
-        after: {
-          byEmail: result.byEmail,
-          contactIds: result.recipients.map((recipient) => recipient.id),
-          resend: result.resend,
-          total: row.total.toFixed(2),
-          vatRate: row.vatRate.toFixed(2),
+    await this.audit.record(
+      tx,
+      { companyId: actor.companyId, id: actor.userId },
+      [
+        {
+          action: 'proforma.sent',
+          entityId: id,
+          after: {
+            byEmail: result.byEmail,
+            contactIds: result.recipients.map((recipient) => recipient.id),
+            resend: result.resend,
+            total: row.total.toFixed(2),
+            vatRate: row.vatRate.toFixed(2),
+            automatic: user === null,
+          },
         },
-      },
-    ]);
+      ],
+    );
+    if (user === null) return;
     if (result.byEmail) {
       const may =
         hasPermission(user, PermissionModule.ACTIVITIES, 'create') &&
@@ -577,12 +722,11 @@ export class ProformaSendService {
         );
       }
     }
-    return this.view.detailWithin(tx, user, id);
   }
 
   /** After a failed send: clear the lease and settle the stored content. Never throws. */
   private async undoIssue(
-    user: AuthUser,
+    actor: ProformaActor,
     id: string,
     lease: Date | null,
     reserved: readonly string[],
@@ -593,7 +737,7 @@ export class ProformaSendService {
           const cleared = await tx.proformaInvoice.updateMany({
             where: {
               id,
-              companyId: user.companyId,
+              companyId: actor.companyId,
               status: 'DRAFT',
               sendStartedAt: lease,
             },
@@ -609,13 +753,13 @@ export class ProformaSendService {
           // A replaced logo that nothing else uses must not stay behind.
           if (logoRow === null) return null;
           const currentLogo = await this.settings.currentLogoImageId(
-            user.companyId,
+            actor.companyId,
             tx,
           );
           if (currentLogo === logoRow.brandImageId) return null;
           return this.branding.deleteIfUnusedWithin(
             tx,
-            user.companyId,
+            actor.companyId,
             logoRow.brandImageId,
           );
         }, DEFAULT_TX_OPTIONS);
@@ -644,6 +788,20 @@ export class ProformaSendService {
           );
         },
       );
+    }
+  }
+
+  private async closeCheckouts(
+    companyId: string,
+    row: Pick<FullRow, 'id' | 'dealId' | 'purpose'>,
+  ): Promise<void> {
+    if (row.purpose === 'FIRST_PAYMENT') {
+      await this.payments.closeFirstPayment(companyId, row.dealId);
+    } else {
+      await this.payments.closeOpen(companyId, {
+        kind: 'PROFORMA',
+        id: row.id,
+      });
     }
   }
 

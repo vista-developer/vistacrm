@@ -4,7 +4,6 @@ import {
   Logger,
 } from '@nestjs/common';
 import { BrandingService } from '../branding/branding.service';
-import type { AuthUser } from '../common/types/auth-user';
 import { companyDay } from '../common/company-time';
 import type { DocumentImages, DocumentView } from '../document-html/types';
 import type { Prisma } from '../generated/prisma/client';
@@ -22,6 +21,7 @@ import {
   clientAddressLines,
   type ProformaLiveDetails,
 } from './proforma-document';
+import type { ProformaActor } from './proforma-actor';
 import type { FullRow } from './proforma-rows';
 
 const MSG_CONTENT_DAMAGED = 'The proforma document could not be read';
@@ -66,13 +66,13 @@ export class ProformaDocumentService {
   /** Today's seller, client and bank block, for a draft or for the freeze. */
   async liveDetails(
     db: Pick<Prisma.TransactionClient, 'setting' | 'company'>,
-    user: AuthUser,
+    actor: ProformaActor,
     row: Pick<FullRow, 'deal'>,
     look: DocumentLook,
   ): Promise<ProformaLiveDetails> {
     const [profile, bank] = await Promise.all([
-      this.settings.companyProfile(user.companyId, db),
-      this.settings.companyBank(user.companyId, db),
+      this.settings.companyProfile(actor.companyId, db),
+      this.settings.companyBank(actor.companyId, db),
     ]);
     const { account } = row.deal;
     return {
@@ -86,12 +86,12 @@ export class ProformaDocumentService {
       },
       bank,
       look,
-      today: companyDay(new Date(), user.company.timezone),
+      today: companyDay(new Date(), actor.timezone),
     };
   }
 
   async viewOf(
-    user: AuthUser,
+    actor: ProformaActor,
     row: FullRow,
     draft: boolean,
   ): Promise<DocumentView> {
@@ -105,14 +105,14 @@ export class ProformaDocumentService {
     // A sent proforma prints its frozen copy and needs no other read.
     const look: DocumentLook =
       frozen === null
-        ? await this.lookFor(this.prisma, user.companyId, row.quotationId)
+        ? await this.lookFor(this.prisma, actor.companyId, row.quotationId)
         : {
             theme: frozen.theme,
             images: { watermark: null, footerStrip: null, qrCode: null },
           };
     const live: ProformaLiveDetails =
       frozen === null
-        ? await this.liveDetails(this.prisma, user, row, look)
+        ? await this.liveDetails(this.prisma, actor, row, look)
         : {
             seller: frozen.seller,
             client: frozen.client,
@@ -123,7 +123,7 @@ export class ProformaDocumentService {
     const images: DocumentImages =
       frozen === null
         ? {
-            logo: await this.settings.currentLogoImageId(user.companyId),
+            logo: await this.settings.currentLogoImageId(actor.companyId),
             cover: null,
             watermark: look.images.watermark,
             clientLogos: null,
@@ -187,13 +187,13 @@ export class ProformaDocumentService {
 
   /** Builds the document of the row, loads its images, and prints it. */
   async render(
-    user: AuthUser,
+    actor: ProformaActor,
     row: FullRow,
     draft: boolean,
   ): Promise<{ pdf: Buffer; html: string }> {
-    const view = await this.viewOf(user, row, draft);
+    const view = await this.viewOf(actor, row, draft);
     const assets = await this.branding.assetsFor(
-      user.companyId,
+      actor.companyId,
       Object.values(view.images),
     );
     return this.pdf.renderSalesDocument(view, assets);

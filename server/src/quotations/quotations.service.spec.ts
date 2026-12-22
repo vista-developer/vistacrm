@@ -806,8 +806,6 @@ function build(setup: Setup = {}) {
   };
   const links = {
     ensureWithin: jest.fn(() => Promise.resolve('link-1')),
-    allowsPaymentWithin: jest.fn(() => Promise.resolve(true)),
-    defaultAllowPayment: jest.fn(() => Promise.resolve(true)),
     urlOf: jest.fn((id: string) => `https://app.test/q#token=${id}`),
     replace: jest.fn(() => Promise.resolve()),
     turnOff: jest.fn(() => Promise.resolve()),
@@ -841,6 +839,7 @@ function build(setup: Setup = {}) {
     storage as any,
     payments as any,
     new SalesLinesService(catalog as any),
+    { staffView: jest.fn(() => Promise.resolve(null)) } as any,
   );
   return {
     service,
@@ -2673,53 +2672,17 @@ describe('QuotationsService: send and mark as sent', () => {
     expect(message.attachments[0].filename).toBe('VAT-2026-12-204-v1.pdf');
   });
 
-  it('send passes allowPayment to the link and offers "pay" in the email only when payment is on, allowed and possible', async () => {
-    const on = build();
-    on.payments.mode = 'TEST';
-    on.payments.canPay.mockReturnValue(true);
-    await on.service.send(on.who, 'q1', dto({ allowPayment: true }), stamp(on));
-    expect(on.links.ensureWithin).toHaveBeenCalledWith(
+  it('send always uses the plain label: payment lives on the proforma now', async () => {
+    const h = build();
+    await h.service.send(h.who, 'q1', dto(), stamp(h));
+    expect(h.links.ensureWithin).toHaveBeenCalledWith(
       expect.anything(),
       expect.anything(),
       'q1',
-      true,
     );
-    expect((on.mail.send.mock.calls[0] as any)[0].html).toContain(
-      'View, accept and pay',
-    );
-
-    const off = build();
-    off.payments.mode = 'TEST';
-    off.payments.canPay.mockReturnValue(true);
-    off.links.allowsPaymentWithin.mockResolvedValue(false);
-    await off.service.send(
-      off.who,
-      'q1',
-      dto({ allowPayment: false }),
-      stamp(off),
-    );
-    expect(off.links.ensureWithin).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.anything(),
-      'q1',
-      false,
-    );
-    const html = (off.mail.send.mock.calls[0] as any)[0].html as string;
+    const html = (h.mail.send.mock.calls[0] as any)[0].html as string;
     expect(html).toContain('View and accept');
     expect(html).not.toContain('accept and pay');
-
-    // Gateway off: the plain label, and an omitted flag leaves the switch alone.
-    const none = build();
-    await none.service.send(none.who, 'q1', dto(), stamp(none));
-    expect(none.links.ensureWithin).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.anything(),
-      'q1',
-      undefined,
-    );
-    expect((none.mail.send.mock.calls[0] as any)[0].html).not.toContain(
-      'accept and pay',
-    );
   });
 
   it('send emails the PDF to the chosen contacts, replies to the sender, bcc on copyMe, after the content is stored', async () => {

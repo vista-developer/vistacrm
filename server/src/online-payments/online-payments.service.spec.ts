@@ -29,7 +29,10 @@ import { PaymentSubjectRegistry } from './payment-subject.registry';
 beforeAll(() => Logger.overrideLogger(false));
 
 const COMPANY = 'c0000000-0000-4000-8000-000000000001';
-const QUOTATION = 'a0000000-0000-4000-8000-000000000002';
+const PROFORMA = 'a0000000-0000-4000-8000-000000000002';
+const OLD_QUOTATION = 'e0000000-0000-4000-8000-000000000003';
+const OTHER_PROFORMA = 'f0000000-0000-4000-8000-000000000004';
+const DEAL = 'd0000000-0000-4000-8000-000000000005';
 const CLIENT_URL = 'https://app.test';
 const D = (value: string): Prisma.Decimal => new Prisma.Decimal(value);
 
@@ -130,8 +133,19 @@ class FakeGateway implements PaymentGateway {
 
 type DbRow = PaymentRow;
 
+type Member = {
+  kind: 'QUOTATION' | 'PROFORMA';
+  id: string;
+  number: string;
+  paidByHandOn: string | null;
+};
+
 function build(
-  setup: { mode?: GatewayMode; subject?: Partial<LockedSubject> | null } = {},
+  setup: {
+    mode?: GatewayMode;
+    subject?: Partial<LockedSubject> | null;
+    members?: Member[];
+  } = {},
 ) {
   const gateway = new FakeGateway(setup.mode ?? 'TEST');
   const rows = new Map<string, DbRow>();
@@ -142,26 +156,67 @@ function build(
         : {
             payable: true,
             dealOpen: true,
+            dealId: DEAL,
+            firstPayment: false,
+            settledByHand: false,
             amount: D('2100.00'),
             currency: 'AED',
-            label: 'Quotation QT-2026-0001 v1',
-            returnPath: '/q/return',
-            paidMessage: 'This quotation is already paid',
+            label: 'Proforma invoice PI-2026-0001',
+            returnPath: '/p/return',
+            paidMessage: 'This proforma is already paid',
             ...setup.subject,
           },
     failFind: false,
+    members: setup.members ?? ([] as Member[]),
   };
   const paid = jest.fn(() => Promise.resolve());
   const subject: PaymentSubject = {
     lock: jest.fn(() => Promise.resolve(state.subject)),
     paid,
+    firstPayment: jest.fn(() =>
+      Promise.resolve(state.members.filter((m) => m.kind === 'PROFORMA')),
+    ),
+  };
+  const quotationPaid = jest.fn(() => Promise.resolve());
+  // An old quotation: it can only settle, and it belongs to the first payment.
+  const quotationSubject: PaymentSubject = {
+    lock: jest.fn(() =>
+      Promise.resolve({
+        payable: false,
+        dealOpen: true,
+        dealId: DEAL,
+        firstPayment: true,
+        settledByHand: false,
+        amount: D('2100.00'),
+        currency: 'AED',
+        label: 'Quotation QT-2026-0001 v1',
+        returnPath: '/q/return',
+        paidMessage: 'This quotation is already paid',
+      }),
+    ),
+    paid: quotationPaid,
+    firstPayment: jest.fn(() =>
+      Promise.resolve(state.members.filter((m) => m.kind === 'QUOTATION')),
+    ),
   };
   const registry = new PaymentSubjectRegistry();
-  registry.register('QUOTATION', subject);
+  registry.register('QUOTATION', quotationSubject);
+  registry.register('PROFORMA', subject);
 
   const matches = (row: DbRow, where: Record<string, any> = {}): boolean =>
     Object.entries(where).every(([key, want]) => {
+      if (key === 'OR') {
+        return (want as Record<string, any>[]).some((part) =>
+          matches(row, part),
+        );
+      }
       const have = (row as any)[key];
+      if (want !== null && typeof want === 'object' && 'in' in want) {
+        return (want.in as unknown[]).includes(have);
+      }
+      if (want !== null && typeof want === 'object' && 'lt' in want) {
+        return have.getTime() < want.lt.getTime();
+      }
       if (want !== null && typeof want === 'object' && 'not' in want) {
         return have !== want.not;
       }
@@ -188,7 +243,8 @@ function build(
       create: jest.fn(({ data }: any) => {
         const running = [...rows.values()].some(
           (row) =>
-            row.quotationId === data.quotationId &&
+            (row.quotationId ?? null) === (data.quotationId ?? null) &&
+            (row.proformaId ?? null) === (data.proformaId ?? null) &&
             row.livemode === data.livemode &&
             (row.status === 'OPEN' || row.status === 'PROCESSING'),
         );
@@ -203,6 +259,8 @@ function build(
           paidAt: null,
           issue: null,
           createdAt: new Date(),
+          quotationId: null,
+          proformaId: null,
           ...data,
         };
         rows.set(row.id, row);
@@ -247,7 +305,17 @@ function build(
     gateway,
     CLIENT_URL,
   );
-  return { service, gateway, rows, state, subject, paid, tx, prisma };
+  return {
+    service,
+    gateway,
+    rows,
+    state,
+    subject,
+    paid,
+    quotationPaid,
+    tx,
+    prisma,
+  };
 }
 
 const only = (rows: Map<string, DbRow>): DbRow => {
@@ -256,7 +324,7 @@ const only = (rows: Map<string, DbRow>): DbRow => {
 };
 
 describe('OnlinePaymentsService.start', () => {
-  const subject = { kind: 'QUOTATION', id: QUOTATION } as const;
+  const subject = { kind: 'PROFORMA', id: PROFORMA } as const;
 
   it('takes the amount and currency from the locked subject and sends them in minor units', async () => {
     const h = build();
@@ -273,9 +341,9 @@ describe('OnlinePaymentsService.start', () => {
       paymentId: row.id,
       amountMinor: 210000,
       currency: 'AED',
-      label: 'Quotation QT-2026-0001 v1',
-      successUrl: `${CLIENT_URL}/q/return?result=done`,
-      cancelUrl: `${CLIENT_URL}/q/return?result=cancelled`,
+      label: 'Proforma invoice PI-2026-0001',
+      successUrl: `${CLIENT_URL}/p/return?result=done`,
+      cancelUrl: `${CLIENT_URL}/p/return?result=cancelled`,
     });
     // The session lasts 60 minutes and nothing else about the client is sent.
     const lasts = row.expiresAt.getTime() - row.createdAt.getTime();
@@ -339,7 +407,7 @@ describe('OnlinePaymentsService.start', () => {
     await h.service.start(COMPANY, subject);
     h.gateway.pay('cs_1');
     await expect(h.service.start(COMPANY, subject)).rejects.toThrow(
-      new ConflictException('This quotation is already paid'),
+      new ConflictException('This proforma is already paid'),
     );
     expect(only(h.rows).status).toBe('PAID');
     expect(h.paid).toHaveBeenCalledTimes(1);
@@ -364,7 +432,8 @@ describe('OnlinePaymentsService.start', () => {
     h.rows.set('stale', {
       id: 'stale',
       companyId: COMPANY,
-      quotationId: QUOTATION,
+      quotationId: null,
+      proformaId: PROFORMA,
       status: 'OPEN',
       livemode: false,
       amount: D('2100.00'),
@@ -549,7 +618,8 @@ describe('OnlinePaymentsService.start', () => {
     const stored = (extra: Partial<DbRow>): DbRow => ({
       id: 'gone',
       companyId: COMPANY,
-      quotationId: QUOTATION,
+      quotationId: null,
+      proformaId: PROFORMA,
       status: 'OPEN',
       livemode: false,
       amount: D('2100.00'),
@@ -649,7 +719,8 @@ describe('OnlinePaymentsService.start', () => {
     live.rows.set('test', {
       id: 'test',
       companyId: COMPANY,
-      quotationId: QUOTATION,
+      quotationId: null,
+      proformaId: PROFORMA,
       status: 'PAID',
       livemode: false,
       amount: D('2100.00'),
@@ -669,13 +740,13 @@ describe('OnlinePaymentsService.start', () => {
     const test = build({ mode: 'TEST' });
     test.rows.set('test', { ...(live.rows.get('test') as DbRow) });
     await expect(test.service.start(COMPANY, subject)).rejects.toThrow(
-      'This quotation is already paid',
+      'This proforma is already paid',
     );
   });
 });
 
 describe('OnlinePaymentsService.handleWebhook', () => {
-  const subject = { kind: 'QUOTATION', id: QUOTATION } as const;
+  const subject = { kind: 'PROFORMA', id: PROFORMA } as const;
 
   async function started() {
     const h = build();
@@ -778,11 +849,12 @@ describe('OnlinePaymentsService.handleWebhook', () => {
 
     it('with no stored session, a session whose metadata is another row is ignored, ours is stored', async () => {
       const h = build();
-      const id = QUOTATION.replace('a0', 'd0');
+      const id = PROFORMA.replace('a0', 'd0');
       h.rows.set(id, {
         id,
         companyId: COMPANY,
-        quotationId: QUOTATION,
+        quotationId: null,
+        proformaId: PROFORMA,
         status: 'OPEN',
         livemode: false,
         amount: D('2100.00'),
@@ -867,27 +939,408 @@ describe('OnlinePaymentsService.handleWebhook', () => {
 describe('OnlinePaymentsService.closeOpen', () => {
   it('closes the open checkout and settles it, and never throws', async () => {
     const h = build();
-    await h.service.start(COMPANY, { kind: 'QUOTATION', id: QUOTATION });
-    await h.service.closeOpen(COMPANY, { kind: 'QUOTATION', id: QUOTATION });
+    await h.service.start(COMPANY, { kind: 'PROFORMA', id: PROFORMA });
+    await h.service.closeOpen(COMPANY, { kind: 'PROFORMA', id: PROFORMA });
     expect(h.gateway.expired).toEqual(['cs_1']);
     expect(only(h.rows).status).toBe('EXPIRED');
   });
 
   it('leaves a paid or confirming attempt alone', async () => {
     const h = build();
-    await h.service.start(COMPANY, { kind: 'QUOTATION', id: QUOTATION });
+    await h.service.start(COMPANY, { kind: 'PROFORMA', id: PROFORMA });
     only(h.rows).status = 'PROCESSING';
-    await h.service.closeOpen(COMPANY, { kind: 'QUOTATION', id: QUOTATION });
+    await h.service.closeOpen(COMPANY, { kind: 'PROFORMA', id: PROFORMA });
     expect(h.gateway.expired).toEqual([]);
     expect(only(h.rows).status).toBe('PROCESSING');
   });
 
   it('survives a provider that refuses', async () => {
     const h = build();
-    await h.service.start(COMPANY, { kind: 'QUOTATION', id: QUOTATION });
+    await h.service.start(COMPANY, { kind: 'PROFORMA', id: PROFORMA });
     h.gateway.failExpire = true;
     await expect(
-      h.service.closeOpen(COMPANY, { kind: 'QUOTATION', id: QUOTATION }),
+      h.service.closeOpen(COMPANY, { kind: 'PROFORMA', id: PROFORMA }),
     ).resolves.toBeUndefined();
+  });
+});
+
+// --- plan 20, 5.10: two kinds of subject and the first-payment group -------------------
+
+const OLD_ROW = 'b0000000-0000-4000-8000-0000000000a1';
+const OTHER_ROW = 'b0000000-0000-4000-8000-0000000000a2';
+
+function row(extra: Partial<DbRow> = {}): DbRow {
+  return {
+    id: OLD_ROW,
+    companyId: COMPANY,
+    quotationId: OLD_QUOTATION,
+    proformaId: null,
+    status: 'OPEN',
+    livemode: false,
+    amount: D('2100.00'),
+    currency: 'AED',
+    expiresAt: new Date(Date.now() + 3_000_000),
+    providerSessionId: null,
+    providerPaymentId: null,
+    receivedAmount: null,
+    receivedCurrency: null,
+    paidAt: null,
+    issue: null,
+    createdAt: new Date(Date.now() - 10 * 60_000),
+    ...extra,
+  };
+}
+
+function openAtProvider(
+  h: ReturnType<typeof build>,
+  sessionId: string,
+  paymentId: string,
+): void {
+  h.gateway.sessions.set(sessionId, {
+    key: paymentId,
+    id: sessionId,
+    status: 'OPEN',
+    payment: 'UNPAID',
+    livemode: false,
+    reference: paymentId,
+    metadataPaymentId: paymentId,
+    amountMinor: 210000,
+    currency: 'AED',
+    paymentReference: null,
+    url: `https://pay.test/${sessionId}`,
+    expiresAt: new Date(Date.now() + 3_000_000),
+  });
+}
+
+const FIRST: Partial<LockedSubject> = { firstPayment: true };
+const quotationMember: Member = {
+  kind: 'QUOTATION',
+  id: OLD_QUOTATION,
+  number: 'QT-2026-0001',
+  paidByHandOn: null,
+};
+const otherProformaMember: Member = {
+  kind: 'PROFORMA',
+  id: OTHER_PROFORMA,
+  number: 'PI-2026-0000',
+  paidByHandOn: null,
+};
+const selfMember: Member = {
+  kind: 'PROFORMA',
+  id: PROFORMA,
+  number: 'PI-2026-0001',
+  paidByHandOn: null,
+};
+const proforma = { kind: 'PROFORMA', id: PROFORMA } as const;
+
+describe('OnlinePaymentsService: two kinds of subject', () => {
+  it('a quotation never starts a payment, whatever it says about itself', async () => {
+    const h = build();
+    await expect(
+      h.service.start(COMPANY, { kind: 'QUOTATION', id: OLD_QUOTATION }),
+    ).rejects.toThrow('Online payment is not available. Contact us');
+    expect(h.gateway.created).toHaveLength(0);
+    expect(h.rows.size).toBe(0);
+  });
+
+  it('a checkout that was open on a quotation still settles, and its notice is made', async () => {
+    const h = build({ members: [quotationMember] });
+    h.rows.set(OLD_ROW, row({ providerSessionId: 'cs_old' }));
+    openAtProvider(h, 'cs_old', OLD_ROW);
+    h.gateway.pay('cs_old');
+    h.gateway.event = {
+      kind: 'SESSION',
+      session: h.gateway.sessions.get('cs_old') as FakeSession,
+    };
+    await h.service.handleWebhook(Buffer.from('{}'), 'sig');
+    expect(h.rows.get(OLD_ROW)).toMatchObject({
+      status: 'PAID',
+      issue: null,
+    });
+    expect(h.quotationPaid).toHaveBeenCalledTimes(1);
+    expect(h.paid).not.toHaveBeenCalled();
+  });
+
+  it('rows are read by subject: a quotation id never matches a proforma row', async () => {
+    const h = build();
+    h.rows.set('a', row({ id: 'a', quotationId: null, proformaId: PROFORMA }));
+    h.rows.set('b', row({ id: 'b' }));
+    const byProforma = await h.service.rowsFor(
+      COMPANY,
+      'PROFORMA',
+      [PROFORMA],
+      h.prisma,
+    );
+    expect([...byProforma.keys()]).toEqual([PROFORMA]);
+    const byQuotation = await h.service.rowsFor(
+      COMPANY,
+      'QUOTATION',
+      [OLD_QUOTATION],
+      h.prisma,
+    );
+    expect(byQuotation.get(OLD_QUOTATION)?.map((r) => r.id)).toEqual(['b']);
+  });
+});
+
+describe('OnlinePaymentsService: the first-payment group', () => {
+  it.each([
+    [
+      'an old quotation payment that is PAID',
+      'PAID',
+      'This proforma is already paid',
+    ],
+    [
+      'an old quotation payment being confirmed',
+      'PROCESSING',
+      'Your payment is being confirmed',
+    ],
+  ] as const)('is refused with %s', async (_name, status, message) => {
+    const h = build({ subject: FIRST, members: [quotationMember, selfMember] });
+    h.rows.set(OLD_ROW, row({ status, providerSessionId: 'cs_old' }));
+    await expect(h.service.start(COMPANY, proforma)).rejects.toThrow(message);
+    expect(h.gateway.created).toHaveLength(0);
+  });
+
+  it('is refused when another first-payment proforma is paid', async () => {
+    const h = build({
+      subject: FIRST,
+      members: [otherProformaMember, selfMember],
+    });
+    h.rows.set(
+      OTHER_ROW,
+      row({
+        id: OTHER_ROW,
+        quotationId: null,
+        proformaId: OTHER_PROFORMA,
+        status: 'PAID',
+      }),
+    );
+    await expect(h.service.start(COMPANY, proforma)).rejects.toThrow(
+      'This proforma is already paid',
+    );
+  });
+
+  it('is refused when any member was marked paid by hand', async () => {
+    const h = build({
+      subject: FIRST,
+      members: [
+        { ...otherProformaMember, paidByHandOn: '2026-12-20' },
+        selfMember,
+      ],
+    });
+    await expect(h.service.start(COMPANY, proforma)).rejects.toThrow(
+      'This proforma is already paid',
+    );
+    const own = build({ subject: { settledByHand: true } });
+    await expect(own.service.start(COMPANY, proforma)).rejects.toThrow(
+      'This proforma is already paid',
+    );
+  });
+
+  it('a later period is its own group: an old payment on the quotation does not matter', async () => {
+    const h = build({
+      subject: { firstPayment: false },
+      members: [quotationMember],
+    });
+    h.rows.set(OLD_ROW, row({ status: 'PAID', providerSessionId: 'cs_old' }));
+    await expect(h.service.start(COMPANY, proforma)).resolves.toHaveProperty(
+      'url',
+    );
+  });
+
+  it("closes another member's open checkout at the provider, settles it, then starts", async () => {
+    const h = build({ subject: FIRST, members: [quotationMember, selfMember] });
+    h.rows.set(OLD_ROW, row({ providerSessionId: 'cs_old' }));
+    openAtProvider(h, 'cs_old', OLD_ROW);
+    const { url } = await h.service.start(COMPANY, proforma);
+    expect(h.gateway.expired).toEqual(['cs_old']);
+    expect(h.rows.get(OLD_ROW)?.status).toBe('EXPIRED');
+    expect(h.rows.size).toBe(2);
+    expect(url).toBe('https://pay.test/1');
+  });
+
+  it('money found while closing the other checkout wins: the start is refused', async () => {
+    const h = build({ subject: FIRST, members: [quotationMember, selfMember] });
+    h.rows.set(OLD_ROW, row({ providerSessionId: 'cs_old' }));
+    openAtProvider(h, 'cs_old', OLD_ROW);
+    h.gateway.pay('cs_old');
+    await expect(h.service.start(COMPANY, proforma)).rejects.toThrow(
+      'This proforma is already paid',
+    );
+    expect(h.rows.get(OLD_ROW)?.status).toBe('PAID');
+    expect(h.gateway.created).toHaveLength(0);
+  });
+
+  it("another member's row with no session yet: busy while young, failed once stale", async () => {
+    const young = build({
+      subject: FIRST,
+      members: [quotationMember, selfMember],
+    });
+    young.rows.set(OLD_ROW, row({ createdAt: new Date() }));
+    await expect(young.service.start(COMPANY, proforma)).rejects.toThrow(
+      'This is being changed right now. Try again',
+    );
+    expect(young.rows.get(OLD_ROW)?.status).toBe('OPEN');
+
+    const stale = build({
+      subject: FIRST,
+      members: [quotationMember, selfMember],
+    });
+    stale.rows.set(
+      OLD_ROW,
+      row({ createdAt: new Date(Date.now() - 6 * 60_000) }),
+    );
+    await expect(
+      stale.service.start(COMPANY, proforma),
+    ).resolves.toHaveProperty('url');
+    expect(stale.rows.get(OLD_ROW)?.status).toBe('FAILED');
+  });
+
+  it('money for this proforma that arrives after an old payment is recorded and flagged DUPLICATE', async () => {
+    const h = build({ members: [quotationMember, selfMember] });
+    await h.service.start(COMPANY, proforma);
+    // The group appears only now: the old quotation payment was confirmed late.
+    (h.state.subject as LockedSubject).firstPayment = true;
+    h.rows.set(OLD_ROW, row({ status: 'PAID', providerSessionId: 'cs_old' }));
+    h.gateway.pay('cs_1');
+    h.gateway.event = {
+      kind: 'SESSION',
+      session: h.gateway.sessions.get('cs_1') as FakeSession,
+    };
+    await h.service.handleWebhook(Buffer.from('{}'), 'sig');
+    const mine = [...h.rows.values()].find((r) => r.proformaId === PROFORMA);
+    expect(mine).toMatchObject({ status: 'PAID', issue: 'DUPLICATE' });
+    expect(h.paid).toHaveBeenCalledTimes(1);
+  });
+
+  it('money that arrives after a mark by hand is recorded and flagged DUPLICATE', async () => {
+    const h = build();
+    await h.service.start(COMPANY, proforma);
+    (h.state.subject as LockedSubject).settledByHand = true;
+    h.gateway.pay('cs_1');
+    h.gateway.event = {
+      kind: 'SESSION',
+      session: h.gateway.sessions.get('cs_1') as FakeSession,
+    };
+    await h.service.handleWebhook(Buffer.from('{}'), 'sig');
+    expect(only(h.rows)).toMatchObject({ status: 'PAID', issue: 'DUPLICATE' });
+  });
+
+  it('a test payment on another member does not count as duplicate once live', async () => {
+    const h = build({ mode: 'LIVE', members: [quotationMember, selfMember] });
+    await h.service.start(COMPANY, proforma);
+    (h.state.subject as LockedSubject).firstPayment = true;
+    h.rows.set(OLD_ROW, row({ status: 'PAID', livemode: false }));
+    h.gateway.pay('cs_1');
+    h.gateway.event = {
+      kind: 'SESSION',
+      session: h.gateway.sessions.get('cs_1') as FakeSession,
+    };
+    await h.service.handleWebhook(Buffer.from('{}'), 'sig');
+    const mine = [...h.rows.values()].find((r) => r.proformaId === PROFORMA);
+    expect(mine).toMatchObject({ status: 'PAID', issue: null });
+  });
+});
+
+describe('OnlinePaymentsService.firstPaymentState', () => {
+  it('is NONE without a payment, and PAID with the number of the document it came through', async () => {
+    const none = build({ members: [quotationMember] });
+    await expect(
+      none.service.firstPaymentState(none.prisma, COMPANY, DEAL),
+    ).resolves.toMatchObject({ state: 'NONE', number: null });
+
+    const paid = build({ members: [quotationMember, selfMember] });
+    const paidAt = new Date('2026-12-20T10:00:00Z');
+    paid.rows.set(OLD_ROW, row({ status: 'PAID', paidAt }));
+    await expect(
+      paid.service.firstPaymentState(paid.prisma, COMPANY, DEAL),
+    ).resolves.toEqual({
+      state: 'PAID',
+      number: 'QT-2026-0001',
+      paidAt,
+      paidByHandOn: null,
+      testMode: true,
+    });
+  });
+
+  it('a mark by hand is PAID with its day; a payment being confirmed is PROCESSING', async () => {
+    const hand = build({
+      members: [{ ...selfMember, paidByHandOn: '2026-12-19' }],
+    });
+    await expect(
+      hand.service.firstPaymentState(hand.prisma, COMPANY, DEAL),
+    ).resolves.toMatchObject({
+      state: 'PAID',
+      number: 'PI-2026-0001',
+      paidByHandOn: '2026-12-19',
+      testMode: false,
+    });
+    const confirming = build({ members: [selfMember] });
+    confirming.rows.set(
+      'x',
+      row({
+        id: 'x',
+        quotationId: null,
+        proformaId: PROFORMA,
+        status: 'PROCESSING',
+      }),
+    );
+    await expect(
+      confirming.service.firstPaymentState(confirming.prisma, COMPANY, DEAL),
+    ).resolves.toMatchObject({ state: 'PROCESSING', number: 'PI-2026-0001' });
+  });
+
+  it('test payments do not count once live', async () => {
+    const h = build({ mode: 'LIVE', members: [quotationMember] });
+    h.rows.set(OLD_ROW, row({ status: 'PAID', livemode: false }));
+    await expect(
+      h.service.firstPaymentState(h.prisma, COMPANY, DEAL),
+    ).resolves.toMatchObject({ state: 'NONE' });
+  });
+});
+
+describe('OnlinePaymentsService.closeFirstPayment and groupFacts', () => {
+  it('closes the open checkout of every member', async () => {
+    const h = build({ members: [quotationMember, selfMember] });
+    h.rows.set(OLD_ROW, row({ providerSessionId: 'cs_old' }));
+    openAtProvider(h, 'cs_old', OLD_ROW);
+    await h.service.closeFirstPayment(COMPANY, DEAL);
+    expect(h.gateway.expired).toEqual(['cs_old']);
+    expect(h.rows.get(OLD_ROW)?.status).toBe('EXPIRED');
+  });
+
+  it('ends an open row that never got a session once it is past the stale limit', async () => {
+    const h = build({ members: [selfMember] });
+    h.rows.set(
+      'x',
+      row({
+        id: 'x',
+        quotationId: null,
+        proformaId: PROFORMA,
+        createdAt: new Date(Date.now() - 6 * 60_000),
+      }),
+    );
+    await h.service.closeOpen(COMPANY, proforma);
+    expect(h.rows.get('x')?.status).toBe('FAILED');
+  });
+
+  it('reports paid, confirming and open across the group', async () => {
+    const h = build({ members: [quotationMember, selfMember] });
+    const facts = (): Promise<unknown> =>
+      h.service.groupFacts(h.prisma, COMPANY, proforma, {
+        dealId: DEAL,
+        firstPayment: true,
+      });
+    await expect(facts()).resolves.toEqual({
+      paid: false,
+      processing: false,
+      open: false,
+    });
+    h.rows.set(OLD_ROW, row({ status: 'OPEN', providerSessionId: 'cs_old' }));
+    await expect(facts()).resolves.toMatchObject({ open: true });
+    h.rows.get(OLD_ROW)!.status = 'PROCESSING';
+    await expect(facts()).resolves.toMatchObject({ processing: true });
+    h.rows.get(OLD_ROW)!.status = 'PAID';
+    await expect(facts()).resolves.toMatchObject({ paid: true });
   });
 });

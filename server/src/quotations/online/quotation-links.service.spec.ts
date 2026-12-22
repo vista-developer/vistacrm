@@ -30,7 +30,7 @@ function build(links: Link[]) {
         links.push({
           id: `new-${seq}`,
           quotationId: data.quotationId,
-          allowPayment: data.allowPayment,
+          allowPayment: true,
           createdAt: new Date(Date.now() + seq),
           revokedAt: null,
         });
@@ -72,48 +72,28 @@ function build(links: Link[]) {
 }
 
 const actor = { id: 'u1', companyId: 'c1' };
-const old = (extra: Partial<Link> = {}): Link => ({
-  id: 'old',
-  quotationId: 'q1',
-  allowPayment: false,
-  createdAt: new Date('2026-12-01'),
-  revokedAt: new Date('2026-12-02'),
-  ...extra,
-});
-
-describe('payment switch of links (plan 19b part B)', () => {
-  it('a new link after turning the old one off keeps "payment off"', async () => {
-    const h = build([old()]);
+describe('ensureWithin', () => {
+  it('makes a link when there is none and audits it once', async () => {
+    const h = build([]);
     const id = await h.service.ensureWithin(h.tx, actor, 'q1');
-    expect(h.links.find((l) => l.id === id)?.allowPayment).toBe(false);
+    expect(h.links.some((l) => l.id === id)).toBe(true);
+    expect(h.audit.record).toHaveBeenCalledTimes(1);
   });
 
-  it('a version with no link yet starts with payment on', async () => {
-    const h = build([old({ quotationId: 'other' })]);
-    const id = await h.service.ensureWithin(h.tx, actor, 'q1');
-    expect(h.links.find((l) => l.id === id)?.allowPayment).toBe(true);
-    await expect(
-      h.service.defaultAllowPayment('c1', 'new-version'),
-    ).resolves.toBe(true);
-  });
-
-  it('the send dialog starts with the newest link of the version, active or not', async () => {
-    const h = build([old()]);
-    await expect(h.service.defaultAllowPayment('c1', 'q1')).resolves.toBe(
-      false,
+  it('returns the active link and writes nothing more', async () => {
+    const h = build([
+      {
+        id: 'active',
+        quotationId: 'q1',
+        allowPayment: true,
+        createdAt: new Date('2026-12-01'),
+        revokedAt: null,
+      },
+    ]);
+    await expect(h.service.ensureWithin(h.tx, actor, 'q1')).resolves.toBe(
+      'active',
     );
-  });
-
-  it('an explicit choice on send still wins', async () => {
-    const h = build([old()]);
-    const id = await h.service.ensureWithin(h.tx, actor, 'q1', true);
-    expect(h.links.find((l) => l.id === id)?.allowPayment).toBe(true);
-    expect(h.audit.record).toHaveBeenCalledWith(
-      h.tx,
-      actor,
-      expect.arrayContaining([
-        expect.objectContaining({ action: 'quotation.payment_switched' }),
-      ]),
-    );
+    expect(h.tx.quotationLink.create).not.toHaveBeenCalled();
+    expect(h.audit.record).not.toHaveBeenCalled();
   });
 });

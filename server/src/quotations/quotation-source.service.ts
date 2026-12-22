@@ -1,8 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { readQuotationContent } from '../document-html/content';
 import type { BillingInterval, Prisma } from '../generated/prisma/client';
-import { OnlinePaymentsService } from '../online-payments/online-payments.service';
-import { counts } from '../online-payments/payment-views';
 import type { DocumentLook } from '../sales-documents/document-look';
 import { readIncludes, type DraftLine } from '../sales-documents/sales-lines';
 
@@ -12,14 +10,6 @@ export type SourceLine = DraftLine & {
   netAmount: string;
   vatAmount: string;
   totalAmount: string;
-};
-
-/** What the accepted quotation's own online payment says (plan 20, 5.9, Part A). */
-export type SourcePayment = {
-  status: 'PAID' | 'PROCESSING';
-  testMode: boolean;
-  /** When a PAID payment arrived; null while it is only being confirmed. */
-  paidAt: Date | null;
 };
 
 export type QuotationSource =
@@ -41,7 +31,10 @@ export type QuotationSource =
       items: SourceLine[];
       /** Null for a version sent before plan 19a (no stored template copy). */
       look: DocumentLook | null;
-      payment: SourcePayment | null;
+      /** Who sent it; null when the sender is gone or it was never sent by a person. */
+      sentById: string | null;
+      /** The contacts it was emailed to, newest send first (plan 20, 5.8). */
+      sentToContactIds: string[];
     };
 
 const ITEM_SELECT = {
@@ -92,8 +85,6 @@ function lookFrom(
  */
 @Injectable()
 export class QuotationSourceService {
-  constructor(private readonly payments: OnlinePaymentsService) {}
-
   async forDeal(
     tx: Pick<Prisma.TransactionClient, 'quotation'>,
     companyId: string,
@@ -116,6 +107,8 @@ export class QuotationSourceService {
         vatAmount: true,
         total: true,
         content: true,
+        sentById: true,
+        sentToContactIds: true,
         images: { select: { slot: true, brandImageId: true } },
         items: { orderBy: { position: 'asc' }, select: ITEM_SELECT },
       },
@@ -129,23 +122,6 @@ export class QuotationSourceService {
         ? { kind: 'NONE' }
         : { kind: 'PENDING', number: waiting.number, version: waiting.version };
     }
-    const attempts =
-      (await this.payments.rowsFor(companyId, [accepted.id])).get(
-        accepted.id,
-      ) ?? [];
-    const mode = this.payments.mode;
-    const paid = attempts.find(
-      (row) => row.status === 'PAID' && counts(row, mode),
-    );
-    const running = attempts.find(
-      (row) => row.status === 'PROCESSING' && counts(row, mode),
-    );
-    const payment: SourcePayment | null =
-      paid !== undefined
-        ? { status: 'PAID', testMode: !paid.livemode, paidAt: paid.paidAt }
-        : running !== undefined
-          ? { status: 'PROCESSING', testMode: !running.livemode, paidAt: null }
-          : null;
     return {
       kind: 'ACCEPTED',
       id: accepted.id,
@@ -175,8 +151,34 @@ export class QuotationSourceService {
         totalAmount: item.totalAmount.toFixed(2),
       })),
       look: lookFrom(accepted.content, accepted.images),
-      payment,
+      sentById: accepted.sentById,
+      sentToContactIds: accepted.sentToContactIds,
     };
+  }
+
+  /** What the automatic proforma needs of a quotation by id (plan 20, 5.8). Null when it is gone. */
+  async head(
+    db: Pick<Prisma.TransactionClient, 'quotation'>,
+    companyId: string,
+    quotationId: string,
+  ): Promise<{
+    number: string;
+    version: number;
+    status: string;
+    sentById: string | null;
+    sentToContactIds: string[];
+  } | null> {
+    const row = await db.quotation.findFirst({
+      where: { id: quotationId, companyId },
+      select: {
+        number: true,
+        version: true,
+        status: true,
+        sentById: true,
+        sentToContactIds: true,
+      },
+    });
+    return row;
   }
 
   /**

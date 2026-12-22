@@ -113,6 +113,22 @@ export class SendProformaDto {
   @IsOptional()
   @IsBoolean()
   copyMe?: boolean;
+
+  /** Put the online link in the email. Default true. */
+  @IsOptional()
+  @IsBoolean()
+  includeLink?: boolean;
+
+  /** Let the client pay online. Unchanged when omitted. */
+  @IsOptional()
+  @IsBoolean()
+  allowPayment?: boolean;
+}
+
+/** The staff switch of the active link. */
+export class UpdateProformaLinkDto {
+  @IsBoolean()
+  allowPayment!: boolean;
 }
 
 export class MarkProformaPaidDto {

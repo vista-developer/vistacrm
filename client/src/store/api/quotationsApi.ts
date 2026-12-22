@@ -279,19 +279,6 @@ export const quotationsApi = baseApi.injectEndpoints({
       invalidatesTags: (_result, _error, { id, dealId }) =>
         afterLink(id, dealId),
     }),
-    /** Turns online payment on or off for the active link. */
-    updateQuotationLink: builder.mutation<
-      QuotationDetail,
-      { id: string; dealId: string; allowPayment: boolean }
-    >({
-      query: ({ id, allowPayment }) => ({
-        url: `/quotations/${id}/link`,
-        method: "PATCH",
-        body: { allowPayment },
-      }),
-      invalidatesTags: (_result, _error, { id, dealId }) =>
-        afterLink(id, dealId),
-    }),
     /**
      * The paper copy of an acceptance staff recorded. The body is a `FormData` with one part
      * `file` and no Content-Type, so the browser adds the boundary. Start it with
@@ -373,7 +360,6 @@ export const {
   useDecideQuotationMutation,
   useCreateQuotationLinkMutation,
   useTurnOffQuotationLinkMutation,
-  useUpdateQuotationLinkMutation,
   useGetQuotationSettingsQuery,
   useSaveQuotationSettingsMutation,
 } = quotationsApi;

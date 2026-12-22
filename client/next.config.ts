@@ -12,7 +12,7 @@ function apiOrigin(): string {
 }
 
 /**
- * Headers for the customer page (`/q`, plan 19b section 5.10) and nothing else.
+ * Headers for the customer pages (`/q`, plan 19b section 5.10, and `/p`, plan 20) and nothing else.
  * `'unsafe-inline'` scripts are needed because this app uses partial prerendering, where a nonce
  * does not work; the page compensates by never using `dangerouslySetInnerHTML` and by showing the
  * document in a sandboxed frame that cannot run scripts. Development also needs `'unsafe-eval'`
@@ -57,6 +57,7 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/q/:path*", headers: publicPageHeaders() },
+      { source: "/p/:path*", headers: publicPageHeaders() },
     ];
   },
   turbopack: {

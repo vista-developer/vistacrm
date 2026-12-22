@@ -33,6 +33,7 @@ import {
   QUOTATION_NUMBER_ATTEMPTS,
   QUOTATION_NUMBER_MAX,
   QUOTATION_PDF_MAX_BYTES,
+  QUOTATION_SENT_TO_MAX,
 } from '../common/constants';
 import { hasCode, isDeadlock, p2002Targets } from '../common/db-helpers';
 import {
@@ -84,7 +85,6 @@ import type {
   PreviewQuotationTotalsDto,
   SendQuotationDto,
   UpdateQuotationDto,
-  UpdateQuotationLinkDto,
 } from './dto/quotation-fields.dto';
 import {
   applyOverrides,
@@ -116,9 +116,14 @@ import { SalesLinesService } from '../sales-documents/sales-lines.service';
 import { dateOnly, toDate } from '../sales-documents/dates';
 import { sameVersion } from '../sales-documents/if-match';
 import { QuotationLinksService } from './online/quotation-links.service';
+import { FirstProformaRegistry } from '../sales-documents/first-proforma.registry';
 import { OnlinePaymentsService } from '../online-payments/online-payments.service';
 import type { PaymentRow } from '../online-payments/online-payments.types';
-import { badgeOf, type PaymentBadge } from '../online-payments/payment-views';
+import {
+  badgeOf,
+  documentPayment,
+  type PaymentBadge,
+} from '../online-payments/payment-views';
 import { SignedCopyService } from './online/signed-copy.service';
 import type { UploadedFileData } from '../attachments/attachments.types';
 import {
@@ -148,7 +153,6 @@ import type {
   QuotationLine,
   QuotationListItem,
   QuotationOnline,
-  QuotationPayment,
   QuotationPdf,
   QuotationSendOptions,
   QuotationSettings,
@@ -183,7 +187,6 @@ const MSG_SAVE_FAILED = 'Failed to save the quotation';
 const MSG_SETTINGS_FAILED = 'Failed to load the quotation settings';
 
 const MODULE = PermissionModule.QUOTATIONS;
-const SUBJECT_KIND = 'QUOTATION' as const;
 const DEALS = PermissionModule.DEALS;
 
 type Recipient = { id: string; name: string };
@@ -267,6 +270,7 @@ export class QuotationsService implements OnModuleInit {
     @Inject(STORAGE_PROVIDER) private readonly storage: StorageProvider,
     private readonly payments: OnlinePaymentsService,
     private readonly salesLines: SalesLinesService,
+    private readonly firstProforma: FirstProformaRegistry,
   ) {}
 
   onModuleInit(): void {
@@ -482,8 +486,6 @@ export class QuotationsService implements OnModuleInit {
         canLink:
           hasPermission(user, MODULE, 'send') &&
           (row.status === 'DRAFT' || row.htmlStorageKey !== null),
-        onlinePayment: this.payments.mode,
-        allowPayment: await this.links.defaultAllowPayment(user.companyId, id),
         subject: fillPlaceholders(setting.emailSubject, values),
         message: fillPlaceholders(setting.emailMessage, values),
         senderEmail: user.email,
@@ -1209,6 +1211,8 @@ export class QuotationsService implements OnModuleInit {
     // Set once the clean-up row exists: from then on a failure must settle it.
     const reserved: string[] = [];
     let lease: Date | null = null;
+    // Once step B has committed, the send stands: a failure after it never undoes it.
+    let settled = false;
     try {
       // Step A.
       const claimed = await this.write((tx) =>
@@ -1266,12 +1270,11 @@ export class QuotationsService implements OnModuleInit {
           claimed.emails,
           content,
           claimed.linkId === null ? null : this.links.urlOf(claimed.linkId),
-          claimed.allowPayment && this.payments.canPay(row.total, row.currency),
         );
       }
 
-      // Step B.
-      const detail = await this.write((tx) =>
+      // Step B. The detail is read after it commits, so the transaction stays short.
+      await this.write((tx) =>
         this.settleWithin(tx, user, id, {
           key: resend ? null : key,
           htmlKey: resend ? null : htmlKey,
@@ -1281,12 +1284,13 @@ export class QuotationsService implements OnModuleInit {
           recipients: claimed.recipients,
         }),
       );
+      settled = true;
       this.logger.log(
         `[quotations:${method}] actor=${user.id} quotation=${id}`,
       );
-      return detail;
+      return await this.get(user, id);
     } catch (error) {
-      await this.undoIssue(user, id, lease, reserved);
+      if (!settled) await this.undoIssue(user, id, lease, reserved);
       throw this.fail(method, error, MSG_SEND_FAILED);
     }
   }
@@ -1303,8 +1307,6 @@ export class QuotationsService implements OnModuleInit {
     recipients: Recipient[];
     /** The active link, made here when there is none; null when the email carries none. */
     linkId: string | null;
-    /** The staff switch of that link; false when there is none. */
-    allowPayment: boolean;
   }> {
     const { row, facts, deal } = await this.lockSeries(tx, user, id);
     if (!sameVersion(ifMatch, row.updatedAt)) {
@@ -1338,17 +1340,10 @@ export class QuotationsService implements OnModuleInit {
     const wantsLink = dto === null || dto.includeLink !== false;
     const linkId =
       wantsLink && (row.status === 'DRAFT' || row.htmlStorageKey !== null)
-        ? await this.links.ensureWithin(
-            tx,
-            user,
-            id,
-            dto === null ? undefined : dto.allowPayment,
-          )
+        ? await this.links.ensureWithin(tx, user, id)
         : null;
-    const allowPayment =
-      linkId !== null && (await this.links.allowsPaymentWithin(tx, linkId));
     if (row.status !== 'DRAFT') {
-      return { lease: null, emails, recipients, linkId, allowPayment };
+      return { lease: null, emails, recipients, linkId };
     }
 
     // The draft is priced again at the current rate and the rate is frozen with it.
@@ -1385,7 +1380,7 @@ export class QuotationsService implements OnModuleInit {
       },
       select: { id: true },
     });
-    return { lease, emails, recipients, linkId, allowPayment };
+    return { lease, emails, recipients, linkId };
   }
 
   /**
@@ -1451,9 +1446,8 @@ export class QuotationsService implements OnModuleInit {
     to: string[],
     content: Buffer,
     link: string | null,
-    payOnline: boolean,
   ): Promise<void> {
-    const message = quotationEmail(dto.subject, dto.message, link, payOnline);
+    const message = quotationEmail(dto.subject, dto.message, link);
     try {
       await this.mail.send({
         to: to.join(', '),
@@ -1490,7 +1484,7 @@ export class QuotationsService implements OnModuleInit {
       resend: boolean;
       recipients: Recipient[];
     },
-  ): Promise<QuotationDetail> {
+  ): Promise<void> {
     const { row, facts, deal } = await this.lockSeries(tx, user, id);
     const now = new Date();
     if (result.resend && row.status !== 'SENT') {
@@ -1555,6 +1549,9 @@ export class QuotationsService implements OnModuleInit {
         })),
       );
     }
+    if (result.byEmail && result.recipients.length > 0) {
+      await this.rememberRecipients(tx, user.companyId, id, result.recipients);
+    }
     await this.audit.record(tx, user, [
       {
         action: 'quotation.sent',
@@ -1571,7 +1568,33 @@ export class QuotationsService implements OnModuleInit {
     if (result.byEmail) {
       await this.logEmailActivity(tx, user, row, deal, result.recipients, now);
     }
-    return this.readWithin(tx, user, id);
+  }
+
+  /**
+   * Who the quotation was emailed to, for the automatic proforma (plan 20,
+   * 5.8): the contacts of this send first, then earlier ones, at most ten.
+   */
+  private async rememberRecipients(
+    tx: Prisma.TransactionClient,
+    companyId: string,
+    id: string,
+    recipients: Recipient[],
+  ): Promise<void> {
+    const current = await tx.quotation.findFirst({
+      where: { id, companyId },
+      select: { sentToContactIds: true },
+    });
+    const ids = [
+      ...new Set([
+        ...recipients.map((recipient) => recipient.id),
+        ...(current?.sentToContactIds ?? []),
+      ]),
+    ].slice(0, QUOTATION_SENT_TO_MAX);
+    await tx.quotation.update({
+      where: { id },
+      data: { sentToContactIds: ids },
+      select: { id: true },
+    });
   }
 
   /** The deal's timeline entry, only for a sender who may add one; the quotation itself keeps the record. */
@@ -1695,8 +1718,6 @@ export class QuotationsService implements OnModuleInit {
   async createLink(user: AuthUser, id: string): Promise<QuotationDetail> {
     try {
       await this.links.replace(user, id);
-      // The old link is dead: a checkout it opened is closed (best effort, never throws).
-      await this.payments.closeOpen(user.companyId, { kind: SUBJECT_KIND, id });
       return await this.get(user, id);
     } catch (error) {
       throw this.fail('link', error, MSG_SAVE_FAILED);
@@ -1707,28 +1728,6 @@ export class QuotationsService implements OnModuleInit {
   async turnOffLink(user: AuthUser, id: string): Promise<QuotationDetail> {
     try {
       await this.links.turnOff(user, id);
-      await this.payments.closeOpen(user.companyId, { kind: SUBJECT_KIND, id });
-      return await this.get(user, id);
-    } catch (error) {
-      throw this.fail('link', error, MSG_SAVE_FAILED);
-    }
-  }
-
-  /** Staff switch: let the client pay online, or not (bank transfer). */
-  async updateLink(
-    user: AuthUser,
-    id: string,
-    dto: UpdateQuotationLinkDto,
-  ): Promise<QuotationDetail> {
-    try {
-      await this.links.setAllowPayment(user, id, dto.allowPayment);
-      if (!dto.allowPayment) {
-        // An open checkout is closed after the commit; a paid or confirming one stays.
-        await this.payments.closeOpen(user.companyId, {
-          kind: SUBJECT_KIND,
-          id,
-        });
-      }
       return await this.get(user, id);
     } catch (error) {
       throw this.fail('link', error, MSG_SAVE_FAILED);
@@ -1930,6 +1929,7 @@ export class QuotationsService implements OnModuleInit {
   ): Promise<QuotationListItem[]> {
     const attempts = await this.payments.rowsFor(
       user.companyId,
+      'QUOTATION',
       rows.map((row) => row.id),
     );
     return rows.map((row) =>
@@ -2027,7 +2027,9 @@ export class QuotationsService implements OnModuleInit {
     const now = new Date();
     const facts = factsOf(row, now);
     const attempts =
-      (await this.payments.rowsFor(user.companyId, [row.id])).get(row.id) ?? [];
+      (await this.payments.rowsFor(user.companyId, 'QUOTATION', [row.id])).get(
+        row.id,
+      ) ?? [];
     return {
       ...this.toListItem(user, row, badgeOf(attempts, this.payments.mode)),
       attentionName: row.attentionName,
@@ -2056,6 +2058,14 @@ export class QuotationsService implements OnModuleInit {
       supersededAt: row.supersededAt?.toISOString() ?? null,
       sending: facts.sending,
       updatedAt: row.updatedAt.toISOString(),
+      firstPayment:
+        row.status === 'ACCEPTED'
+          ? await this.firstProforma.staffView(user, {
+              dealId: row.dealId,
+              quotationId: row.id,
+              dealOwnerId: row.deal.ownerId,
+            })
+          : null,
       actions: quotationActions(
         facts,
         {
@@ -2065,7 +2075,6 @@ export class QuotationsService implements OnModuleInit {
           send: hasPermission(user, MODULE, 'send'),
         },
         companyDay(now, user.company.timezone),
-        { gateway: this.payments.mode, hasLink: row.links.length > 0 },
       ),
     };
   }
@@ -2090,7 +2099,6 @@ export class QuotationsService implements OnModuleInit {
                 : null,
               createdAt: link.createdAt.toISOString(),
               firstOpenedAt: link.firstOpenedAt?.toISOString() ?? null,
-              allowPayment: link.allowPayment,
             },
       signature:
         row.signature === null
@@ -2109,30 +2117,7 @@ export class QuotationsService implements OnModuleInit {
               uploadedBy: row.signedFile.uploadedBy,
               uploadedAt: row.signedFile.createdAt.toISOString(),
             },
-      gateway: this.payments.mode,
-      payments: attempts.map((attempt) => this.paymentView(attempt)),
-    };
-  }
-
-  /** One attempt as staff read it. Test attempts stay listed with `testMode`. */
-  private paymentView(row: PaymentRow): QuotationPayment {
-    const places = currencyDecimals(row.currency) ?? 2;
-    const receivedPlaces =
-      row.receivedCurrency === null
-        ? places
-        : (currencyDecimals(row.receivedCurrency) ?? 2);
-    return {
-      id: row.id,
-      status: row.status,
-      testMode: !row.livemode,
-      amount: row.amount.toFixed(places),
-      currency: row.currency,
-      receivedAmount: row.receivedAmount?.toFixed(receivedPlaces) ?? null,
-      receivedCurrency: row.receivedCurrency,
-      issue: row.issue,
-      reference: row.providerPaymentId,
-      createdAt: row.createdAt.toISOString(),
-      paidAt: row.paidAt?.toISOString() ?? null,
+      payments: attempts.map((attempt) => documentPayment(attempt)),
     };
   }
 

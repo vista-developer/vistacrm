@@ -7,12 +7,17 @@
 export const BANK_NAME_MAX = 120;
 export const IBAN_MIN = 15;
 export const IBAN_MAX = 34;
+export const ACCOUNT_NUMBER_MAX = 34;
 
 export type CompanyBankDetails = {
   accountName: string;
   bankName: string;
   /** Upper case, no spaces. */
   iban: string;
+  /** Letters, digits, spaces and dashes; optional. */
+  accountNumber: string | null;
+  /** Optional. */
+  branch: string | null;
   /** 8 or 11 characters, upper case. */
   swift: string | null;
 };
@@ -36,6 +41,13 @@ export function ibanValid(value: string): boolean {
     }
   }
   return remainder === 1;
+}
+
+export function accountNumberValid(value: string): boolean {
+  return (
+    value.length <= ACCOUNT_NUMBER_MAX &&
+    /^[A-Za-z0-9][A-Za-z0-9 -]*$/.test(value)
+  );
 }
 
 export function swiftValid(value: string): boolean {
@@ -62,7 +74,7 @@ function name(value: unknown): string | null {
 /** Null for anything that is not a valid stored value. */
 export function parseCompanyBank(value: unknown): CompanyBankDetails | null {
   if (!isRecord(value)) return null;
-  const { accountName, bankName, iban, swift } = value;
+  const { accountName, bankName, iban, swift, accountNumber, branch } = value;
   const account = name(accountName);
   const bank = name(bankName);
   if (account === null || bank === null) return null;
@@ -70,10 +82,20 @@ export function parseCompanyBank(value: unknown): CompanyBankDetails | null {
   if (swift !== null && swift !== undefined) {
     if (typeof swift !== 'string' || !swiftValid(swift)) return null;
   }
+  // Both came later: a value saved before them has neither.
+  if (accountNumber !== null && accountNumber !== undefined) {
+    if (typeof accountNumber !== 'string' || !accountNumberValid(accountNumber))
+      return null;
+  }
+  if (branch !== null && branch !== undefined && name(branch) === null) {
+    return null;
+  }
   return {
     accountName: account,
     bankName: bank,
     iban,
+    accountNumber: typeof accountNumber === 'string' ? accountNumber : null,
+    branch: typeof branch === 'string' ? branch : null,
     swift: typeof swift === 'string' ? swift : null,
   };
 }

@@ -5,9 +5,9 @@ import type { DocumentView } from './types';
 import { withFreshIds } from '../quotation-templates/quotation-snapshot';
 import { STANDARD_TEMPLATES } from '../quotation-templates/standard-templates';
 
-/** Plan 20, 5.1: the renderer additions must not change a quotation by one byte. The hash is of the 12 views rendered before the change. */
+/** Plan 20, 5.1: the renderer additions must not change a quotation by one byte. The hash is of the 12 views rendered before the change, updated once on 2026-12-22 for white text on brand colours (only --on-primary and --on-accent changed). */
 const PINNED =
-  '934b11be2b7af05dbb989bc78cc411aebc846124bd6181b45efb1ca97010e6fd';
+  'd781988824d124a9972d63912cdfc094d9c50a8c8034b5f0577d5e8ea0cd07fe';
 
 it('renders quotations byte-identical to before proformas existed', () => {
   const out: Record<string, string> = {};

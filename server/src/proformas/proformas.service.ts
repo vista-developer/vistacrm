@@ -21,12 +21,8 @@ import {
 } from '../catalog/catalog-usage.registry';
 import { hasPermission } from '../common/authorization/has-permission';
 import { isInScope } from '../common/authorization/owner-scope';
-import { addLocalDays, companyDay } from '../common/company-time';
-import {
-  DEFAULT_TX_OPTIONS,
-  QUOTATION_NUMBER_ATTEMPTS,
-  QUOTATION_NUMBER_MAX,
-} from '../common/constants';
+import { companyDay } from '../common/company-time';
+import { DEFAULT_TX_OPTIONS } from '../common/constants';
 import { hasCode, isDeadlock, p2002Targets } from '../common/db-helpers';
 import {
   describeError,
@@ -34,18 +30,14 @@ import {
 } from '../common/errors/describe-error';
 import { fieldError } from '../common/errors/field-error';
 import { FORBIDDEN_MESSAGE } from '../common/guards/permission.guard';
-import {
-  allocateNumberValue,
-  formatNumber,
-  peekNumberValue,
-  periodOf,
-} from '../common/numbering';
+import { formatNumber, peekNumberValue, periodOf } from '../common/numbering';
 import type { AuthUser } from '../common/types/auth-user';
 import type { Paginated } from '../common/types/paginated';
 import { ContactsService } from '../contacts/contacts.service';
 import { DealsService } from '../deals/deals.service';
 import { PermissionModule, Prisma } from '../generated/prisma/client';
 import { OnlinePaymentsService } from '../online-payments/online-payments.service';
+import type { FirstPaymentState } from '../online-payments/online-payments.types';
 import { PrismaService } from '../prisma/prisma.service';
 import type { PreviewQuotationTotalsDto } from '../quotations/dto/quotation-fields.dto';
 import {
@@ -58,11 +50,7 @@ import {
   quotationTotals,
   type QuotationTotals,
 } from '../sales-documents/quotation-totals';
-import {
-  auditLine,
-  storedLine,
-  type DraftLine,
-} from '../sales-documents/sales-lines';
+import { auditLine, storedLine } from '../sales-documents/sales-lines';
 import { SalesLinesService } from '../sales-documents/sales-lines.service';
 import { readStoredFile } from '../sales-documents/stored-read';
 import type { QuotationTotalsView } from '../quotations/quotations.types';
@@ -78,12 +66,20 @@ import type {
   CreateProformaDto,
   MarkProformaPaidDto,
   UpdateProformaDto,
+  UpdateProformaLinkDto,
 } from './dto/proforma-fields.dto';
+import { takeOverJob } from './auto-proforma-takeover';
+import { actorOf } from './proforma-actor';
 import {
   ProformaDocumentService,
   proformaFileName,
 } from './proforma-document.service';
 import { lockDealProformas, lockProformaById } from './proforma-lock';
+import {
+  ProformaMakerService,
+  amountsOf,
+  type Amounts,
+} from './proforma-maker.service';
 import {
   dayAfter,
   monthsIn,
@@ -91,6 +87,7 @@ import {
   periodsOverlap,
 } from './proforma-period';
 import {
+  FULL,
   LIST,
   NO_MONEY,
   factsOf,
@@ -98,9 +95,11 @@ import {
   type FullRow,
 } from './proforma-rows';
 import {
+  MSG_CONFIRMING,
   MSG_DEAL_ARCHIVED,
   MSG_DEAL_LOST,
   MSG_LINES_LOCKED,
+  MSG_PAID,
   assertCanCancel,
   assertCanClearPaid,
   assertCanEdit,
@@ -108,6 +107,7 @@ import {
   type ProformaFacts,
   type ProformaState,
 } from './proforma-status';
+import { ProformaLinksService } from './online/proforma-links.service';
 import { ProformaViewService } from './proforma-view.service';
 import type {
   DealProformas,
@@ -118,6 +118,7 @@ import type {
 } from './proformas.types';
 
 const MSG_DEAL_NOT_FOUND = 'Deal not found';
+const MSG_NOT_FOUND = 'Proforma not found';
 const MSG_VERSION_REQUIRED = 'Reload and try again';
 const MSG_VERSION = 'This proforma was just changed. Reload and try again';
 const MSG_EMPTY_UPDATE = 'Change at least one field';
@@ -126,10 +127,8 @@ const MSG_PDF_MISSING = 'The PDF could not be found';
 const MSG_LOAD_FAILED = 'Failed to load proformas';
 const MSG_SAVE_FAILED = 'Failed to save the proforma';
 const MSG_SETTINGS_FAILED = 'Failed to load the proforma settings';
-const MSG_NUMBER_TAKEN =
-  'The next proforma number is already used. Change the numbering in Settings > Proformas';
-const MSG_NUMBER_LONG =
-  'The proforma number is too long. Shorten the numbering in Settings > Proformas';
+const MSG_STRIPE_OPEN =
+  'The client has the payment page open and it could not be closed. Try again in a minute';
 export const MSG_PENDING_QUOTATION =
   'This deal has a quotation that is not accepted yet. Record the answer first';
 const MSG_NO_QUOTATION_ACCESS = "You can't see this deal's quotation";
@@ -223,29 +222,20 @@ export function firstSourceProblem(
   return null;
 }
 
-/** Why a first payment cannot be asked for (again), in words; null when it can. */
+/**
+ * Why a first payment cannot be asked for (again), in words; null when it
+ * can. `state` is the deal's first payment from every place it can arrive.
+ */
 export function firstPaymentBlock(
-  source: QuotationSource,
+  state: Pick<FirstPaymentState, 'state' | 'number'>,
   live: { number: string } | null,
 ): string | null {
-  if (source.kind === 'ACCEPTED' && source.payment !== null) {
-    return source.payment.status === 'PAID'
-      ? msgFirstReceived(source.number)
-      : msgFirstConfirming(source.number);
+  if (state.state === 'PAID') return msgFirstReceived(state.number ?? '');
+  if (state.state === 'PROCESSING') {
+    return msgFirstConfirming(state.number ?? '');
   }
   return live === null ? null : msgHasFirst(live.number);
 }
-
-type LineAmounts = { vatRate: string; net: string; vat: string; total: string };
-
-type Amounts = {
-  vatRate: string;
-  subtotal: string;
-  discountTotal: string;
-  vatAmount: string;
-  total: string;
-  perLine: LineAmounts[];
-};
 
 /**
  * Proformas (plan 20). A proforma has no owner of its own: it belongs to its
@@ -271,6 +261,8 @@ export class ProformasService implements OnModuleInit {
     private readonly view: ProformaViewService,
     private readonly document: ProformaDocumentService,
     private readonly payments: OnlinePaymentsService,
+    private readonly maker: ProformaMakerService,
+    private readonly links: ProformaLinksService,
     @Inject(STORAGE_PROVIDER) private readonly storage: StorageProvider,
   ) {}
 
@@ -397,11 +389,22 @@ export class ProformasService implements OnModuleInit {
       quotation: { onlinePayments: { some: this.payments.paidWhere() } },
     };
     const quotationProcessing: Prisma.ProformaInvoiceWhereInput = {
-      purpose: 'FIRST_PAYMENT',
-      quotation: { onlinePayments: { some: this.payments.processingWhere() } },
+      OR: [
+        {
+          purpose: 'FIRST_PAYMENT',
+          quotation: {
+            onlinePayments: { some: this.payments.processingWhere() },
+          },
+        },
+        { onlinePayments: { some: this.payments.processingWhere() } },
+      ],
     };
     const paid: Prisma.ProformaInvoiceWhereInput = {
-      OR: [{ paidOn: { not: null } }, quotationPaid],
+      OR: [
+        { paidOn: { not: null } },
+        { onlinePayments: { some: this.payments.paidWhere() } },
+        quotationPaid,
+      ],
     };
     const open: Prisma.ProformaInvoiceWhereInput[] = [
       { status: 'SENT' },
@@ -469,7 +472,7 @@ export class ProformasService implements OnModuleInit {
       const filename = proformaFileName(row.number);
       this.logger.log(`[proformas:pdf] actor=${user.id} proforma=${id}`);
       if (row.status === 'DRAFT') {
-        const { pdf } = await this.document.render(user, row, true);
+        const { pdf } = await this.document.render(actorOf(user), row, true);
         return { content: pdf, filename };
       }
       if (row.pdfStorageKey === null) {
@@ -506,6 +509,11 @@ export class ProformasService implements OnModuleInit {
         user.companyId,
         dealId,
       );
+      const firstState = await this.payments.firstPaymentState(
+        this.prisma,
+        user.companyId,
+        dealId,
+      );
       const live = rows.filter(
         (row) => row.status === 'DRAFT' || row.status === 'SENT',
       );
@@ -532,7 +540,7 @@ export class ProformasService implements OnModuleInit {
       }
       const allowed = mayCreate && reason === null;
       const shownReason = mayCreate ? reason : null;
-      const firstBlock = firstPaymentBlock(source, liveFirst ?? null);
+      const firstBlock = firstPaymentBlock(firstState, liveFirst ?? null);
       const lastLater = live
         .flatMap((row) =>
           row.purpose === 'LATER_PERIOD' && row.periodEnd !== null
@@ -543,17 +551,11 @@ export class ProformasService implements OnModuleInit {
         .pop();
       const laterReason =
         monthsIn(billingInterval) === null ? MSG_ONE_TIME : null;
-      const paidByHand = rows.find(
-        (row) =>
-          row.purpose === 'FIRST_PAYMENT' &&
-          row.status === 'SENT' &&
-          row.paidOn !== null,
-      );
       let arrived: string | null = null;
-      if (source.kind === 'ACCEPTED' && source.payment?.paidAt) {
-        arrived = companyDay(source.payment.paidAt, user.company.timezone);
-      } else if (paidByHand?.paidOn) {
-        arrived = dateOnly(paidByHand.paidOn);
+      if (firstState.paidAt !== null) {
+        arrived = companyDay(firstState.paidAt, user.company.timezone);
+      } else if (firstState.paidByHandOn !== null) {
+        arrived = firstState.paidByHandOn;
       }
       return {
         items: await this.view.listItems(user, rows),
@@ -691,6 +693,7 @@ export class ProformasService implements OnModuleInit {
     if (source.kind === 'PENDING') {
       throw new ConflictException(MSG_PENDING_QUOTATION);
     }
+    const dealFacts = deal;
     if (
       source.kind === 'ACCEPTED' &&
       !(
@@ -700,8 +703,6 @@ export class ProformasService implements OnModuleInit {
     ) {
       throw new ForbiddenException(MSG_NO_QUOTATION_ACCESS);
     }
-    const currency =
-      source.kind === 'ACCEPTED' ? source.currency : deal.currency;
     const billingInterval =
       source.kind === 'ACCEPTED'
         ? source.billingInterval
@@ -733,146 +734,35 @@ export class ProformasService implements OnModuleInit {
         },
         select: { number: true },
       });
-      const block = firstPaymentBlock(source, liveFirst);
+      const block = firstPaymentBlock(
+        await this.payments.firstPaymentState(tx, companyId, dealId),
+        liveFirst,
+      );
       if (block !== null) throw new ConflictException(block);
-    }
-
-    const [setting, rate] = await Promise.all([
-      this.settings.proformaSettings(companyId, tx),
-      this.settings.vatRate(companyId, tx),
-    ]);
-    const now = new Date();
-    const today = companyDay(now, user.company.timezone);
-
-    // The accepted quotation's lines are copied exactly for the first payment.
-    const lines: DraftLine[] =
-      source.kind === 'ACCEPTED'
-        ? source.items.map((item): DraftLine => ({
-            serviceId: item.serviceId,
-            packageId: item.packageId,
-            name: item.name,
-            description: item.description,
-            includes: item.includes,
-            quantity: item.quantity,
-            unitPrice: item.unitPrice,
-            vatMode: item.vatMode,
-            discount: item.discount,
-          }))
-        : await this.salesLines.firstLines(tx, companyId, deal);
-    let amounts: Amounts;
-    if (source.kind === 'ACCEPTED' && !later) {
-      amounts = {
-        vatRate: source.vatRate,
-        subtotal: source.subtotal,
-        discountTotal: source.discountTotal,
-        vatAmount: source.vatAmount,
-        total: source.total,
-        perLine: source.items.map((item) => ({
-          vatRate: item.vatRate,
-          net: item.netAmount,
-          vat: item.vatAmount,
-          total: item.totalAmount,
-        })),
-      };
-    } else {
-      amounts = amountsOf(quotationTotals(lines, rate, currency));
+      // Staff take over a job that waits for this quotation (plan 20, 5.8).
+      if (source.kind === 'ACCEPTED') {
+        await takeOverJob(tx, companyId, { quotationId: source.id }, 'CREATE');
+      }
     }
 
     const attentionName =
       source.kind === 'ACCEPTED'
         ? source.attentionName
-        : deal.primaryContactId === null
+        : dealFacts.primaryContactId === null
           ? null
-          : await this.contacts.visibleName(user, deal.primaryContactId);
-    const number = await this.takeNumber(tx, user, setting, now);
-    const dueOn = addLocalDays(today, setting.dueDays);
-    const created = await tx.proformaInvoice.create({
-      data: {
-        companyId,
-        dealId,
-        quotationId: source.kind === 'ACCEPTED' ? source.id : null,
-        number,
-        purpose: dto.purpose,
-        periodStart: periodStart === null ? null : toDate(periodStart),
-        periodEnd: periodEnd === null ? null : toDate(periodEnd),
-        currency,
-        billingInterval,
-        dueOn: toDate(dueOn),
-        attentionName,
-        vatRate: amounts.vatRate,
-        subtotal: amounts.subtotal,
-        discountTotal: amounts.discountTotal,
-        vatAmount: amounts.vatAmount,
-        total: amounts.total,
-        createdById: user.id,
-      },
-      select: { id: true },
+          : await this.contacts.visibleName(user, dealFacts.primaryContactId);
+    const id = await this.maker.makeWithin(tx, actorOf(user), {
+      dealId,
+      deal: dealFacts,
+      source,
+      purpose: dto.purpose,
+      period:
+        periodStart === null || periodEnd === null
+          ? null
+          : { start: periodStart, end: periodEnd },
+      attentionName,
     });
-    await this.insertItems(tx, companyId, created.id, lines, amounts.perLine);
-    await this.audit.record(tx, user, [
-      {
-        action: 'proforma.created',
-        entityId: created.id,
-        after: {
-          number,
-          purpose: dto.purpose,
-          periodStart,
-          periodEnd,
-          dueOn,
-          currency,
-          total: amounts.total,
-          lines: lines.map(auditLine),
-        },
-      },
-    ]);
-    return this.view.detailWithin(tx, user, created.id);
-  }
-
-  /**
-   * The next free number: one counter per company and period, own to
-   * proformas. A value whose number is already used is skipped; a deleted
-   * draft leaves a gap and numbers are never reused.
-   */
-  private async takeNumber(
-    tx: Prisma.TransactionClient,
-    user: AuthUser,
-    setting: {
-      prefix: string;
-      numberPattern: string;
-      sequenceDigits: number;
-      resetEvery: 'YEAR' | 'MONTH' | 'NEVER';
-    },
-    now: Date,
-  ): Promise<string> {
-    const companyId = user.companyId;
-    const day = companyDay(now, user.company.timezone);
-    const period = periodOf(now, user.company.timezone, setting.resetEvery);
-    for (let attempt = 0; attempt < QUOTATION_NUMBER_ATTEMPTS; attempt += 1) {
-      const value = await allocateNumberValue(
-        tx,
-        companyId,
-        period,
-        'PROFORMA',
-      );
-      const candidate = formatNumber(
-        {
-          pattern: setting.numberPattern,
-          prefix: setting.prefix,
-          digits: setting.sequenceDigits,
-        },
-        day,
-        value,
-      );
-      if (candidate.length > QUOTATION_NUMBER_MAX) {
-        throw new ConflictException(MSG_NUMBER_LONG);
-      }
-      const taken = await tx.proformaInvoice.findFirst({
-        where: { companyId, number: candidate },
-        select: { id: true },
-      });
-      if (taken === null) return candidate;
-    }
-    throw new ConflictException(MSG_NUMBER_TAKEN);
+    return this.view.detailWithin(tx, user, id);
   }
 
   /** Later periods of one deal may not overlap a live one (plan 20, 5.2). */
@@ -948,6 +838,7 @@ export class ProformasService implements OnModuleInit {
     }
     const today = companyDay(new Date(), user.company.timezone);
     assertCanEdit(await this.factsOfRow(user, row));
+    await takeOverJob(tx, companyId, { proformaId: id }, 'EDIT');
     const linesLocked =
       row.purpose === 'FIRST_PAYMENT' && row.quotationId !== null;
     if (dto.items !== undefined && linesLocked) {
@@ -1001,7 +892,7 @@ export class ProformasService implements OnModuleInit {
 
     if (amounts !== null) {
       await tx.proformaItem.deleteMany({ where: { proformaId: id } });
-      await this.insertItems(tx, companyId, id, lines, amounts.perLine);
+      await this.maker.insertItems(tx, companyId, id, lines, amounts.perLine);
     }
     await tx.proformaInvoice.update({
       where: { id },
@@ -1055,6 +946,7 @@ export class ProformasService implements OnModuleInit {
       await this.write(async (tx) => {
         const { row } = await lockProformaById(tx, this.deals, user, id);
         assertCanEdit(await this.factsOfRow(user, row));
+        await takeOverJob(tx, user.companyId, { proformaId: id }, 'WRITE');
         await tx.proformaInvoice.delete({ where: { id } });
         await this.audit.record(tx, user, [
           {
@@ -1075,13 +967,63 @@ export class ProformasService implements OnModuleInit {
     }
   }
 
+  // --- the online link (plan 20, 5.12) ----------------------------------------
+
+  /** Makes a link, or replaces the active one (the old one stops working). */
+  async createLink(user: AuthUser, id: string): Promise<ProformaDetail> {
+    try {
+      await this.links.replace(user, id);
+      // The old link is dead: a checkout it opened is closed (best effort, never throws).
+      await this.closeCheckouts(user, id);
+      return await this.get(user, id);
+    } catch (error) {
+      throw this.fail('link', error, MSG_SAVE_FAILED);
+    }
+  }
+
+  /** Turns the link off. Safe to repeat. */
+  async turnOffLink(user: AuthUser, id: string): Promise<ProformaDetail> {
+    try {
+      await this.links.turnOff(user, id);
+      await this.closeCheckouts(user, id);
+      return await this.get(user, id);
+    } catch (error) {
+      throw this.fail('link', error, MSG_SAVE_FAILED);
+    }
+  }
+
+  /** Staff switch: let the client pay online, or not (bank transfer). */
+  async updateLink(
+    user: AuthUser,
+    id: string,
+    dto: UpdateProformaLinkDto,
+  ): Promise<ProformaDetail> {
+    try {
+      await this.links.setAllowPayment(user, id, dto.allowPayment);
+      if (!dto.allowPayment) {
+        // An open checkout is closed after the commit; a paid or confirming one stays.
+        await this.closeCheckouts(user, id);
+      }
+      return await this.get(user, id);
+    } catch (error) {
+      throw this.fail('link', error, MSG_SAVE_FAILED);
+    }
+  }
+
   // --- cancel and paid by hand -----------------------------------------------
 
   async cancel(user: AuthUser, id: string): Promise<ProformaDetail> {
     try {
+      // Refusals that need no lock come first, so a refused cancel never closes a page.
+      assertCanCancel(
+        await this.factsOfRow(user, await this.readOne(user, id)),
+      );
+      await this.closeCheckouts(user, id);
       const detail = await this.write(async (tx) => {
         const { row } = await lockProformaById(tx, this.deals, user, id);
         assertCanCancel(await this.factsOfRow(user, row));
+        await this.assertNoCardMoney(tx, user.companyId, row);
+        await takeOverJob(tx, user.companyId, { proformaId: id }, 'WRITE');
         const written = await tx.proformaInvoice.updateMany({
           where: { id, status: 'SENT', paidOn: null },
           data: {
@@ -1113,10 +1055,15 @@ export class ProformasService implements OnModuleInit {
       const today = companyDay(new Date(), user.company.timezone);
       if (dto.paidOn > today) throw fieldError('paidOn', MSG_PAID_FUTURE);
       if (dto.paidOn < MIN_DAY) throw fieldError('paidOn', MSG_PAID_OLD);
+      assertCanMarkPaid(
+        await this.factsOfRow(user, await this.readOne(user, id)),
+      );
+      await this.closeCheckouts(user, id);
       const detail = await this.write(async (tx) => {
         const { row } = await lockProformaById(tx, this.deals, user, id);
         assertCanMarkPaid(await this.factsOfRow(user, row));
-        await this.assertFirstNotPaidElsewhere(tx, user.companyId, row);
+        await this.assertNoCardMoney(tx, user.companyId, row);
+        await takeOverJob(tx, user.companyId, { proformaId: id }, 'WRITE');
         const reference = dto.reference ?? null;
         const written = await tx.proformaInvoice.updateMany({
           where: { id, status: 'SENT', paidOn: null },
@@ -1193,27 +1140,52 @@ export class ProformasService implements OnModuleInit {
   }
 
   /**
-   * Part A guard (plan 20, 5.9): a first payment already taken through the
-   * accepted quotation's own link cannot also be marked paid here.
+   * Before cancel and mark-as-paid: an open Stripe page of this proforma's
+   * group is closed and settled first, outside any transaction (plan 20,
+   * 5.11). A first payment closes every member's page. Never throws.
    */
-  private async assertFirstNotPaidElsewhere(
+  private async closeCheckouts(user: AuthUser, id: string): Promise<void> {
+    const probe = await this.prisma.proformaInvoice.findFirst({
+      where: { id, ...proformaScope(user) },
+      select: { dealId: true, purpose: true },
+    });
+    if (probe === null) return;
+    if (probe.purpose === 'FIRST_PAYMENT') {
+      await this.payments.closeFirstPayment(user.companyId, probe.dealId);
+    } else {
+      await this.payments.closeOpen(user.companyId, { kind: 'PROFORMA', id });
+    }
+  }
+
+  /**
+   * Under the locks, once more: money that arrived, or a page still open, in
+   * this proforma's group stops a cancel and a mark by hand, so money can't
+   * reach a cancelled proforma.
+   */
+  private async assertNoCardMoney(
     tx: Prisma.TransactionClient,
     companyId: string,
-    row: Pick<FullRow, 'purpose' | 'dealId'>,
+    row: Pick<FullRow, 'id' | 'dealId' | 'purpose'>,
   ): Promise<void> {
-    if (row.purpose !== 'FIRST_PAYMENT') return;
-    const source = await this.quotationSource.forDeal(
+    const facts = await this.payments.groupFacts(
       tx,
       companyId,
-      row.dealId,
+      { kind: 'PROFORMA', id: row.id },
+      { dealId: row.dealId, firstPayment: row.purpose === 'FIRST_PAYMENT' },
     );
-    if (source.kind === 'ACCEPTED' && source.payment !== null) {
-      throw new ConflictException(
-        source.payment.status === 'PAID'
-          ? msgFirstReceived(source.number)
-          : msgFirstConfirming(source.number),
-      );
-    }
+    if (facts.paid) throw new ConflictException(MSG_PAID);
+    if (facts.processing) throw new ConflictException(MSG_CONFIRMING);
+    if (facts.open) throw new ConflictException(MSG_STRIPE_OPEN);
+  }
+
+  /** The full row in the reader's scope, without a lock; 404 when out of scope. */
+  private async readOne(user: AuthUser, id: string): Promise<FullRow> {
+    const row = await this.prisma.proformaInvoice.findFirst({
+      where: { id, ...proformaScope(user) },
+      select: FULL,
+    });
+    if (row === null) throw new NotFoundException(MSG_NOT_FOUND);
+    return row;
   }
 
   private async factsOfRow(
@@ -1234,39 +1206,6 @@ export class ProformasService implements OnModuleInit {
   }
 
   // --- helpers ---------------------------------------------------------------
-
-  private async insertItems(
-    tx: Prisma.TransactionClient,
-    companyId: string,
-    proformaId: string,
-    lines: DraftLine[],
-    perLine: LineAmounts[],
-  ): Promise<void> {
-    await tx.proformaItem.createMany({
-      data: lines.map((line, position) => {
-        const worked = perLine[position];
-        if (worked === undefined) throw new Error('Line totals missing');
-        return {
-          companyId,
-          proformaId,
-          position,
-          serviceId: line.serviceId,
-          packageId: line.packageId,
-          name: line.name,
-          description: line.description,
-          ...(line.includes === null ? {} : { includes: line.includes }),
-          quantity: line.quantity,
-          unitPrice: line.unitPrice,
-          vatMode: line.vatMode,
-          discount: line.discount,
-          vatRate: worked.vatRate,
-          netAmount: worked.net,
-          vatAmount: worked.vat,
-          totalAmount: worked.total,
-        };
-      }),
-    });
-  }
 
   /** One transaction; once more after a deadlock. */
   private async write<T>(
@@ -1302,20 +1241,4 @@ export class ProformasService implements OnModuleInit {
     this.logger.error(`[proformas:${method}] ${describeError(error)}`);
     return new InternalServerErrorException(fallbackMessage);
   }
-}
-
-function amountsOf(totals: QuotationTotals): Amounts {
-  return {
-    vatRate: totals.vatRate,
-    subtotal: totals.subtotal,
-    discountTotal: totals.discountTotal,
-    vatAmount: totals.vatAmount,
-    total: totals.total,
-    perLine: totals.lines.map((line) => ({
-      vatRate: totals.vatRate,
-      net: line.net,
-      vat: line.vat,
-      total: line.total,
-    })),
-  };
 }

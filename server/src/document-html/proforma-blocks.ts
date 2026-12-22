@@ -51,7 +51,7 @@ export function renderPayment(view: DocumentView): SafeHtml {
       : [internationalPhone(view.seller.phone)]),
   ].filter((entry): entry is string => entry !== null);
   return html`<section class="sec pay">
-    <h2 class="sec-title">How to pay</h2>
+    <h2 class="sec-title">${bank === null ? 'How to pay' : 'Bank details'}</h2>
     ${
       bank === null
         ? contact.length === 0
@@ -69,6 +69,22 @@ export function renderPayment(view: DocumentView): SafeHtml {
                 <td class="k">Bank</td>
                 <td>${bank.bankName}</td>
               </tr>
+              ${
+                bank.branch === null
+                  ? ''
+                  : html`<tr>
+                      <td class="k">Branch</td>
+                      <td>${bank.branch}</td>
+                    </tr>`
+              }
+              ${
+                bank.accountNumber === null
+                  ? ''
+                  : html`<tr>
+                      <td class="k">Account number</td>
+                      <td>${bank.accountNumber}</td>
+                    </tr>`
+              }
               <tr>
                 <td class="k">IBAN</td>
                 <td>${bank.iban}</td>

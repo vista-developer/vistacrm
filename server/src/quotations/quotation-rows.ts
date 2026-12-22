@@ -70,7 +70,6 @@ export const FULL = {
       id: true,
       createdAt: true,
       firstOpenedAt: true,
-      allowPayment: true,
     },
   },
   signature: {

@@ -21,10 +21,18 @@ function luminance(hex: string): number {
 
 export const INK = '#1A1A1A';
 
-/** White or near-black, whichever has the higher WCAG contrast with the colour. */
+/**
+ * The minimum contrast for white text on a brand colour. Text on brand
+ * backgrounds is bold, and WCAG asks 3:1 for large or bold text.
+ */
+export const WHITE_TEXT_MIN_CONTRAST = 3;
+
+/**
+ * White on any brand colour where white is readable (the developer's choice,
+ * 2026-12-22), near-black only on light colours such as yellow.
+ */
 export function readableOn(hex: string): '#FFFFFF' | '#1A1A1A' {
   const l = luminance(assertColor(hex));
   const white = 1.05 / (l + 0.05);
-  const dark = (l + 0.05) / (luminance(INK.toUpperCase()) + 0.05);
-  return white >= dark ? '#FFFFFF' : '#1A1A1A';
+  return white >= WHITE_TEXT_MIN_CONTRAST ? '#FFFFFF' : INK;
 }

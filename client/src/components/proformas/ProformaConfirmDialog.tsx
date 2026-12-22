@@ -131,7 +131,7 @@ function ConfirmBody({
       } else if (mode === "CLEAR_PAID") {
         await clearPaid({ id: proforma.id, dealId, quotationId }).unwrap();
       } else {
-        await remove({ id: proforma.id, dealId }).unwrap();
+        await remove({ id: proforma.id, dealId, quotationId }).unwrap();
       }
       toast.success(text.done);
       onClose();

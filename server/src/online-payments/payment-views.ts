@@ -3,6 +3,7 @@
  * payment never counts as money once the gateway is LIVE; with the gateway
  * off or in test mode every attempt is shown as it is.
  */
+import { currencyDecimals } from '../settings/currencies';
 import type { GatewayMode, PaymentRow } from './online-payments.types';
 
 /** The row counts as a real payment under the current gateway. */
@@ -33,50 +34,36 @@ export function badgeOf(
     : { status: 'PROCESSING', testMode: !running.livemode };
 }
 
-export type PublicPaymentState = {
-  state: 'OFF' | 'AFTER_ACCEPT' | 'READY' | 'PROCESSING' | 'PAID';
+/** One attempt as staff read it (`DocumentPayment`). Test attempts stay listed with `testMode`. */
+export function documentPayment(row: PaymentRow): {
+  id: string;
+  status: PaymentRow['status'];
   testMode: boolean;
-  paidAt: Date | null;
-};
-
-/**
- * What the client's page offers. Paid and confirming show whatever happened
- * since; otherwise payment is off unless the gateway, the staff switch, the
- * amount and the deal all allow it, and it is offered once accepted.
- */
-export function publicPayment(input: {
-  mode: GatewayMode;
-  rows: readonly PaymentRow[];
-  /** The staff switch of the active link. */
-  allowPayment: boolean;
-  /** The deal is open and not archived. */
-  dealOpen: boolean;
-  /** Currency and amount can be taken online. */
-  amountOk: boolean;
-  accepted: boolean;
-}): PublicPaymentState {
-  const badge = badgeOf(input.rows, input.mode);
-  if (badge !== null) {
-    const paidAt =
-      badge.status === 'PAID'
-        ? (input.rows.find(
-            (row) => row.status === 'PAID' && counts(row, input.mode),
-          )?.paidAt ?? null)
-        : null;
-    return { state: badge.status, testMode: badge.testMode, paidAt };
-  }
-  const testMode = input.mode === 'TEST';
-  if (
-    input.mode === 'OFF' ||
-    !input.allowPayment ||
-    !input.dealOpen ||
-    !input.amountOk
-  ) {
-    return { state: 'OFF', testMode, paidAt: null };
-  }
+  amount: string;
+  currency: string;
+  receivedAmount: string | null;
+  receivedCurrency: string | null;
+  issue: PaymentRow['issue'];
+  reference: string | null;
+  createdAt: string;
+  paidAt: string | null;
+} {
+  const places = currencyDecimals(row.currency) ?? 2;
+  const receivedPlaces =
+    row.receivedCurrency === null
+      ? places
+      : (currencyDecimals(row.receivedCurrency) ?? 2);
   return {
-    state: input.accepted ? 'READY' : 'AFTER_ACCEPT',
-    testMode,
-    paidAt: null,
+    id: row.id,
+    status: row.status,
+    testMode: !row.livemode,
+    amount: row.amount.toFixed(places),
+    currency: row.currency,
+    receivedAmount: row.receivedAmount?.toFixed(receivedPlaces) ?? null,
+    receivedCurrency: row.receivedCurrency,
+    issue: row.issue,
+    reference: row.providerPaymentId,
+    createdAt: row.createdAt.toISOString(),
+    paidAt: row.paidAt?.toISOString() ?? null,
   };
 }

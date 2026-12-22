@@ -27,7 +27,11 @@ import {
   QUOTATION_EMAIL_SUBJECT_MAX_LENGTH,
   QUOTATION_SEND_TO_MAX,
 } from "@/lib/constants";
-import type { QuotationSendOptions, SendQuotationRequest } from "@/types";
+import type {
+  OnlinePaymentGateway,
+  QuotationSendOptions,
+  SendProformaRequest,
+} from "@/types";
 
 type FieldKey = "contacts" | "subject" | "message";
 type Errors = Partial<Record<FieldKey, string>>;
@@ -36,6 +40,12 @@ const SERVER_FIELD: Record<string, FieldKey> = {
   contactIds: "contacts",
   subject: "subject",
   message: "message",
+};
+
+/** The send options of either document. Only proformas carry the online payment fields. */
+export type SendFormOptions = QuotationSendOptions & {
+  onlinePayment?: OnlinePaymentGateway;
+  allowPayment?: boolean;
 };
 
 /**
@@ -53,6 +63,7 @@ export function SendDocumentForm({
   withLink = false,
   linkHint = "",
   paymentHint = "",
+  linkLabel = "Include the online link",
   notice,
   onSend,
   onClose,
@@ -61,19 +72,25 @@ export function SendDocumentForm({
   onDownload,
   onMarkSent,
 }: {
-  options: QuotationSendOptions;
+  options: SendFormOptions;
   /** The company named when it has no contact with an email. */
   accountName: string;
   fileName: string;
   /** Read out by assistive technology, "Sending PI-2026-0001". */
   label: string;
-  /** Show the "Include the online link" and "Let the client pay online" switches. */
+  /** Show the link switch, and the "Let the client pay online" switch when the options offer it. */
   withLink?: boolean;
-  linkHint?: string;
+  /** A function is told whether the client will be able to pay online with the choices made so far. */
+  linkHint?: string | ((state: { payOnline: boolean }) => string);
   paymentHint?: string;
-  /** Something to say above the form (for example a missing setting). */
-  notice?: ReactNode;
-  onSend: (body: SendQuotationRequest) => Promise<void>;
+  /** The label of the link switch. */
+  linkLabel?: string;
+  /**
+   * Something to say above the form (for example a missing setting). A function is told whether
+   * the client will be able to pay online with the choices made so far.
+   */
+  notice?: ReactNode | ((state: { payOnline: boolean }) => ReactNode);
+  onSend: (body: SendProformaRequest) => Promise<void>;
   onClose: () => void;
   onReload: () => void;
   onBusyChange: (busy: boolean) => void;
@@ -89,11 +106,14 @@ export function SendDocumentForm({
   const [message, setMessage] = useState(options.message);
   const [copyMe, setCopyMe] = useState(false);
   const [includeLink, setIncludeLink] = useState(true);
-  const [allowPayment, setAllowPayment] = useState(options.allowPayment);
+  const [allowPayment, setAllowPayment] = useState(options.allowPayment ?? true);
   const linkOffered = withLink && options.canLink && options.mailConfigured;
-  // Payment shows only with the link, and only when the company has online payment set up.
+  // Payment shows only with the link, and only when this amount can be taken online.
   const paymentOffered =
-    linkOffered && includeLink && options.onlinePayment !== "OFF";
+    linkOffered &&
+    includeLink &&
+    options.onlinePayment !== undefined &&
+    options.onlinePayment !== "OFF";
   const [errors, setErrors] = useState<Errors>({});
   const [failure, setFailure] = useState<{
     message: string;
@@ -222,7 +242,9 @@ export function SendDocumentForm({
           </AlertDescription>
         </Alert>
       )}
-      {notice}
+      {typeof notice === "function"
+        ? notice({ payOnline: paymentOffered && allowPayment })
+        : notice}
 
       <FieldSet className="min-w-0 gap-2">
         <FieldLegend variant="label" className="mb-1">
@@ -321,8 +343,12 @@ export function SendDocumentForm({
             onCheckedChange={(on) => setIncludeLink(on)}
           />
           <div className="grid gap-0.5">
-            <Label htmlFor={`${uid}-link`}>Include the online link</Label>
-            <p className="text-xs text-muted-foreground">{linkHint}</p>
+            <Label htmlFor={`${uid}-link`}>{linkLabel}</Label>
+            <p className="text-xs text-muted-foreground">
+              {typeof linkHint === "function"
+                ? linkHint({ payOnline: paymentOffered && allowPayment })
+                : linkHint}
+            </p>
           </div>
         </div>
       ) : null}

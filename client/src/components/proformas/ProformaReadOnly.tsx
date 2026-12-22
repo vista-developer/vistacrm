@@ -22,15 +22,21 @@ export function ProformaReadOnly({ proforma }: { proforma: ProformaDetail }) {
   const status: { label: string; value: string }[] = [
     {
       label: "Created by",
-      value: `${proforma.createdBy.name}, ${dayOf(proforma.createdAt)}`,
+      value: proforma.createdBy
+        ? `${proforma.createdBy.name}, ${dayOf(proforma.createdAt)}`
+        : `Created automatically after the client accepted online, ${dayOf(proforma.createdAt)}`,
     },
   ];
-  if (proforma.sentAt && proforma.sentBy) {
+  if (proforma.sentAt) {
     status.push({
       label: "Sent",
-      value: `${proforma.sentBy.name}, ${dayOf(proforma.sentAt)}, ${
-        proforma.sentByEmail ? "by email" : "marked as sent"
-      }`,
+      value: proforma.sentBy
+        ? `${proforma.sentBy.name}, ${dayOf(proforma.sentAt)}, ${
+            proforma.sentByEmail ? "by email" : "marked as sent"
+          }`
+        : `Automatically, ${dayOf(proforma.sentAt)}, ${
+            proforma.sentByEmail ? "by email" : "no email sent"
+          }`,
     });
   }
   if (proforma.cancelled) {

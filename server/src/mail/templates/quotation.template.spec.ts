@@ -81,20 +81,3 @@ describe('quotationEmail with a link (plan 19b)', () => {
     }
   });
 });
-
-describe('quotationEmail with online payment (plan 19b part B)', () => {
-  const link = 'https://app.test/q#token=abc';
-
-  it('says "View, accept and pay" only when payment is on', () => {
-    const pay = quotationEmail('S', 'Hello', link, true);
-    expect(pay.text).toContain(`View, accept and pay: ${link}`);
-    expect(pay.html).toContain('>View, accept and pay</a>');
-    const plain = quotationEmail('S', 'Hello', link, false);
-    expect(plain.html).toContain('>View and accept</a>');
-    expect(plain.html).not.toContain('pay');
-  });
-
-  it('never adds a button without a link', () => {
-    expect(quotationEmail('S', 'Hello', null, true).html).not.toContain('<a ');
-  });
-});

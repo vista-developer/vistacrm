@@ -90,6 +90,8 @@ model Company {
   quotationSignedFiles QuotationSignedFile[]
   onlinePayments       OnlinePayment[]
   proformas            ProformaInvoice[]
+  proformaLinks        ProformaLink[]
+  autoProformas        AutoProforma[]
   proformaItems        ProformaItem[]
   proformaImages       ProformaImage[]
 }
@@ -198,6 +200,8 @@ model User {
   sentProformas                ProformaInvoice[]     @relation("ProformaSender")
   cancelledProformas           ProformaInvoice[]     @relation("ProformaCanceller")
   paidMarkedProformas          ProformaInvoice[]     @relation("ProformaPaidMarker")
+  createdProformaLinks         ProformaLink[]        @relation("ProformaLinkCreator")
+  revokedProformaLinks         ProformaLink[]        @relation("ProformaLinkRevoker")
 
   @@index([companyId, isActive])
   @@index([companyRoleId])
@@ -786,6 +790,7 @@ model Deal {
   attachments    Attachment[]
   quotations     Quotation[]
   proformas      ProformaInvoice[]
+  autoProformas  AutoProforma[]
 
   @@index([companyId, ownerId])
   @@index([companyId, archivedAt])
@@ -972,6 +977,7 @@ enum NotificationKind {
   QUOTATION_NO_RESPONSE
   QUOTATION_ACCEPTED
   PAYMENT_RECEIVED
+  PROFORMA_ATTENTION
 }
 
 // CHECK constraints (timing fields, non-empty lists, versions) are raw SQL in the migration.
@@ -1243,53 +1249,55 @@ model NumberSequence {
 // (trigger "Quotation_frozen"). CHECKs, partial unique indexes (one ACCEPTED, one DRAFT per deal)
 // and the triggers are raw SQL in the migration. No ownerId: scope follows the deal's owner.
 model Quotation {
-  id              String                    @id @default(uuid()) @db.Uuid
-  companyId       String                    @db.Uuid
-  dealId          String                    @db.Uuid
+  id               String                    @id @default(uuid()) @db.Uuid
+  companyId        String                    @db.Uuid
+  dealId           String                    @db.Uuid
   // "QT-2026-0001": shared by every version of the series; allocated with version 1.
-  number          String
-  version         Int
-  status          QuotationStatus           @default(DRAFT)
-  currency        String                    @db.Char(3)
-  billingInterval BillingInterval
-  validUntil      DateTime                  @db.Date
+  number           String
+  version          Int
+  status           QuotationStatus           @default(DRAFT)
+  currency         String                    @db.Char(3)
+  billingInterval  BillingInterval
+  validUntil       DateTime                  @db.Date
   // "Attention: <name>", prefilled from the deal's primary contact; a copy, no FK.
-  attentionName   String?
+  attentionName    String?
   // Plain-text terms of versions sent before 19a; drafts and newer versions use content (CHECK: not both).
-  terms           String?
-  templateId      String?                   @db.Uuid
+  terms            String?
+  templateId       String?                   @db.Uuid
   // QuotationContent (plan 19a 4.3). Null only on versions sent before 19a.
-  content         Json?
+  content          Json?
   // The stored HTML of a version sent after 19a.
-  htmlStorageKey  String?                   @unique
+  htmlStorageKey   String?                   @unique
   // The VAT rate used by every line (percent). Refreshed on every draft save, frozen when sent.
-  vatRate         Decimal                   @db.Decimal(5, 2)
+  vatRate          Decimal                   @db.Decimal(5, 2)
   // Server totals: sums of the lines. total = subtotal + vatAmount (CHECK).
-  subtotal        Decimal                   @db.Decimal(14, 2)
-  discountTotal   Decimal                   @db.Decimal(14, 2)
-  vatAmount       Decimal                   @db.Decimal(14, 2)
-  total           Decimal                   @db.Decimal(14, 2)
+  subtotal         Decimal                   @db.Decimal(14, 2)
+  discountTotal    Decimal                   @db.Decimal(14, 2)
+  vatAmount        Decimal                   @db.Decimal(14, 2)
+  total            Decimal                   @db.Decimal(14, 2)
   // The version this one was revised from; null on version 1.
-  revisedFromId   String?                   @unique @db.Uuid
-  createdById     String                    @db.Uuid
+  revisedFromId    String?                   @unique @db.Uuid
+  createdById      String                    @db.Uuid
   // Send lease: set while the PDF is rendered and the email goes out.
-  sendStartedAt   DateTime?                 @db.Timestamptz(3)
-  sentAt          DateTime?                 @db.Timestamptz(3)
-  sentById        String?                   @db.Uuid
+  sendStartedAt    DateTime?                 @db.Timestamptz(3)
+  sentAt           DateTime?                 @db.Timestamptz(3)
+  sentById         String?                   @db.Uuid
   // false: marked as sent by hand (no email from the app).
-  sentByEmail     Boolean?
+  sentByEmail      Boolean?
+  // Contact ids the send emailed, at most 10; no FK (a hint for one later email).
+  sentToContactIds String[]                  @default([]) @db.Uuid
   // The stored PDF of the sent version. Null while DRAFT.
-  pdfStorageKey   String?                   @unique
+  pdfStorageKey    String?                   @unique
   // ACCEPTED or REJECTED
-  decidedAt       DateTime?                 @db.Timestamptz(3)
+  decidedAt        DateTime?                 @db.Timestamptz(3)
   // Set exactly when decidedAt is. decidedById is set only for STAFF (CHECK).
-  decidedVia      QuotationDecisionChannel?
-  decidedById     String?                   @db.Uuid
-  decisionNote    String?
-  expiredAt       DateTime?                 @db.Timestamptz(3)
-  supersededAt    DateTime?                 @db.Timestamptz(3)
-  createdAt       DateTime                  @default(now()) @db.Timestamptz(3)
-  updatedAt       DateTime                  @updatedAt @db.Timestamptz(3)
+  decidedVia       QuotationDecisionChannel?
+  decidedById      String?                   @db.Uuid
+  decisionNote     String?
+  expiredAt        DateTime?                 @db.Timestamptz(3)
+  supersededAt     DateTime?                 @db.Timestamptz(3)
+  createdAt        DateTime                  @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime                  @updatedAt @db.Timestamptz(3)
 
   company        Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
   deal           Deal                 @relation(fields: [dealId], references: [id], onDelete: Restrict)
@@ -1307,6 +1315,7 @@ model Quotation {
   signedFile     QuotationSignedFile?
   onlinePayments OnlinePayment[]
   proformas      ProformaInvoice[]
+  autoProforma   AutoProforma?
 
   @@unique([dealId, version])
   @@unique([companyId, number, version])
@@ -1338,8 +1347,6 @@ model QuotationLink {
   firstOpenedAt DateTime? @db.Timestamptz(3)
   revokedAt     DateTime? @db.Timestamptz(3)
   revokedById   String?   @db.Uuid
-  // Staff switch: off when the client pays by bank transfer.
-  allowPayment  Boolean   @default(true)
 
   company    Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
   // Cascade only ever matters for a draft whose first send failed.
@@ -1431,7 +1438,9 @@ enum OnlinePaymentIssue {
 model OnlinePayment {
   id                String              @id @default(uuid()) @db.Uuid
   companyId         String              @db.Uuid
-  quotationId       String              @db.Uuid
+  // Exactly one of quotationId and proformaId (CHECK).
+  quotationId       String?             @db.Uuid
+  proformaId        String?             @db.Uuid
   gateway           PaymentGatewayKind  @default(STRIPE)
   status            OnlinePaymentStatus @default(OPEN)
   // False: a test payment, no real money.
@@ -1452,10 +1461,12 @@ model OnlinePayment {
   createdAt         DateTime            @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime            @updatedAt @db.Timestamptz(3)
 
-  company   Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  quotation Quotation @relation(fields: [quotationId], references: [id], onDelete: Restrict)
+  company   Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  quotation Quotation?       @relation(fields: [quotationId], references: [id], onDelete: Restrict)
+  proforma  ProformaInvoice? @relation(fields: [proformaId], references: [id], onDelete: Restrict)
 
   @@index([quotationId, createdAt])
+  @@index([proformaId, createdAt])
   @@index([companyId, status])
   @@index([status, checkedAt])
 }
@@ -1664,7 +1675,8 @@ model ProformaInvoice {
   total           Decimal         @db.Decimal(14, 2)
   pdfStorageKey   String?         @unique
   htmlStorageKey  String?         @unique
-  createdById     String          @db.Uuid
+  // Null: made by the system.
+  createdById     String?         @db.Uuid
   // Send lease: set while the PDF is rendered and the email goes out.
   sendStartedAt   DateTime?       @db.Timestamptz(3)
   sentAt          DateTime?       @db.Timestamptz(3)
@@ -1682,15 +1694,18 @@ model ProformaInvoice {
   createdAt       DateTime        @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime        @updatedAt @db.Timestamptz(3)
 
-  company      Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  deal         Deal            @relation(fields: [dealId], references: [id], onDelete: Restrict)
-  quotation    Quotation?      @relation(fields: [quotationId], references: [id], onDelete: Restrict)
-  createdBy    User            @relation("ProformaCreator", fields: [createdById], references: [id], onDelete: Restrict)
-  sentBy       User?           @relation("ProformaSender", fields: [sentById], references: [id], onDelete: Restrict)
-  cancelledBy  User?           @relation("ProformaCanceller", fields: [cancelledById], references: [id], onDelete: Restrict)
-  paidMarkedBy User?           @relation("ProformaPaidMarker", fields: [paidMarkedById], references: [id], onDelete: Restrict)
-  items        ProformaItem[]
-  images       ProformaImage[]
+  company        Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  deal           Deal            @relation(fields: [dealId], references: [id], onDelete: Restrict)
+  quotation      Quotation?      @relation(fields: [quotationId], references: [id], onDelete: Restrict)
+  createdBy      User?           @relation("ProformaCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  sentBy         User?           @relation("ProformaSender", fields: [sentById], references: [id], onDelete: Restrict)
+  cancelledBy    User?           @relation("ProformaCanceller", fields: [cancelledById], references: [id], onDelete: Restrict)
+  paidMarkedBy   User?           @relation("ProformaPaidMarker", fields: [paidMarkedById], references: [id], onDelete: Restrict)
+  items          ProformaItem[]
+  images         ProformaImage[]
+  links          ProformaLink[]
+  autoProforma   AutoProforma?
+  onlinePayments OnlinePayment[]
 
   @@unique([companyId, number])
   @@index([dealId, createdAt])
@@ -1700,26 +1715,26 @@ model ProformaInvoice {
 }
 
 model ProformaItem {
-  id          String   @id @default(uuid()) @db.Uuid
-  companyId   String   @db.Uuid
-  proformaId  String   @db.Uuid
+  id          String  @id @default(uuid()) @db.Uuid
+  companyId   String  @db.Uuid
+  proformaId  String  @db.Uuid
   position    Int
   // At most one (CHECK). Restrict: an invoiced item cannot be deleted from the catalog.
-  serviceId   String?  @db.Uuid
-  packageId   String?  @db.Uuid
+  serviceId   String? @db.Uuid
+  packageId   String? @db.Uuid
   name        String
   description String?
   // Packages only: copy of the package's lines, [{ name, included, note }].
   includes    Json?
-  quantity    Decimal  @db.Decimal(10, 2)
+  quantity    Decimal @db.Decimal(10, 2)
   // As typed: net when vatMode = ADDED, the total when INCLUDED.
-  unitPrice   Decimal  @db.Decimal(14, 2)
+  unitPrice   Decimal @db.Decimal(14, 2)
   vatMode     VatMode
-  discount    Decimal  @default(0) @db.Decimal(14, 2)
-  vatRate     Decimal  @db.Decimal(5, 2)
-  netAmount   Decimal  @db.Decimal(14, 2)
-  vatAmount   Decimal  @db.Decimal(14, 2)
-  totalAmount Decimal  @db.Decimal(14, 2)
+  discount    Decimal @default(0) @db.Decimal(14, 2)
+  vatRate     Decimal @db.Decimal(5, 2)
+  netAmount   Decimal @db.Decimal(14, 2)
+  vatAmount   Decimal @db.Decimal(14, 2)
+  totalAmount Decimal @db.Decimal(14, 2)
 
   company  Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
   proforma ProformaInvoice @relation(fields: [proformaId], references: [id], onDelete: Cascade)
@@ -1744,4 +1759,83 @@ model ProformaImage {
 
   @@id([proformaId, slot])
   @@index([brandImageId])
+}
+
+// One row per link. The token is derived from id and LINK_SECRET and is never stored. The CHECK and the
+// one-active-link partial unique index are raw SQL in the migration.
+model ProformaLink {
+  id            String    @id @default(uuid()) @db.Uuid
+  companyId     String    @db.Uuid
+  proformaId    String    @db.Uuid
+  allowPayment  Boolean   @default(true)
+  // Null: made by the system.
+  createdById   String?   @db.Uuid
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  firstOpenedAt DateTime? @db.Timestamptz(3)
+  revokedAt     DateTime? @db.Timestamptz(3)
+  revokedById   String?   @db.Uuid
+
+  company   Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  // Cascade only ever matters for a draft whose first send failed.
+  proforma  ProformaInvoice @relation(fields: [proformaId], references: [id], onDelete: Cascade)
+  createdBy User?           @relation("ProformaLinkCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  revokedBy User?           @relation("ProformaLinkRevoker", fields: [revokedById], references: [id], onDelete: Restrict)
+
+  @@index([proformaId])
+  @@index([companyId])
+  @@index([createdById])
+  @@index([revokedById])
+}
+
+enum AutoProformaStatus {
+  PENDING
+  DONE
+  NEEDS_ATTENTION
+}
+
+enum AutoProformaReason {
+  STAFF
+  ALREADY_PAID
+  ALREADY_SENT
+  ZERO_TOTAL
+  DEAL_CLOSED
+  PAID_BEFORE_EMAIL
+  ALREADY_DRAFT
+  NO_WAY_TO_PAY
+  NUMBERING
+  MAKE_FAILED
+  NO_RECIPIENT
+  MAIL_OFF
+  MAIL_FAILED
+  MAIL_UNKNOWN
+}
+
+// The work an online acceptance leaves behind: make, issue and email the first proforma. The CHECKs
+// (outcome, lease, email, attempts) are raw SQL in the migration.
+model AutoProforma {
+  quotationId    String              @id @db.Uuid
+  companyId      String              @db.Uuid
+  dealId         String              @db.Uuid
+  status         AutoProformaStatus  @default(PENDING)
+  reason         AutoProformaReason?
+  // The proforma this row made. Null before that, or after staff deleted the draft.
+  proformaId     String?             @unique @db.Uuid
+  attempts       Int                 @default(0)
+  runAfter       DateTime            @db.Timestamptz(3)
+  leaseId        String?             @db.Uuid
+  leasedUntil    DateTime?           @db.Timestamptz(3)
+  // Committed just before the mail server is spoken to. Set without emailedAt: the outcome is not known.
+  emailStartedAt DateTime?           @db.Timestamptz(3)
+  emailedAt      DateTime?           @db.Timestamptz(3)
+  createdAt      DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime            @updatedAt @db.Timestamptz(3)
+
+  quotation Quotation        @relation(fields: [quotationId], references: [id], onDelete: Restrict)
+  company   Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  deal      Deal             @relation(fields: [dealId], references: [id], onDelete: Restrict)
+  proforma  ProformaInvoice? @relation(fields: [proformaId], references: [id], onDelete: SetNull)
+
+  @@index([dealId])
+  @@index([companyId])
+  @@index([status, runAfter])
 }

@@ -1,4 +1,5 @@
 import type { BillingInterval } from '../../generated/prisma/client';
+import type { PublicNextStep } from '../../sales-documents/first-proforma.registry';
 
 /** The public answers (plan 19b, 4.5), mirrored in client/src/types/index.ts. */
 export type PublicSeller = {
@@ -40,16 +41,8 @@ export type PublicQuotation =
       acceptedAt: string | null;
       signedBy: string | null;
       canDownloadSigned: boolean;
-      payment: PublicPayment;
+      payment: PublicNextStep;
     };
-
-/** What the page offers for payment (plan 19b, 4.5). */
-export type PublicPayment = {
-  /** AFTER_ACCEPT: payment is offered once the quotation is accepted. */
-  state: 'OFF' | 'AFTER_ACCEPT' | 'READY' | 'PROCESSING' | 'PAID';
-  testMode: boolean;
-  paidAt: string | null;
-};
 
 /** A file ready to stream. */
 export type PublicFile = { content: Buffer; filename: string };

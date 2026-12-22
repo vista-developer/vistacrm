@@ -8,13 +8,21 @@ import {
   ProformaConfirmDialog,
   type ProformaConfirmMode,
 } from "@/components/proformas/ProformaConfirmDialog";
+import {
+  ProformaLinkDialog,
+  type ProformaLinkChange,
+} from "@/components/proformas/ProformaLinkDialog";
 import { SendProformaDialog } from "@/components/proformas/SendProformaDialog";
 import { useExitableDialog } from "@/hooks/useExitableDialog";
 import { isApiError } from "@/lib/api-error";
 import { clickDownload, downloadObjectUrl } from "@/lib/download";
 import { proformaPdfFileName } from "@/lib/proformas";
 import { useAppDispatch } from "@/store";
-import { proformasApi } from "@/store/api/proformasApi";
+import {
+  proformasApi,
+  useCreateProformaLinkMutation,
+  useUpdateProformaLinkMutation,
+} from "@/store/api/proformasApi";
 import type { ProformaDetail } from "@/types";
 
 export type ProformaActions = {
@@ -29,6 +37,18 @@ export type ProformaActions = {
   view: (proforma: ProformaDetail) => Promise<void>;
   downloading: boolean;
   viewing: boolean;
+  /** Copies the online link to the clipboard. */
+  copyLink: (proforma: ProformaDetail) => Promise<void>;
+  /** Makes the first link of a sent proforma that has none. */
+  createLink: (proforma: ProformaDetail) => Promise<void>;
+  /** Asks first, then makes a new link; the old one stops working. */
+  replaceLink: (proforma: ProformaDetail) => void;
+  /** Asks first, then turns the link off. */
+  turnOffLink: (proforma: ProformaDetail) => void;
+  /** Turns online payment on or off for the active link. */
+  setPayment: (proforma: ProformaDetail, allow: boolean) => Promise<void>;
+  creatingLink: boolean;
+  updatingPayment: boolean;
   /** The dialogs; render them once, anywhere in the page. */
   dialogs: ReactNode;
 };
@@ -52,6 +72,14 @@ export function useProformaActions({
     proforma: ProformaDetail;
     mode: ProformaConfirmMode;
   }>();
+  const linkDialog = useExitableDialog<{
+    proforma: ProformaDetail;
+    mode: ProformaLinkChange;
+  }>();
+  const [createLinkMutation] = useCreateProformaLinkMutation();
+  const [updateLinkMutation] = useUpdateProformaLinkMutation();
+  const [creatingLink, setCreatingLink] = useState(false);
+  const [updatingPayment, setUpdatingPayment] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [viewing, setViewing] = useState(false);
   const [preview, setPreview] = useState<{
@@ -62,6 +90,7 @@ export function useProformaActions({
   const { hide: hideSend } = sendDialog;
   const { hide: hidePaid } = paidDialog;
   const { hide: hideConfirm } = confirmDialog;
+  const { hide: hideLink } = linkDialog;
 
   // The page can stay mounted but hidden; close any dialog when it is hidden.
   useEffect(
@@ -69,8 +98,9 @@ export function useProformaActions({
       hideSend();
       hidePaid();
       hideConfirm();
+      hideLink();
     },
-    [hideSend, hidePaid, hideConfirm],
+    [hideSend, hidePaid, hideConfirm, hideLink],
   );
 
   async function openPdf(proforma: ProformaDetail): Promise<string> {
@@ -149,6 +179,65 @@ export function useProformaActions({
     }
   }
 
+  async function copyLink(proforma: ProformaDetail) {
+    const url = proforma.online.link?.url;
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success("Link copied");
+    } catch {
+      // Clipboard blocked (an insecure page or a denied permission).
+      toast.error("Could not copy the link. Allow clipboard access and try again.");
+    }
+  }
+
+  async function createLink(proforma: ProformaDetail) {
+    if (busy.current) return;
+    busy.current = true;
+    setCreatingLink(true);
+    try {
+      await createLinkMutation({
+        id: proforma.id,
+        dealId: proforma.deal.id,
+        quotationId: proforma.quotation?.id ?? null,
+      }).unwrap();
+      toast.success("Link made");
+    } catch (failure) {
+      toast.error(
+        isApiError(failure)
+          ? failure.message
+          : "Could not make the link. Try again.",
+      );
+    } finally {
+      busy.current = false;
+      setCreatingLink(false);
+    }
+  }
+
+  async function setPayment(proforma: ProformaDetail, allow: boolean) {
+    if (busy.current) return;
+    busy.current = true;
+    setUpdatingPayment(true);
+    try {
+      await updateLinkMutation({
+        id: proforma.id,
+        dealId: proforma.deal.id,
+        quotationId: proforma.quotation?.id ?? null,
+        body: { allowPayment: allow },
+      }).unwrap();
+      toast.success(allow ? "Online payment is on" : "Online payment is off");
+    } catch (failure) {
+      toast.error(
+        isApiError(failure)
+          ? failure.message
+          : "Could not change online payment. Try again.",
+      );
+    } finally {
+      busy.current = false;
+      setUpdatingPayment(false);
+    }
+  }
+
   const dialogs = (
     <>
       <SendProformaDialog
@@ -183,6 +272,13 @@ export function useProformaActions({
         onReload={onReload}
         onDeleted={onDeleted}
       />
+      <ProformaLinkDialog
+        open={linkDialog.open}
+        session={linkDialog.session}
+        value={linkDialog.value}
+        onClose={linkDialog.hide}
+        onExited={linkDialog.clear}
+      />
       <FilePreviewDialog
         preview={preview}
         onClose={closePreview}
@@ -204,6 +300,13 @@ export function useProformaActions({
     view,
     downloading,
     viewing,
+    copyLink,
+    createLink,
+    replaceLink: (proforma) => linkDialog.show({ proforma, mode: "REPLACE" }),
+    turnOffLink: (proforma) => linkDialog.show({ proforma, mode: "OFF" }),
+    setPayment,
+    creatingLink,
+    updatingPayment,
     dialogs,
   };
 }

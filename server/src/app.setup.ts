@@ -19,7 +19,8 @@ export function configureApp(
     origin,
     credentials: true,
     methods: 'GET,POST,PATCH,PUT,DELETE',
-    allowedHeaders: 'Content-Type, Authorization, If-Match, X-Quotation-Token',
+    allowedHeaders:
+      'Content-Type, Authorization, If-Match, X-Quotation-Token, X-Proforma-Token',
     exposedHeaders: 'Retry-After, Content-Disposition, Content-Length',
   });
 }

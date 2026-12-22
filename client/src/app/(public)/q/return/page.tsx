@@ -1,5 +1,5 @@
-import { PaymentReturn } from "@/components/public-quotation/PaymentReturn";
+import { QuotationPaymentReturn } from "@/components/public-quotation/QuotationPaymentReturn";
 
-export default function PaymentReturnPage() {
-  return <PaymentReturn />;
+export default function QuotationPaymentReturnPage() {
+  return <QuotationPaymentReturn />;
 }

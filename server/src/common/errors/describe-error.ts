@@ -33,3 +33,19 @@ export function describeStorageError(error: unknown): string {
   const code = typeof e.code === 'string' ? ` code=${e.code}` : '';
   return `${e.name}${code}`;
 }
+
+/**
+ * For code that handles mail, storage and database failures in one place (the
+ * automatic proforma job): name, code and reply code only. Never the message
+ * or the stack, which can quote an address or a file path.
+ */
+export function describeSafeError(error: unknown): string {
+  if (!(error instanceof Error)) return 'unknown error';
+  if (error.name.startsWith('PrismaClient')) return describeError(error);
+  const e = error as Error & { status?: unknown; getStatus?: unknown };
+  const status =
+    typeof e.getStatus === 'function'
+      ? ` status=${String((e.getStatus as () => unknown).call(error))}`
+      : '';
+  return `${describeMailError(error)}${status}`;
+}

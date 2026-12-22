@@ -114,7 +114,7 @@ export type ProformaActions = {
   markPaid: boolean;
   clearPaid: boolean;
   download: boolean;
-  /** Part B; false in Part A. */
+  /** Make, replace or turn off the online link. */
   link: boolean;
   togglePayment: boolean;
 };
@@ -127,6 +127,10 @@ function dealSendable(deal: DealFacts): boolean {
 export function proformaActions(
   facts: ProformaFacts,
   can: ProformaPermissions,
+  online: { hasLink: boolean; gateway: 'OFF' | 'TEST' | 'LIVE' } = {
+    hasLink: false,
+    gateway: 'OFF',
+  },
 ): ProformaActions {
   const { status, state, deal } = facts;
   const draft = status === 'DRAFT';
@@ -148,8 +152,9 @@ export function proformaActions(
     markPaid: sent && unpaid && can.markPaid,
     clearPaid: sent && facts.paidByHand && can.markPaid,
     download: true,
-    link: false,
-    togglePayment: false,
+    link: sent && open && can.send,
+    togglePayment:
+      sent && open && can.send && online.hasLink && online.gateway !== 'OFF',
   };
 }
 

@@ -3270,8 +3270,8 @@ A hook, not a visual pattern. The look is in `BrandImageField` and `BrandImageLi
 
 ### PublicNotice
 
-Files: `client/src/components/public-quotation/PublicNotice.tsx`
-Last updated: 2026-12-21
+Files: `client/src/components/public/PublicNotice.tsx` (moved from `public-quotation/` on 2026-12-22)
+Last updated: 2026-12-22
 
 | Property | Class / primitive |
 | --- | --- |
@@ -3283,7 +3283,7 @@ Last updated: 2026-12-21
 | Feedback | `role="status"`; icon (default `InformationCircleIcon`) `size-7 text-muted-foreground`, `aria-hidden` |
 | Accent | None |
 
-**Pattern notes:** A full-width message for a public page that cannot be used: an invalid, expired, replaced or closed link, or a page that cannot load. It renders an `h1`, because public pages sit outside the app shell and have no `AppHeader` title. Pass `icon` to change the icon. Do not add a second alert inside it.
+**Pattern notes:** A full-width message for a public page that cannot be used: an invalid, expired, replaced or closed link, or a page that cannot load. It renders an `h1`, because public pages sit outside the app shell and have no `AppHeader` title. Pass `icon` to change the icon. Shared by `/q` and `/p` (`PublicQuotationView`, `PublicProformaView`, the return pages). Do not add a second alert inside it.
 
 ### SignaturePad
 
@@ -3347,24 +3347,24 @@ Last updated: 2026-12-21
 
 A non-visual API, not a visual pattern.
 
-**Pattern notes:** `captureQuotationToken()` reads the token once from the address fragment (`#token=`), keeps it in memory and in `sessionStorage` (key `quotation-token`), and strips the fragment with `replaceState`. Storage may be blocked, so memory carries the page until it is left. `currentQuotationToken()` gives the value for the request header. The token goes only in the `X-Quotation-Token` header. It never goes into the Redux store (query arguments are stored), a URL, a body or a log. Every public endpoint is built by `publicRequest()`, which sets `credentials: "omit"`, `cache: "no-store"` and the header. The `getPublicQuotation` argument is a number used only as a cache key: the page bumps it when a different link is opened in the same tab. Public queries use `keepUnusedDataFor: 0`. The public API never answers 401 or 403, and `baseApi` does not refresh a login for `/public/` calls. Do not send a cookie or put the token in a query string.
+**Pattern notes (updated 2026-12-22):** `lib/quotation-token.ts` is now a thin wrapper: its store comes from `createLinkTokenStore("quotation-token")` (see its entry), and its exports are unchanged. The proforma page has its own store (`lib/proforma-token.ts`, key `proforma-token`), so a quotation token is never offered to `/p` and the other way round. `captureQuotationToken()` reads the token once from the address fragment (`#token=`), keeps it in memory and in `sessionStorage` (key `quotation-token`), and strips the fragment with `replaceState`. Storage may be blocked, so memory carries the page until it is left. `currentQuotationToken()` gives the value for the request header. The token goes only in the `X-Quotation-Token` header. It never goes into the Redux store (query arguments are stored), a URL, a body or a log. Every public endpoint is built by `publicRequest()`, which sets `credentials: "omit"`, `cache: "no-store"` and the header. The `getPublicQuotation` argument is a number used only as a cache key: the page bumps it when a different link is opened in the same tab. Public queries use `keepUnusedDataFor: 0`. The public API never answers 401 or 403, and `baseApi` does not refresh a login for `/public/` calls. Do not send a cookie or put the token in a query string.
 
-### QuotationDocumentFrame
+### PublicDocumentFrame (was QuotationDocumentFrame)
 
-Files: `client/src/components/public-quotation/QuotationDocumentFrame.tsx`
-Last updated: 2026-12-21
+Files: `client/src/components/public/PublicDocumentFrame.tsx` (shared). Thin wrappers: `client/src/components/public-quotation/QuotationDocumentFrame.tsx` and `client/src/components/public-proforma/ProformaDocumentFrame.tsx`
+Last updated: 2026-12-22
 
 | Property | Class / primitive |
 | --- | --- |
 | Background / border / radius | `iframe` `h-[75vh] w-full rounded-2xl bg-card ring-1 ring-border`; loading `Skeleton` of the same size |
-| Primary text | Section heading `h2` "Full quotation" `text-lg font-semibold` |
+| Primary text | Section heading `h2` from `texts.heading` ("Full quotation", "Full proforma invoice") `text-lg font-semibold` |
 | Secondary text | None |
 | Spacing | Section `grid gap-3`; heading row `flex flex-wrap items-center justify-between gap-3` |
-| Interactive states | Below `md` (`useMinWidth(768)`) a "View full quotation" or "Hide full quotation" `outline` button with `aria-expanded`; the document is fetched only when it is wanted |
-| Feedback | `Skeleton` with `aria-busy="true"` and `aria-label="Loading the quotation"`; error in a destructive `Alert` with "Try again" |
+| Interactive states | Below `md` (`useMinWidth(768)`) an `outline` button with `aria-expanded`, labelled from `texts.open` / `texts.close` ("View full quotation" / "Hide full quotation" on `/q`; "Show the document" / "Hide the document" on `/p`); the document is fetched only when it is wanted |
+| Feedback | `Skeleton` with `aria-busy="true"` and `aria-label` from `texts.loading`; error in a destructive `Alert` with "Try again" (the server's message when it gives one) |
 | Accent | None |
 
-**Pattern notes:** Shows the stored quotation exactly as it was sent, in an `iframe` with `sandbox=""`, `srcDoc` and `referrerPolicy="no-referrer"`. The empty sandbox blocks scripts, forms, navigation and access to our page. The HTML is never put into this page's DOM. Do not add `allow-*` values to the sandbox. Used by `PublicQuotationView`.
+**Pattern notes:** Shows the stored quotation exactly as it was sent, in an `iframe` with `sandbox=""`, `srcDoc` and `referrerPolicy="no-referrer"`. The empty sandbox blocks scripts, forms, navigation and access to our page. The HTML is never put into this page's DOM. Do not add `allow-*` values to the sandbox. Since 2026-12-22 the frame is shared: it takes `linkVersion`, `texts` and a `useDocument` query hook, so `/q` and `/p` use the same code. Used by `QuotationDocumentFrame` (in `PublicQuotationView`) and `ProformaDocumentFrame` (in `PublicProformaView`).
 
 ### useMinWidth
 
@@ -3373,12 +3373,12 @@ Last updated: 2026-12-21
 
 A hook, not a visual pattern.
 
-**Pattern notes:** `useMinWidth(px)` is true when the viewport is at least `px` wide. It uses `matchMedia` through `useSyncExternalStore`, and returns false on the server and before hydration, so a phone never starts a desktop-only action first. Use it for a behaviour switch (for example, whether a document loads). For layout, use the Tailwind breakpoints. Used by `QuotationDocumentFrame` at 768 px.
+**Pattern notes:** `useMinWidth(px)` is true when the viewport is at least `px` wide. It uses `matchMedia` through `useSyncExternalStore`, and returns false on the server and before hydration, so a phone never starts a desktop-only action first. Use it for a behaviour switch (for example, whether a document loads). For layout, use the Tailwind breakpoints. Used by `PublicDocumentFrame` at 768 px.
 
 ### Public layout (app/(public))
 
-Files: `client/src/app/(public)/layout.tsx`, `client/src/app/(public)/q/page.tsx`
-Last updated: 2026-12-21
+Files: `client/src/app/(public)/layout.tsx`, `client/src/app/(public)/q/layout.tsx`, `client/src/app/(public)/p/layout.tsx`, `client/src/app/(public)/q/page.tsx`
+Last updated: 2026-12-22
 
 | Property | Class / primitive |
 | --- | --- |
@@ -3390,7 +3390,7 @@ Last updated: 2026-12-21
 | Feedback | None |
 | Accent | None |
 
-**Pattern notes:** The layout for the pages a client opens from an email or WhatsApp, outside `(protected)`. Metadata: title "Quotation" (no number, client name or company), `robots` noindex and nofollow, `referrer: no-referrer`. Keep it free of anything from `(protected)` and of `PermissionGate`. The page headers for `/q` are set in `client/next.config.ts`. The payment return page (`/q/return`) comes with 19b Part B.
+**Pattern notes:** The layout for the pages a client opens from an email or WhatsApp, outside `(protected)`. Metadata: `robots` noindex and nofollow here. The title is set per section: "Quotation" under `/q` and "Proforma invoice" under `/p`, never with a number, client name or company. Keep it free of anything from `(protected)` and of `PermissionGate`. The page headers for `/q` and `/p` are set in `client/next.config.ts` (`publicPageHeaders`). The payment return page `/q/return` stays until migration B2 and the deletion of that route (see `build-plan.md`, feature 20), then goes. `/p/return` is its proforma counterpart.
 
 ### PaymentStatusBadge
 
@@ -3411,8 +3411,8 @@ Last updated: 2026-12-21
 
 ### OnlinePaymentList
 
-Files: `client/src/components/quotations/OnlinePaymentList.tsx`
-Last updated: 2026-12-21
+Files: `client/src/components/quotations/OnlinePaymentList.tsx` (used by `QuotationOnlineSection` and `ProformaOnlineSection`)
+Last updated: 2026-12-22
 
 | Property | Class / primitive |
 | --- | --- |
@@ -3424,24 +3424,24 @@ Last updated: 2026-12-21
 | Feedback | An issue shows as a destructive `Alert` with `PAYMENT_ISSUE_TEXT`; copy success and failure are toasts; the list is `aria-label="Online payments"` (earlier: "Earlier payment attempts") |
 | Accent | Test badge `Badge variant="outline"` |
 
-**Pattern notes:** The payment attempts of one quotation, newest first, drawn under the online section. It renders nothing with no payments. The amount shown for a paid row is the amount received when it differs from the quoted one, so the issue is visible. The footnote says refunds are made in the Stripe dashboard, which this list does not show. Do not add refund or retry actions here.
+**Pattern notes:** The payment attempts of one quotation or one proforma, newest first, drawn under the online section. The `word` prop ("quotation" or "proforma", default "quotation") only changes the wording of an issue. It renders nothing with no payments. The amount shown for a paid row is the amount received when it differs from the quoted one, so the issue is visible. The footnote says refunds are made in the Stripe dashboard, which this list does not show. Do not add refund or retry actions here.
 
-### PayPanel and usePaymentCheck
+### PayPanel (proforma)
 
-Files: `client/src/components/public-quotation/PayPanel.tsx`, `client/src/components/public-quotation/usePaymentCheck.ts`
-Last updated: 2026-12-21
+Files: `client/src/components/public-proforma/PayPanel.tsx` (moved from `public-quotation/` on 2026-12-22; `usePaymentCheck.ts` is deleted)
+Last updated: 2026-12-22
 
 | Property | Class / primitive |
 | --- | --- |
-| Background / border / radius | `section` `rounded-2xl bg-card text-card-foreground ring-1 ring-foreground/10`, `p-5 sm:p-6`, `id="pay"` |
-| Primary text | `h2` `text-lg font-semibold`: "Pay online", "Payment being confirmed" or "Payment received" |
-| Secondary text | "You pay on Stripe's secure page. We never see your card details." `text-sm text-muted-foreground`; bank transfer line with `SellerContact` |
-| Spacing | `grid gap-4` (inside: `grid gap-3` for the pay step) |
-| Interactive states | Pay button `size="lg"`, full width below `sm` (`h-auto min-h-10 whitespace-normal`), label "Pay <amount> <period>"; disabled while starting, leaving or checking. The browser only sends the client to the Checkout URL, and only when it is https |
-| Feedback | Test payment: `Alert role="status"` "Test payment. No money is taken."; checking, timed-out and "Nothing was paid. You can try again." are `role="status"` paragraphs; a start failure in an `aria-live="polite"` destructive `Alert`; "Paid on <date>. Thank you." and "Your payment is being confirmed." `role="status"` |
+| Background / border / radius | `section` `grid scroll-mt-4 gap-3 rounded-2xl bg-card p-5 text-card-foreground ring-1 ring-foreground/10 sm:p-6`, `id="pay"`, `aria-label="Payment"` |
+| Primary text | Paid: "Paid on {date}. Thank you." (or "Paid. Thank you."); processing: "Your payment is being confirmed. You can close this page."; open: the Pay button |
+| Secondary text | "You pay on a secure Stripe page. We never see your card details." `text-sm text-muted-foreground`; in test mode "No money is taken." beside a `Badge variant="outline"` "Test mode" |
+| Spacing | `grid gap-3` (the open state too) |
+| Interactive states | Pay button `size="lg"`, `h-auto min-h-11 w-full whitespace-normal`, label "Pay {amount}" (`formatMoneyExact`), "Opening the payment page…" while starting or leaving; disabled meanwhile. Renders nothing for `OFF` |
+| Feedback | `role="status"` for paid, being confirmed, and "Nothing was paid. You can try again." after a cancelled Stripe page; a start failure in an `aria-live="polite"` destructive `Alert` |
 | Accent | Paid check `text-stage-won` |
 
-**Pattern notes:** The payment step of the public quotation page, under the acceptance. It renders nothing when payments are off or after the client has accepted in person (`OFF`, `AFTER_ACCEPT`). The button never says "paid": the server decides the state, and the return page only reports what it found. `usePaymentCheck` polls the server every 3 seconds for one minute after the client returns with `?result=done`, and stops early once the server says paid. Polling only watches; the signed webhook settles the payment. A Back-button restore (`pageshow`) refreshes the page and clears "opening". Use these two together, and keep the amount from the server.
+**Pattern notes:** The payment step of `/p`, rendered above the bank details. It renders nothing when payments are off (`OFF`; the bank details take its place). The button never says "paid": it only starts a Stripe Checkout through `startPublicProformaCheckout` (`track: false`) and sends the browser there, and only when the address is https. The server decides the state; the signed webhook settles the payment. A Back-button restore (`pageshow`) refreshes the page and clears "opening". The return page waits in `ProformaPaymentReturn` (every 3 seconds for one minute, through `usePollWhileVisible`); `PublicProformaView` watches a processing payment every 5 seconds for two minutes. Keep the amount from the server. The quotation's pay panel and `usePaymentCheck` were removed with payment on quotations (2026-12-22).
 
 ### View and icon-only download (signed copies)
 
@@ -3459,6 +3459,339 @@ Last updated: 2026-12-21
 | Accent | Outline only |
 
 **Pattern notes:** The View button and the icon-only download are a pair for the signed copy of an accepted quotation. Keep the label on View and the `aria-label` and tooltip on the icon, so the icon has a name. Do not make the download a second text button, because the pair would stop fitting on a phone. The viewer is `FilePreviewDialog`, not a new dialog; the object URL is made and revoked by the caller.
+
+### ProformaStatusBadge
+
+Files: `client/src/components/proformas/ProformaStatusBadge.tsx` (states in `client/src/lib/proformas.ts`: `PROFORMA_STATE_BADGE`, `PROFORMA_STATE_LABEL`)
+Last updated: 2026-12-21
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `Badge` with `w-fit`; the tone comes from `PROFORMA_STATE_BADGE`: Draft and Cancelled muted, Due, Overdue, Payment processing and Paid solid |
+| Primary text | Label from `PROFORMA_STATE_LABEL`; solid states use white text |
+| Secondary text | "Test" badge (`Badge variant="outline"`), shown only with `testMode` |
+| Spacing | Badge defaults; icon `data-icon="inline-start"` |
+| Interactive states | None; the badge is not a control |
+| Feedback | Label and icon together (Hugeicons, `aria-hidden`); colour is never the only signal |
+| Accent | Solid fill per state, from `PROFORMA_STATE_BADGE` |
+
+**Pattern notes:** Use for every proforma state: the proforma list, the deal's Proformas tab and the proforma page. It is separate from `DocumentStatusBadge`, which is for quotations. Change a state's label or tone in `lib/proformas.ts`, not here.
+
+### SendDocumentForm and SendOptionsGate
+
+Files: `client/src/components/documents/SendDocumentForm.tsx` (used by `SendProformaDialog` and `SendQuotationDialog`)
+Last updated: 2026-12-21
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Plain form on the dialog; notices are shadcn `Alert` |
+| Primary text | Field labels; the contacts list is `ul aria-label="Contacts"` |
+| Secondary text | "Send me a copy (sender email)" line; "Test mode" `Badge variant="outline"` |
+| Spacing | Contacts `grid gap-2`; the form is laid out by the caller's dialog |
+| Interactive states | Send is the primary `Button` ("Sending…" while pending); Cancel is outline; without email set up it offers Download PDF and Mark as sent instead; a stale record shows a Reload button in the error alert |
+| Feedback | Field errors are linked with `aria-invalid` and `aria-describedby` and shown with `role="alert"`; other errors sit in an `aria-live="polite"` wrapper as a destructive `Alert`; `SendOptionsGate` shows `Skeleton`s with `aria-busy` and `aria-label="Loading send options"`, and a destructive `Alert` with Close when the options fail to load |
+| Accent | Send is the primary button; Cancel, Download PDF and Mark as sent are outline |
+
+**Pattern notes:** The shared body of every "Send" dialog. The caller makes the request in `onSend`, shows its own success toast, and wraps the form in `SendOptionsGate`. Keep one thin dialog per document type (`SendQuotationDialog`, `SendProformaDialog`), and do not copy the form.
+
+### NumberingFields
+
+Files: `client/src/components/settings/quotations/NumberingFields.tsx` (used by `QuotationSettingsForm` and `ProformaSettingsForm`; exports `checkNumbering`)
+Last updated: 2026-12-21
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None; grid `max-w-xl gap-4`, each field group `max-w-xs gap-1.5` |
+| Primary text | Field labels `text-sm font-medium`, e.g. "Restart numbering" |
+| Secondary text | Helper text `text-sm text-muted-foreground` |
+| Spacing | Groups `gap-1.5`; sections `gap-4` |
+| Interactive states | Inputs are shadcn fields; the restart rule is a choice of the document's own settings |
+| Feedback | Field errors are `text-sm text-destructive` with `role="alert"`, linked by `aria-invalid` and `aria-describedby`; the preview line is `aria-live="polite"` |
+| Accent | None |
+
+**Pattern notes:** The number format, prefix, digits and restart rule of any document. While the fields match the saved values, the server's "next number" is shown. After an edit, a local preview takes its place and is labelled as a preview. Use `checkNumbering` for the same rules on the client; the server still decides.
+
+### QuotationLinesReadOnly (with hideHeading)
+
+Files: `client/src/components/quotations/QuotationLinesReadOnly.tsx` (used by `QuotationReadOnly`, `ProformaReadOnly` and `ProformaEditor`)
+Last updated: 2026-12-21
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None; shadcn `Table` inside a `section aria-label="Lines"` with `grid gap-3`; rows `border-border/60`, hover `bg-muted/40` |
+| Primary text | Item name `text-sm font-medium`; the "Package" or "Service" tag `text-xs` (and "(archived)") |
+| Secondary text | Description and the included list `text-xs text-muted-foreground`; the VAT mode under each unit price; net and VAT under each total |
+| Spacing | Header cells `h-10`; body cells `py-3`, rows `align-top` |
+| Interactive states | None; read only |
+| Feedback | Included and not-included entries show a Tick or Cancel icon with `sr-only` text; a zero discount shows "None" |
+| Accent | None |
+
+**Pattern notes:** The lines of a saved quotation or proforma, with no inputs. Every figure comes from the server. `hideHeading` leaves out the "Lines" heading when the page around the table already has one. Do not add inputs here; use the editor for that.
+
+### ProformaConfirmDialog
+
+Files: `client/src/components/proformas/ProformaConfirmDialog.tsx`
+Last updated: 2026-12-21
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `AlertDialog` |
+| Primary text | Title from the mode, with the proforma number |
+| Secondary text | `AlertDialogDescription` for the mode |
+| Spacing | `AlertDialogHeader` and `AlertDialogFooter` defaults |
+| Interactive states | Cancel (`AlertDialogCancel`) is disabled while pending; the confirm button is `variant="destructive"` for destructive modes and `default` otherwise |
+| Feedback | Errors in an `aria-live="polite"` wrapper as a destructive `Alert`, with a small secondary button in it; success is `toast.success` |
+| Accent | Destructive variant for Cancel proforma and Delete draft |
+
+**Pattern notes:** One confirmation for Mark as sent, Cancel proforma, Clear the paid mark and Delete draft. It stays mounted and is driven by `open`; the body is keyed by `session`, so each opening starts fresh. It reads the live proforma, so a retry sends the fresh `updatedAt`. Open it through `useProformaActions`, not directly.
+
+### CreateProformaButton
+
+Files: `client/src/components/proformas/CreateProformaButton.tsx` (opens `CreateProformaDialog`)
+Last updated: 2026-12-21
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `Button`; `variant` is `default` or `outline` (default `outline`) |
+| Primary text | "Create proforma" |
+| Secondary text | None |
+| Spacing | None; the caller places it |
+| Interactive states | `disabled` prop; hidden without `PROFORMAS` create (`PermissionGate`) |
+| Feedback | The dialog shows its own errors; on success it goes to `/proformas/<id>?from=deal` |
+| Accent | The deal's Proformas tab uses `default`; the quotation page uses the default `outline` |
+
+**Pattern notes:** UX only; the server decides. Use it wherever a proforma starts from a deal. Pass `variant="default"` only for the tab's main action.
+
+### useProformaActions
+
+Files: `client/src/components/proformas/useProformaActions.tsx` (used by `ProformaDetailView`)
+Last updated: 2026-12-21
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | n/a (non-visual; the caller renders `dialogs`) |
+| Primary text | n/a |
+| Secondary text | n/a |
+| Spacing | n/a |
+| Interactive states | Returns `send`, `markSent`, `markPaid`, `clearPaid`, `cancel`, `remove`, `download` and `view`; `downloading` and `viewing` flags |
+| Feedback | Each action opens its dialog; the hook returns `dialogs`, which the caller renders once |
+| Accent | n/a |
+
+**Pattern notes:** One place for what a person can do with one proforma. Buttons follow the proforma's `actions` from the server, so the UI only hides what the server refuses. Render `dialogs` once in the page. Do not open the confirm or send dialogs by hand.
+
+### createLinkTokenStore
+
+Files: `client/src/lib/link-token.ts`. Used by `client/src/lib/quotation-token.ts` (key `quotation-token`) and `client/src/lib/proforma-token.ts` (key `proforma-token`)
+Last updated: 2026-12-22
+
+A factory, not a visual pattern.
+
+**Pattern notes:** `createLinkTokenStore(storageKey)` returns `capture()` (reads the token from the address fragment `#token=`, removes the fragment with `replaceState`, keeps the token in memory and in `sessionStorage` under the key) and `current()` (the value for the request header). The token is shape-checked, and it never goes into Redux, a URL, a log or a message. Each public link type makes its own store with its own key, so one kind of token is never sent to the other kind of page. `capture()` is safe to call twice (strict mode).
+
+### SellerContact
+
+Files: `client/src/components/public/SellerContact.tsx` (moved from `public-quotation/` on 2026-12-22)
+Last updated: 2026-12-22
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None |
+| Primary text | None; the links are the text |
+| Secondary text | Link text `font-medium` |
+| Spacing | List `flex flex-wrap gap-x-5 gap-y-2 text-sm` |
+| Interactive states | Links `inline-flex min-h-8 items-center gap-1.5 underline-offset-4 hover:underline`: `mailto:` and `tel:` (dialable) |
+| Feedback | Icons Mail01Icon and Call02Icon, `size-4`, `aria-hidden` |
+| Accent | None |
+
+**Pattern notes:** The firm's email and phone as plain links, the client's way to ask a question. Renders nothing when the company has neither. Used by `PublicQuotationView`, `ProformaStep` and `PublicProformaView`. Pass the server's `PublicSeller`.
+
+### usePollWhileVisible
+
+Files: `client/src/hooks/usePollWhileVisible.ts`
+Last updated: 2026-12-22
+
+A hook, not a visual pattern.
+
+**Pattern notes:** `usePollWhileVisible({ active, intervalMs, limitMs, onTick })` calls `onTick` every `intervalMs` while `active`, for at most `limitMs` of visible time. It pauses while the tab is hidden and asks once when the tab is shown again. It returns `timedOut` (true only while `active` and the limit was reached) and `restart`. Current users and their windows: `ProformaStep` (3 s, 60 s), `ProformaPaymentReturn` (3 s, 60 s), `PublicProformaView` (5 s, 120 s), and the quotation and proforma detail views. Do not write a second polling loop.
+
+### ProformaStep
+
+Files: `client/src/components/public-quotation/ProformaStep.tsx` (inside the accepted banner of `PublicQuotationView`)
+Last updated: 2026-12-22
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None; a `grid gap-3` block with `aria-live="polite"` inside the banner |
+| Primary text | "Proforma invoice {number}" `font-medium tabular-nums` |
+| Secondary text | "due {date}" `text-muted-foreground`; "We will send you the payment details." and "Your payment is being confirmed." `text-sm` |
+| Spacing | `grid justify-items-start gap-3` (ready); `gap-2` (contact) |
+| Interactive states | Button `size="lg"`, `h-auto min-h-11 w-full whitespace-normal sm:w-fit`: "Pay now" (with CreditCard icon) when `canPayOnline`, else "View payment details"; "Opening…" while busy; "Check again" `outline` after the wait times out |
+| Feedback | "Your proforma invoice is being prepared." `role="status"` with a spinning `Loading03Icon`; after 60 s "This takes a little longer. We will send it to you by email."; a destructive `Alert` when the page cannot be opened; "Paid on {date}. Thank you." `role="status"` |
+| Accent | Paid check `text-stage-won`; "Test mode" or "Test" `Badge variant="outline"` |
+
+**Pattern notes:** The client's next step after an online acceptance, from `PublicNextStep`. It renders nothing for `NONE` and `AFTER_ACCEPT`. The button asks the server for the proforma address only on the click (`openPublicProforma`, `track: false`), accepts it only when `ownProformaAddress` confirms it is this site's `/p`, and goes there. The address is never stored or shown. It is the only place on `/q` that leads to payment.
+
+### BankDetails and CopyButton
+
+Files: `client/src/components/public-proforma/BankDetails.tsx`, `client/src/components/public-proforma/CopyButton.tsx`. Settings side: `client/src/components/settings/company/CompanyBankForm.tsx`
+Last updated: 2026-12-22
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `section` `grid gap-4 rounded-2xl bg-card p-5 text-card-foreground ring-1 ring-foreground/10 sm:p-6` |
+| Primary text | `h2` `text-lg font-semibold`: "Pay by bank transfer" |
+| Secondary text | "Use {number} as the reference, so we know which proforma you paid." `text-sm text-muted-foreground`; labels `text-xs text-muted-foreground`; values `font-medium wrap-anywhere tabular-nums` |
+| Spacing | `dl` `grid gap-3`; each row `flex flex-wrap items-center justify-between gap-x-4 gap-y-1` |
+| Interactive states | `CopyButton`: shadcn `Button variant="outline" size="sm"`, `aria-label="Copy {label}"`, copy icon and "Copy". Copy is offered on account number, IBAN and the reference |
+| Feedback | Toast "{label} copied", or "Could not copy. Select the text and copy it yourself." |
+| Accent | None |
+
+**Pattern notes:** The seller's bank account as frozen in the proforma: account name, bank, branch, account number, IBAN, SWIFT, and the reference. A row with no value is left out, so details saved before branch and account number were added still show. `CompanyBankForm` (Settings > Company) has Branch beside Bank name and an optional Account number; the bank details stay in their own setting, not in `COMPANY_PROFILE`.
+
+### PublicProformaView
+
+Files: `client/src/components/public-proforma/PublicProformaView.tsx` (page `client/src/app/(public)/p/page.tsx`)
+Last updated: 2026-12-22
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Column `grid gap-5 sm:gap-6`; the summary and frame are `rounded-2xl bg-card ring-1` |
+| Primary text | `h1` `text-3xl font-semibold tracking-tight wrap-anywhere tabular-nums`: the number; the total `text-3xl font-semibold tabular-nums` |
+| Secondary text | "Proforma invoice from {seller}"; "For {client}" with the period; "Due {date}" `text-muted-foreground`, and "Overdue" in `font-medium text-destructive` while not settled |
+| Spacing | Header `grid gap-3`; footer `grid gap-2 pt-2` |
+| Interactive states | "Download PDF" `outline` with `Download04Icon`, "Preparing…" while busy; the children (`PayPanel`, `BankDetails`, frame) carry their own |
+| Feedback | `PageSkeleton` with `aria-busy` and `aria-label="Loading the proforma invoice"`; `PublicNotice` for a bad link, a load error (with Try again), a cancelled proforma or a closed one (`EndedNotice`) |
+| Accent | Overdue text `text-destructive` |
+
+**Pattern notes:** The client's page for one proforma. The order is fixed: header; then `PayPanel` and `BankDetails` (with payment `OFF`, the bank block takes the pay panel's place, and with no bank details "Contact us to pay" appears); `ProformaSummary`; the document (`ProformaDocumentFrame`); the contact. Bank details are hidden while the payment is paid or being confirmed. Ended proformas show the number and the contact only. It never says paid itself; the server's state decides. The address holds a token, so do not add links that repeat it.
+
+### ProformaSummary
+
+Files: `client/src/components/public-proforma/ProformaSummary.tsx`
+Last updated: 2026-12-22
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `section` `grid gap-5 rounded-2xl bg-card p-5 text-card-foreground ring-1 ring-foreground/10 sm:p-6` |
+| Primary text | `h2` `text-lg font-semibold`: "Summary"; line names `font-medium wrap-anywhere` |
+| Secondary text | Descriptions `text-sm whitespace-pre-line text-muted-foreground`; "Quantity n" `text-sm text-muted-foreground` (only when not 1) |
+| Spacing | Lines `grid gap-4`; totals `grid gap-2 rounded-xl bg-muted/60 p-4 text-sm` |
+| Interactive states | None |
+| Feedback | None |
+| Accent | Total `text-2xl font-semibold tabular-nums` |
+
+**Pattern notes:** The lines and totals of an open proforma in plain words, so the client sees what is asked without opening the document. Every amount is the server's string, shown with `formatMoneyExact` and `formatRate`; nothing is added up on the client.
+
+### ProformaDocumentFrame
+
+Files: `client/src/components/public-proforma/ProformaDocumentFrame.tsx`
+Last updated: 2026-12-22
+
+A thin wrapper, not a visual pattern. The frame's look is in `PublicDocumentFrame`.
+
+**Pattern notes:** `PublicDocumentFrame` with the proforma texts ("Full proforma invoice", "Show the document" / "Hide the document", "Proforma invoice document") and `useGetPublicProformaDocumentQuery`. Use it on `/p` only.
+
+### QuotationPaymentReturn
+
+Files: `client/src/components/public-quotation/QuotationPaymentReturn.tsx` (page `client/src/app/(public)/q/return/page.tsx`)
+Last updated: 2026-12-22
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Through `PublicNotice` |
+| Primary text | "Your payment is being confirmed" (the `PublicNotice` heading) |
+| Secondary text | "This can take a few minutes. You can close this page." `text-muted-foreground` |
+| Spacing | Through `PublicNotice` |
+| Interactive states | "Back to the quotation" button, a link to `/q` |
+| Feedback | None; it starts nothing and checks nothing |
+| Accent | `Clock01Icon` |
+
+**Pattern notes:** The return page for a checkout opened on a quotation before payment moved to proformas. It is kept only for those checkouts. Delete it with migration B2 (`build-plan.md`, feature 20), and only when no quotation checkout is open.
+
+### ProformaPaymentReturn
+
+Files: `client/src/components/public-proforma/ProformaPaymentReturn.tsx` (renamed from `PaymentReturn` in `public-quotation/` on 2026-12-22; page `client/src/app/(public)/p/return/page.tsx`)
+Last updated: 2026-12-22
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Through `PublicNotice`; while checking, `Skeleton` blocks (`h-8 w-56`, `h-24 w-full rounded-2xl`) |
+| Primary text | "Thank you" (`PublicNotice`); "Checking your payment…" `text-sm` |
+| Secondary text | "Nothing was paid. Open the link in your email again to try again." or "If you paid, we will confirm it shortly. You can close this page or open the link in your email again." `text-muted-foreground` |
+| Spacing | `grid gap-4` |
+| Interactive states | None |
+| Feedback | `aria-busy="true"` with `aria-label="Checking your payment"` while checking; `role="status"` |
+| Accent | `CheckmarkCircle02Icon` |
+
+**Pattern notes:** Stripe sends the client here (`/p/return?result=done` or `cancelled`). It reads the token from this tab's store only, asks `GET /public/proforma` every 3 seconds for up to a minute, then goes back to `/p` (`/p?result=cancelled` after a cancelled page). Without the token in this tab it says thanks only. It never says "paid".
+
+### AutoProformaNotice
+
+Files: `client/src/components/proformas/AutoProformaNotice.tsx`
+Last updated: 2026-12-22
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None while pending or done; shadcn `Alert` when a person is needed |
+| Primary text | The alert text (`AlertDescription`) |
+| Secondary text | Pending and done lines `text-sm text-muted-foreground` |
+| Spacing | Pending line `flex items-center gap-2` |
+| Interactive states | None |
+| Feedback | Pending: `role="status"` with a spinning `Loading03Icon`, `size-4`, `aria-hidden`; needs attention: `AlertCircleIcon` |
+| Accent | None |
+
+**Pattern notes:** How the automatic first proforma went. It is shown on the quotation's Proforma block and on the proforma page. The words come from the server (`automatic.message`), never from the client; "Sent to the client automatically on {date}" is the one line the client side writes. It renders nothing when there is nothing to say. Dates use the company time zone through `useInstantDay`.
+
+### ProformaOnlineSection
+
+Files: `client/src/components/proformas/ProformaOnlineSection.tsx` (inside `ProformaDetailView`)
+Last updated: 2026-12-22
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None; `section aria-label="Online link"` `grid gap-4` |
+| Primary text | `h3` `text-sm font-medium`: "Online link", "Online payments" |
+| Secondary text | "Opened by the client on {date}" or "Not opened yet"; "No active link."; "This amount can't be paid online." (all `text-sm text-muted-foreground`) |
+| Spacing | Groups `grid gap-2`; row `flex flex-wrap items-center gap-2` |
+| Interactive states | "Copy link" `outline`; icon-only "Link options" `outline` menu with "Make a new link" and "Turn off link" (`destructive`); "Create link" `outline` when there is none; "Client can pay online" `Switch` with its `Label`, disabled while sending, updating, not allowed or the amount cannot be paid online |
+| Feedback | "Test mode" `Badge variant="outline"` for the test gateway; `OnlinePaymentList word="proforma"` under the section when there are payments |
+| Accent | None |
+
+**Pattern notes:** The online link of a sent proforma. Buttons follow the server's `actions`, and the link address is null unless the reader may send. Changing the link goes through `ProformaLinkDialog`, opened from `useProformaActions`. The switch shows only when there is a link, the gateway is not OFF, and the proforma is neither paid nor cancelled. Do not add refund actions here.
+
+### ProformaLinkDialog
+
+Files: `client/src/components/proformas/ProformaLinkDialog.tsx`
+Last updated: 2026-12-22
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `AlertDialog` (default content) |
+| Primary text | `AlertDialogTitle`: "Make a new link?" or "Turn off the link?" |
+| Secondary text | `AlertDialogDescription`: the old link stops working at once and an open payment page is closed (new link); the proforma can no longer be opened or paid online, and an open payment page is closed (turn off) |
+| Spacing | Default `AlertDialogHeader` and `AlertDialogFooter` |
+| Interactive states | Cancel `AlertDialogCancel`, disabled while saving; confirm is `default` ("Make new link") or `destructive` ("Turn off link"), "Saving…" while busy; Escape and the overlay are refused while saving |
+| Feedback | Errors in an `aria-live="polite"` region as a destructive `Alert`; toast "New link made" or "Link turned off" |
+| Accent | Destructive confirm for turning off only |
+
+**Pattern notes:** One confirm for both proforma link changes, the twin of `QuotationLinkDialog`. `mode` is `REPLACE` or `OFF`. It stays mounted and is driven by `open`, `session` and `value`; keep `value` until `onExited`. The body is keyed by `session`. Open it from `useProformaActions`, not directly.
+
+### QuotationProformaBlock
+
+Files: `client/src/components/quotations/QuotationProformaBlock.tsx` (in `QuotationDetailView`)
+Last updated: 2026-12-22
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `ContentSurface` with `aria-label="Proforma"`, `grid min-w-0 gap-3` |
+| Primary text | `h3` `text-sm font-medium` "Proforma" |
+| Secondary text | The proforma number `font-medium tabular-nums`: a link to `/proformas/{id}` (underlined) when the reader may view proformas, plain text when `id` is null |
+| Spacing | Row `flex flex-wrap items-center gap-3` |
+| Interactive states | The link is inside `PermissionGate` (module PROFORMAS, action view) |
+| Feedback | `ProformaStatusBadge` beside the number; `AutoProformaNotice` with "Being prepared…" while pending |
+| Accent | Badge tone from `ProformaStatusBadge` |
+
+**Pattern notes:** The first-payment proforma of an accepted quotation: its number, state and how the automatic job went. The automatic line is hidden once the first payment is paid. It renders nothing when there is neither a proforma nor a job. The "Create proforma" button is in the quotation header, not here.
 
 ## Planned patterns (register when built)
 

@@ -29,9 +29,6 @@ import { brandImageIdsIn, inlineAssets } from '../../document-html/assets';
 import { readQuotationContent } from '../../document-html/content';
 import { money, periodWords } from '../../document-html/format';
 import { PermissionModule, type Prisma } from '../../generated/prisma/client';
-import { OnlinePaymentsService } from '../../online-payments/online-payments.service';
-import { canPayOnline } from '../../online-payments/minor-units';
-import { publicPayment } from '../../online-payments/payment-views';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { currencyDecimals } from '../../settings/currencies';
@@ -55,7 +52,6 @@ import {
   MSG_ALREADY_ACCEPTED,
   MSG_CANNOT_ACCEPT,
   MSG_LINK_INVALID,
-  MSG_NOT_ACCEPTED_YET,
   publicState,
   type PublicStateName,
 } from './public-state';
@@ -67,10 +63,16 @@ import {
 } from './quotation-links.service';
 import { SignedCopyService } from './signed-copy.service';
 import { parseStrokes } from './signature-strokes';
+import {
+  FirstProformaRegistry,
+  type PublicNextStep,
+} from '../../sales-documents/first-proforma.registry';
 import { readStoredFile } from '../../sales-documents/stored-read';
 
 const MSG_SIGN = 'Draw your signature';
 const MSG_FAILED = 'Something went wrong. Try again in a minute';
+const MSG_PROFORMA_NOT_READY =
+  'The proforma invoice is not ready yet. Try again in a minute';
 const MSG_BUSY = 'This is being changed right now. Try again';
 const QUOTATIONS = PermissionModule.QUOTATIONS;
 
@@ -156,7 +158,7 @@ export class PublicQuotationService {
     private readonly settings: SettingsService,
     private readonly signed: SignedCopyService,
     @Inject(STORAGE_PROVIDER) private readonly storage: StorageProvider,
-    private readonly payments: OnlinePaymentsService,
+    private readonly firstProforma: FirstProformaRegistry,
   ) {}
 
   async view(token: string | undefined): Promise<PublicQuotation> {
@@ -285,24 +287,34 @@ export class PublicQuotationService {
       this.logger.log(
         `[quotations:publicAccept] quotation=${row.id} link=${link.id}`,
       );
-      return await this.present(await this.load(token));
+      const answer = await this.present(await this.load(token));
+      // After the answer is built, never awaited: the job must not compete with
+      // this request for the connection. A failure is the timer's to retry.
+      this.firstProforma.kick(row.id);
+      return answer;
     } catch (error) {
       throw this.fail('accept', error);
     }
   }
 
-  /** The Stripe page. Only for an accepted quotation; the request carries nothing. */
-  async checkout(token: string | undefined): Promise<{ url: string }> {
+  /**
+   * The address of the proforma page, for the button on the accepted page.
+   * The quotation link is the proof; nothing is made here and nothing about
+   * the address is logged.
+   */
+  async openProforma(token: string | undefined): Promise<{ url: string }> {
     try {
       const { row, state } = await this.load(token);
-      if (state === 'OPEN') throw new ConflictException(MSG_NOT_ACCEPTED_YET);
       if (state !== 'ACCEPTED') throw new ConflictException(MSG_CANNOT_ACCEPT);
-      return await this.payments.start(row.companyId, {
-        kind: 'QUOTATION',
-        id: row.id,
+      const url = await this.firstProforma.publicUrl({
+        companyId: row.companyId,
+        dealId: row.dealId,
+        quotationId: row.id,
       });
+      if (url === null) throw new ConflictException(MSG_PROFORMA_NOT_READY);
+      return { url };
     } catch (error) {
-      throw this.fail('checkout', error);
+      throw this.fail('openProforma', error);
     }
   }
 
@@ -366,6 +378,12 @@ export class PublicQuotationService {
       throw error;
     }
     if (!accepted) throw new ConflictException(MSG_CANNOT_ACCEPT);
+    // The job row is the last write: the acceptance never waits for the proforma.
+    await this.firstProforma.requestWithin(tx, {
+      companyId: row.companyId,
+      dealId: row.dealId,
+      quotationId: row.id,
+    });
   }
 
   // --- reading ---------------------------------------------------------------------
@@ -419,16 +437,6 @@ export class PublicQuotationService {
     if (state === 'EXPIRED' || state === 'REPLACED' || state === 'CLOSED') {
       return { state, number: row.number, seller: profile };
     }
-    const rows =
-      (await this.payments.rowsFor(row.companyId, [row.id])).get(row.id) ?? [];
-    const payment = publicPayment({
-      mode: this.payments.mode,
-      rows,
-      allowPayment: loaded.link.allowPayment,
-      dealOpen: row.deal.archivedAt === null && row.deal.stage.type === 'OPEN',
-      amountOk: canPayOnline(row.total, row.currency),
-      accepted: state === 'ACCEPTED',
-    });
     const places = currencyDecimals(row.currency) ?? 2;
     const clientName = content?.frozen?.client.name ?? '';
     const accepted = state === 'ACCEPTED';
@@ -469,12 +477,26 @@ export class PublicQuotationService {
       acceptedAt: row.decidedAt?.toISOString() ?? null,
       signedBy: row.signature?.signerName ?? null,
       canDownloadSigned: accepted && row.signature !== null,
-      payment: {
-        state: payment.state,
-        testMode: payment.testMode,
-        paidAt: payment.paidAt?.toISOString() ?? null,
-      },
+      payment: await this.nextStep(row, accepted),
     };
+  }
+
+  /** 5.9: the first two cases belong here, the rest to the proformas module. */
+  private async nextStep(
+    row: PublicRow,
+    accepted: boolean,
+  ): Promise<PublicNextStep> {
+    if (!accepted) {
+      return { state: row.total.gt(0) ? 'AFTER_ACCEPT' : 'NONE' };
+    }
+    return this.firstProforma.publicStep({
+      companyId: row.companyId,
+      dealId: row.dealId,
+      quotationId: row.id,
+      total: row.total,
+      dealOpen: row.deal.archivedAt === null && row.deal.stage.type !== 'LOST',
+      timezone: row.company.timezone,
+    });
   }
 
   /** The seller as frozen in the document; today's profile only for a version with none. */

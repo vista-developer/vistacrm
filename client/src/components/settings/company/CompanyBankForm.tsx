@@ -28,6 +28,8 @@ import type { CompanyBank } from "@/types";
 type Draft = {
   accountName: string;
   bankName: string;
+  branch: string;
+  accountNumber: string;
   iban: string;
   swift: string;
 };
@@ -35,6 +37,8 @@ type FieldKey = keyof Draft;
 type Errors = Partial<Record<FieldKey, string>>;
 
 const NAME_MAX = 120;
+const ACCOUNT_NUMBER_MAX = 34;
+const cleanText = (value: string) => value.replace(/\s+/g, " ").trim();
 const cleanIban = (value: string) => value.replace(/\s+/g, "").toUpperCase();
 
 /** The ISO 7064 mod-97 check of an IBAN, done in chunks so no big number is needed. Not money. */
@@ -52,6 +56,8 @@ function toDraft(data: CompanyBank): Draft {
   return {
     accountName: data.bank?.accountName ?? "",
     bankName: data.bank?.bankName ?? "",
+    branch: data.bank?.branch ?? "",
+    accountNumber: data.bank?.accountNumber ?? "",
     iban: data.bank?.iban ?? "",
     swift: data.bank?.swift ?? "",
   };
@@ -61,6 +67,8 @@ function signature(draft: Draft): string {
   return JSON.stringify([
     draft.accountName.trim(),
     draft.bankName.trim(),
+    cleanText(draft.branch),
+    cleanText(draft.accountNumber),
     cleanIban(draft.iban),
     draft.swift.trim().toUpperCase(),
   ]);
@@ -76,6 +84,13 @@ function check(draft: Draft): Errors {
   if (!bank) errors.bankName = "Enter the bank name";
   else if (bank.length > NAME_MAX)
     errors.bankName = `Use ${NAME_MAX} characters or fewer`;
+  if (cleanText(draft.branch).length > NAME_MAX)
+    errors.branch = `Use ${NAME_MAX} characters or fewer`;
+  const accountNumber = cleanText(draft.accountNumber);
+  if (accountNumber.length > ACCOUNT_NUMBER_MAX)
+    errors.accountNumber = `Use ${ACCOUNT_NUMBER_MAX} characters or fewer`;
+  else if (accountNumber && !/^[A-Za-z0-9][A-Za-z0-9 -]*$/.test(accountNumber))
+    errors.accountNumber = "Use letters, digits, spaces or dashes";
   const iban = cleanIban(draft.iban);
   if (!iban) errors.iban = "Enter the IBAN";
   else if (
@@ -176,6 +191,8 @@ function BankForm({
       {
         accountName: draft.accountName.trim(),
         bankName: draft.bankName.trim(),
+        branch: cleanText(draft.branch) || null,
+        accountNumber: cleanText(draft.accountNumber) || null,
         iban: cleanIban(draft.iban),
         swift: draft.swift.trim().toUpperCase() || null,
       },
@@ -218,17 +235,46 @@ function BankForm({
             />
             {errorText("accountName")}
           </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid content-start gap-1.5">
+              <Label htmlFor={`${uid}-bankName`}>Bank name</Label>
+              <Input
+                id={`${uid}-bankName`}
+                value={draft.bankName}
+                maxLength={NAME_MAX}
+                disabled={isLoading}
+                {...invalid("bankName")}
+                onChange={(e) => change("bankName", e.target.value)}
+              />
+              {errorText("bankName")}
+            </div>
+            <div className="grid content-start gap-1.5">
+              <Label htmlFor={`${uid}-branch`}>Branch (optional)</Label>
+              <Input
+                id={`${uid}-branch`}
+                value={draft.branch}
+                maxLength={NAME_MAX}
+                disabled={isLoading}
+                {...invalid("branch")}
+                onChange={(e) => change("branch", e.target.value)}
+              />
+              {errorText("branch")}
+            </div>
+          </div>
           <div className="grid gap-1.5">
-            <Label htmlFor={`${uid}-bankName`}>Bank name</Label>
+            <Label htmlFor={`${uid}-accountNumber`}>Account number (optional)</Label>
             <Input
-              id={`${uid}-bankName`}
-              value={draft.bankName}
-              maxLength={NAME_MAX}
+              id={`${uid}-accountNumber`}
+              value={draft.accountNumber}
+              maxLength={ACCOUNT_NUMBER_MAX}
               disabled={isLoading}
-              {...invalid("bankName")}
-              onChange={(e) => change("bankName", e.target.value)}
+              spellCheck={false}
+              inputMode="text"
+              className="tabular-nums"
+              {...invalid("accountNumber")}
+              onChange={(e) => change("accountNumber", e.target.value)}
             />
-            {errorText("bankName")}
+            {errorText("accountNumber")}
           </div>
           <div className="grid gap-1.5">
             <Label htmlFor={`${uid}-iban`}>IBAN</Label>

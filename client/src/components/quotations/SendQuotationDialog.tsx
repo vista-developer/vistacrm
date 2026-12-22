@@ -50,8 +50,7 @@ function SendBody({
           fileName={pdfFileName(quotation.number, quotation.version)}
           label={`Sending ${versionLabel(quotation.number, quotation.version)}`}
           withLink
-          linkHint="The email gets a button to view and accept the quotation."
-          paymentHint="After the client accepts, they can pay on a secure Stripe page."
+          linkHint="The client can read, accept and sign online. After that they get the proforma invoice automatically."
           onSend={async (body) => {
             await send({
               id: quotation.id,

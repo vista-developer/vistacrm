@@ -39,7 +39,6 @@ export function fillPlaceholders(
 }
 
 const LINK_LABEL = 'View and accept';
-const LINK_LABEL_PAY = 'View, accept and pay';
 
 /**
  * Plain text and escaped HTML of a staff message that carries a document
@@ -78,12 +77,6 @@ export function quotationEmail(
   subject: string,
   message: string,
   link: string | null = null,
-  payOnline = false,
 ): { subject: string; text: string; html: string } {
-  return documentEmail(
-    subject,
-    message,
-    link,
-    payOnline ? LINK_LABEL_PAY : LINK_LABEL,
-  );
+  return documentEmail(subject, message, link, LINK_LABEL);
 }

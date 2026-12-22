@@ -47,6 +47,8 @@ export type CompanyBank = {
     accountName: string;
     bankName: string;
     iban: string;
+    accountNumber: string | null;
+    branch: string | null;
     swift: string | null;
   } | null;
   /** Null until the first save. */

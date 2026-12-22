@@ -240,17 +240,6 @@ export class SendQuotationDto {
   @IsOptional()
   @IsBoolean()
   includeLink?: boolean;
-
-  /** Let the client pay online (plan 19b, part B). Unchanged when omitted. */
-  @IsOptional()
-  @IsBoolean()
-  allowPayment?: boolean;
-}
-
-/** The staff switch of the active link. */
-export class UpdateQuotationLinkDto {
-  @IsBoolean()
-  allowPayment!: boolean;
 }
 
 export class DecideQuotationDto {

@@ -29,6 +29,7 @@ import {
   MarkProformaPaidDto,
   SendProformaDto,
   UpdateProformaDto,
+  UpdateProformaLinkDto,
 } from './dto/proforma-fields.dto';
 import { ProformaSendService } from './proforma-send.service';
 import { ProformasService } from './proformas.service';
@@ -196,6 +197,38 @@ export class ProformasController {
   ): Promise<ProformaDetail> {
     void dto;
     return this.sending.markSent(user, id, version);
+  }
+
+  @Post('proformas/:id/link')
+  @HttpCode(200)
+  @RequirePermission(P, 'send')
+  createLink(
+    @CurrentUser() user: AuthUser,
+    @Param('id', UUID) id: string,
+    @Body() dto: EmptyBodyDto,
+  ): Promise<ProformaDetail> {
+    void dto;
+    return this.proformas.createLink(user, id);
+  }
+
+  @Patch('proformas/:id/link')
+  @RequirePermission(P, 'send')
+  updateLink(
+    @CurrentUser() user: AuthUser,
+    @Param('id', UUID) id: string,
+    @Body() dto: UpdateProformaLinkDto,
+  ): Promise<ProformaDetail> {
+    return this.proformas.updateLink(user, id, dto);
+  }
+
+  @Delete('proformas/:id/link')
+  @HttpCode(200)
+  @RequirePermission(P, 'send')
+  turnOffLink(
+    @CurrentUser() user: AuthUser,
+    @Param('id', UUID) id: string,
+  ): Promise<ProformaDetail> {
+    return this.proformas.turnOffLink(user, id);
   }
 
   @Post('proformas/:id/cancel')

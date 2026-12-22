@@ -140,38 +140,3 @@ describe('quotation state rules', () => {
     });
   });
 });
-
-describe('togglePayment (plan 19b part B)', () => {
-  const sentFacts = facts({ status: 'SENT', hasHtml: true });
-
-  it('needs the link action, an active link and the gateway on', () => {
-    expect(
-      quotationActions(sentFacts, ALL, TODAY, {
-        gateway: 'TEST',
-        hasLink: true,
-      }).togglePayment,
-    ).toBe(true);
-    expect(
-      quotationActions(sentFacts, ALL, TODAY, {
-        gateway: 'OFF',
-        hasLink: true,
-      }).togglePayment,
-    ).toBe(false);
-    expect(
-      quotationActions(sentFacts, ALL, TODAY, {
-        gateway: 'LIVE',
-        hasLink: false,
-      }).togglePayment,
-    ).toBe(false);
-    expect(quotationActions(sentFacts, ALL, TODAY).togglePayment).toBe(false);
-  });
-
-  it('is off without the send permission', () => {
-    expect(
-      quotationActions(sentFacts, { ...ALL, send: false }, TODAY, {
-        gateway: 'TEST',
-        hasLink: true,
-      }).togglePayment,
-    ).toBe(false);
-  });
-});

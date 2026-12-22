@@ -17,11 +17,12 @@ import { useCompanyTimeZone } from "@/hooks/useCompanyTimeZone";
 import { formatMoneyExact } from "@/lib/money";
 import {
   isUnpaidAttempt,
-  PAYMENT_ISSUE_TEXT,
+  paymentIssueText,
   PAYMENT_STATUS_LABEL,
+  type PaymentDocumentWord,
 } from "@/lib/payments";
 import { fullDateTime } from "@/lib/relative-time";
-import type { QuotationPayment, QuotationPaymentStatus } from "@/types";
+import type { DocumentPayment, QuotationPaymentStatus } from "@/types";
 
 const STATUS_ICON: Record<QuotationPaymentStatus, typeof Clock01Icon> = {
   OPEN: Clock01Icon,
@@ -40,7 +41,13 @@ async function copyReference(reference: string) {
   }
 }
 
-function PaymentRow({ payment }: { payment: QuotationPayment }) {
+function PaymentRow({
+  payment,
+  word,
+}: {
+  payment: DocumentPayment;
+  word: PaymentDocumentWord;
+}) {
   const zone = useCompanyTimeZone();
   const at = payment.paidAt ?? payment.createdAt;
   // The amount received can differ from the quoted one (an issue); show what actually arrived.
@@ -83,7 +90,7 @@ function PaymentRow({ payment }: { payment: QuotationPayment }) {
       {payment.issue ? (
         <Alert variant="destructive">
           <HugeiconsIcon icon={AlertCircleIcon} strokeWidth={2} aria-hidden />
-          <AlertDescription>{PAYMENT_ISSUE_TEXT[payment.issue]}</AlertDescription>
+          <AlertDescription>{paymentIssueText(payment.issue, word)}</AlertDescription>
         </Alert>
       ) : null}
     </li>
@@ -91,10 +98,17 @@ function PaymentRow({ payment }: { payment: QuotationPayment }) {
 }
 
 /**
- * The payment attempts on a quotation, newest first. Attempts that never took money sit behind a
- * button. Refunds are made at Stripe and are not tracked here.
+ * The payment attempts on a quotation or a proforma, newest first. Attempts that never took money
+ * sit behind a button. Refunds are made at Stripe and are not tracked here.
  */
-export function OnlinePaymentList({ payments }: { payments: QuotationPayment[] }) {
+export function OnlinePaymentList({
+  payments,
+  word = "quotation",
+}: {
+  payments: DocumentPayment[];
+  /** The document the payments belong to, for the wording of an issue. */
+  word?: PaymentDocumentWord;
+}) {
   const [showEarlier, setShowEarlier] = useState(false);
   if (payments.length === 0) return null;
   const main = payments.filter((p) => !isUnpaidAttempt(p.status));
@@ -104,7 +118,7 @@ export function OnlinePaymentList({ payments }: { payments: QuotationPayment[] }
       {main.length > 0 ? (
         <ul aria-label="Online payments" className="divide-y divide-border/60">
           {main.map((payment) => (
-            <PaymentRow key={payment.id} payment={payment} />
+            <PaymentRow key={payment.id} payment={payment} word={word} />
           ))}
         </ul>
       ) : null}
@@ -125,7 +139,7 @@ export function OnlinePaymentList({ payments }: { payments: QuotationPayment[] }
           {showEarlier ? (
             <ul aria-label="Earlier payment attempts" className="divide-y divide-border/60">
               {earlier.map((payment) => (
-                <PaymentRow key={payment.id} payment={payment} />
+                <PaymentRow key={payment.id} payment={payment} word={word} />
               ))}
             </ul>
           ) : null}

@@ -6,7 +6,7 @@ import type {
 import type { TemplateBlock, SectionKind } from '../document-html/content';
 import type { QuotationActions } from './quotation-status';
 import type { PaymentBadge } from '../online-payments/payment-views';
-import type { GatewayMode } from '../online-payments/online-payments.types';
+import type { FirstPaymentStaffView } from '../sales-documents/first-proforma.registry';
 
 export type { Paginated } from '../common/types/paginated';
 export type { BillingInterval, QuotationStatus, VatMode };
@@ -97,8 +97,6 @@ export type QuotationOnline = {
     url: string | null;
     createdAt: string;
     firstOpenedAt: string | null;
-    /** Staff switch: the client may pay online. */
-    allowPayment: boolean;
   } | null;
   signature: {
     name: string;
@@ -111,9 +109,7 @@ export type QuotationOnline = {
     uploadedBy: { id: string; name: string };
     uploadedAt: string;
   } | null;
-  /** The payment gateway as it is now. */
-  gateway: GatewayMode;
-  /** Every attempt, newest first. */
+  /** Payments taken through the quotation before payment moved to proformas. Newest first; usually empty. */
   payments: QuotationPayment[];
 };
 
@@ -161,6 +157,8 @@ export type QuotationDetail = QuotationListItem & {
   /** For If-Match. */
   updatedAt: string;
   actions: QuotationActions;
+  /** Only while ACCEPTED, else null (plan 20, 4.6). */
+  firstPayment: FirstPaymentStaffView | null;
 };
 
 export type DealQuotations = {
@@ -182,10 +180,6 @@ export type QuotationSendOptions = {
   defaultContactIds: string[];
   /** The reader may put the online link in the email, and the version can have one. */
   canLink: boolean;
-  /** The payment gateway as it is now; OFF hides the switch. */
-  onlinePayment: GatewayMode;
-  /** What the payment switch of the send dialog starts with. */
-  allowPayment: boolean;
   subject: string;
   message: string;
   senderEmail: string;
