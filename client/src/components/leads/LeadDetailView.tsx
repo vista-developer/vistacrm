@@ -77,7 +77,7 @@ export function LeadDetailView({ id }: { id: string }) {
       <div className="flex items-center justify-between gap-3">
         <BackButton href={back} label="Leads" />
         {lead && !missing && (
-          <TabsList aria-label="Lead details">
+          <TabsList className="max-md:group-data-horizontal/tabs:h-11" aria-label="Lead details">
             <TabsTrigger value="overview" className="px-3">
               Overview
             </TabsTrigger>

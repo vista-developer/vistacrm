@@ -58,7 +58,7 @@ export function RolesManagement() {
   }, [navigateTo]);
 
   const addButton = (
-    <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
+    <Button type="button" size="sm" className="max-md:h-11" onClick={() => setCreateOpen(true)}>
       <HugeiconsIcon
         icon={Add01Icon}
         strokeWidth={2}

@@ -311,7 +311,7 @@ function LineRow({
       }}
       className={cn(
         "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 py-2 md:grid-cols-[auto_minmax(0,14rem)_auto_minmax(0,1fr)_auto]",
-        isDragging && "relative z-10 bg-muted shadow-md",
+        isDragging && "relative z-10 bg-muted shadow-sm",
       )}
     >
       <Button
@@ -405,7 +405,7 @@ function LineRow({
         placeholder="Optional, for example 'Up to 50 invoices a month'"
         disabled={disabled}
         value={line.note}
-        className="col-span-3 col-start-1 h-8 md:col-span-1 md:col-start-auto"
+        className="col-span-3 col-start-1 h-9 md:col-span-1 md:col-start-auto"
         onChange={(e) => onPatch({ note: e.target.value })}
       />
     </li>

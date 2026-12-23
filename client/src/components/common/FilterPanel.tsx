@@ -25,7 +25,7 @@ export function FilterPanelTrigger({ activeCount }: { activeCount: number }) {
           type="button"
           variant="outline"
           size="sm"
-          className="group/filters max-md:h-9"
+          className="group/filters max-md:h-11"
         />
       }
     >
@@ -82,7 +82,7 @@ export function FilterPanel({
         <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-[repeat(auto-fit,minmax(10rem,1fr))]">
           {children}
         </div>
-        <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-3">
+        <div className="flex items-center justify-between gap-2 pt-1">
           <p
             role="status"
             className="text-sm text-muted-foreground tabular-nums"

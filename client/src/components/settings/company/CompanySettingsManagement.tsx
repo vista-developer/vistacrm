@@ -63,7 +63,7 @@ export function CompanySettingsManagement() {
         </div>
       ) : (
         <>
-          <div className="border-b">
+          <div>
             <CompanyLogoField id={`${uid}-logo`} logo={settings.logo} />
           </div>
           <CompanySettingsForm
@@ -71,7 +71,7 @@ export function CompanySettingsManagement() {
             settings={settings}
             onReload={() => void refetch()}
           />
-          <div className="border-t pt-6">
+          <div className="pt-2">
             <CompanyBankForm />
           </div>
         </>

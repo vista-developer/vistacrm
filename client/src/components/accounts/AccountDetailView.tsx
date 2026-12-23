@@ -15,6 +15,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { TagBadge } from "@/components/common/TagBadge";
 import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BackButton } from "@/components/common/BackButton";
@@ -293,7 +294,7 @@ export function AccountDetailView({ id }: { id: string }) {
         <BackButton href={backHref} label="Companies" />
         {/* Many tabs scroll sideways here on phones, never the page. */}
         <div className="-m-1 max-w-[calc(100%+0.5rem)] overflow-x-auto overflow-y-hidden p-1 [scrollbar-width:none]">
-          <TabsList aria-label="Company details">
+          <TabsList className="max-md:group-data-horizontal/tabs:h-11" aria-label="Company details">
             <TabsTrigger value="overview" className="px-3">
               Overview
             </TabsTrigger>
@@ -362,6 +363,7 @@ export function AccountDetailView({ id }: { id: string }) {
                   Open client page
                 </Button>
               ) : null}
+              <ButtonGroup>
               {actions.edit ? (
                 <Button
                   type="button"
@@ -416,6 +418,7 @@ export function AccountDetailView({ id }: { id: string }) {
                   {unarchiving ? "Unarchiving…" : "Unarchive"}
                 </Button>
               ) : null}
+              </ButtonGroup>
             </div>
           </div>
         </ContentSurface>

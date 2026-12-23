@@ -88,7 +88,7 @@ function Body({
         </DialogDescription>
       </DialogHeader>
       {periods.isLoading ? (
-        <Skeleton className="h-9 w-full" />
+        <Skeleton className="h-10 w-full" />
       ) : periods.isError ? (
         <Alert variant="destructive">
           <AlertDescription className="flex flex-wrap items-center gap-3">

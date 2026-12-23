@@ -83,6 +83,7 @@ function rule(extra: Partial<RuleSpec> = {}): RuleSpec {
     offsetDays: 0,
     sendTime: '08:30',
     minutesBefore: null,
+    offsetDaysList: [],
     channels: ['IN_APP'],
     recipientRoles: ['ASSIGNEE'],
     grouped: true,

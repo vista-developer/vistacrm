@@ -179,9 +179,6 @@ export function AccountsManagement() {
 
   const toolbar = (
     <>
-      <p className="px-4 pt-2.5 text-sm text-muted-foreground lg:px-6">
-        All companies, including prospects. Companies you bill also appear under Clients.
-      </p>
       <Collapsible open={filtersOpen} onOpenChange={setFiltersOpen}>
         <div className="px-4 py-2.5 lg:px-6">
           {selection.count > 0 ? (
@@ -211,9 +208,8 @@ export function AccountsManagement() {
                   <Button
                     type="button"
                     size="sm"
-                    className="max-md:h-9"
-                    onClick={() => formDialog.show({})}
-                  >
+                    className="max-md:h-11"
+                    onClick={() => formDialog.show({})}>
                     <HugeiconsIcon
                       icon={Add01Icon}
                       strokeWidth={2}
@@ -222,8 +218,7 @@ export function AccountsManagement() {
                     New company
                   </Button>
                 </PermissionGate>
-              }
-            >
+              }>
               <FilterPanelTrigger
                 activeCount={countActiveFilters(filterValues)}
               />
@@ -283,8 +278,7 @@ export function AccountsManagement() {
           <div
             aria-busy="true"
             aria-label="Loading companies"
-            className="flex flex-col gap-2 p-4 lg:p-6"
-          >
+            className="flex flex-col gap-2 p-4 lg:p-6">
             {Array.from({ length: 8 }, (_, i) => (
               <Skeleton key={i} className="h-11 w-full" />
             ))}
@@ -301,8 +295,7 @@ export function AccountsManagement() {
               <Button
                 variant="secondary"
                 onClick={() => refetch()}
-                disabled={isFetching}
-              >
+                disabled={isFetching}>
                 Retry
               </Button>
             </div>
@@ -328,8 +321,7 @@ export function AccountsManagement() {
                       industry: null,
                       view: null,
                     });
-                  }}
-                >
+                  }}>
                   Clear filters
                 </Button>
               ) : (

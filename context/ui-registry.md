@@ -457,24 +457,24 @@ Last updated: 2026-12-14
 ### AppSidebar
 
 Files: `client/src/components/layout/AppSidebar.tsx`
-Last updated: 2026-12-14
+Last updated: 2026-12-22
 
 | Property | Class / primitive |
 | --- | --- |
-| Background / border / radius | shadcn `Sidebar` with `collapsible="icon"`, plus `SidebarRail` |
+| Background / border / radius | shadcn `Sidebar` with `collapsible="icon"`, plus `SidebarRail`; soft grey surface (mist token) |
 | Primary text | Brand "Vista CRM" and the company name; both hidden in icon mode |
-| Secondary text | Company name (hidden in icon mode) |
-| Spacing | shadcn sidebar defaults |
-| Interactive states | Items are `SidebarMenuButton render={<Link />}` with `isActive`, `aria-current="page"` on the active item, and a tooltip in icon mode. Row `h-11 gap-3 px-1 py-0` |
+| Secondary text | Company name (hidden in icon mode); section labels Sales, Documents and Clients |
+| Spacing | Rows 40px (`h-10`), gap and padding `gap-3.5 px-3.5`; labels 15px (`text-[0.9375rem]`); collapsed mode is re-centred |
+| Interactive states | Items are `SidebarMenuButton render={<Link />}` with `isActive`, `aria-current="page"` on the active item, and a tooltip in icon mode. Hover and active tint `sidebar-accent` |
 | Feedback | None |
-| Accent | Icon box `flex size-8 shrink-0 items-center justify-center rounded-lg`. Items with a `tone` use `NAV_TONE_CLASS[tone]` (`solid` when active, `soft` otherwise). The active row uses `NAV_TONE_CLASS[tone].row`: the same tint as the soft box, with a darker label of that colour (transparent row when collapsed). Items without a tone: active `bg-foreground text-sidebar`, inactive `bg-muted text-foreground`. Icon `size-5!` |
+| Accent | Plain muted line icons, `size-5!` (20px), no coloured tiles. The active item is a white pill (`data-active:bg-sidebar-accent`, `--sidebar-accent` is white in light mode) with a blue icon and a medium-weight label |
 
-**Pattern notes:** The only vertical navigation in the app. Its `nav` has `aria-label="Main"`. Items come from `NAV_ITEMS` in `client/src/lib/navigation.ts` and are filtered by permission. Active state uses `isNavItemActive(pathname, href)` from the same file. On mobile the sidebar is a sheet, and it closes when a link is followed. Add items in `lib/navigation.ts`, not here. Colour is used only on these icon boxes, the active item and the theme toggle icon (developer decision, 2026-12-15). Tinted palettes on other surfaces are rejected.
+**Pattern notes:** The only vertical navigation in the app. Its `nav` has `aria-label="Main"`. Items come from `NAV_ITEMS` in `client/src/lib/navigation.ts` and are filtered by permission. Active state uses `isNavItemActive(pathname, href)` from the same file. On mobile the sidebar is a sheet, and it closes when a link is followed. Add items in `lib/navigation.ts`, not here. Colour is used only on the active icon and the theme toggle icon (developer decision, 2026-12-15; look changed 2026-12-22). No coloured icon tiles. Tinted palettes on other surfaces are rejected. Do not bring back the coloured icon boxes of the 2026-12-14 version.
 
 ### AppHeader
 
 Files: `client/src/components/layout/AppHeader.tsx`
-Last updated: 2026-12-18
+Last updated: 2026-12-22
 
 | Property | Class / primitive |
 | --- | --- |
@@ -482,7 +482,7 @@ Last updated: 2026-12-18
 | Primary text | `h1` `text-lg font-semibold leading-tight tracking-tight truncate`: the page title |
 | Secondary text | None (no page description) |
 | Spacing | `gap-3 px-4 sm:px-6 lg:px-8` |
-| Interactive states | `SidebarTrigger` with `aria-label="Toggle sidebar"`, shown from `md` up; `NotificationBell` (feature 17), `ThemeToggle` and `UserMenu` sit at the end |
+| Interactive states | `SidebarTrigger` with `aria-label="Toggle sidebar"`, shown from `md` up; `NotificationBell` (feature 17), `ThemeToggle` and `UserMenu` sit at the end. Bell and theme buttons are 40px soft grey circles with 20px icons. The avatar is the 40px account button itself, not wrapped in a ghost icon button, so it keeps its full size (2026-12-22) |
 | Feedback | None |
 | Accent | None |
 
@@ -508,7 +508,7 @@ Last updated: 2026-12-14
 ### MobileBottomNav
 
 Files: `client/src/components/layout/MobileBottomNav.tsx`
-Last updated: 2026-12-14
+Last updated: 2026-12-22
 
 | Property | Class / primitive |
 | --- | --- |
@@ -518,18 +518,18 @@ Last updated: 2026-12-14
 | Spacing | Items are evenly spaced across the bar |
 | Interactive states | Current item has `aria-current="page"`; Menu button has `aria-haspopup` and `aria-expanded`, with a focus ring |
 | Feedback | None |
-| Accent | Active item uses the shadcn accent |
+| Accent | Active item is blue (2026-12-22; was the shadcn accent) |
 
 **Pattern notes:** `nav` has `aria-label="Primary"`. Shows the `mobilePrimary` items from `NAV_ITEMS` plus a Menu button that opens the sidebar sheet, so every other item stays reachable on small screens. Keep the main padding `pb-24` in `AppShell` so content is not hidden behind the bar.
 
 ### UserMenu
 
 Files: `client/src/components/layout/UserMenu.tsx`
-Last updated: 2026-12-14
+Last updated: 2026-12-22
 
 | Property | Class / primitive |
 | --- | --- |
-| Background / border / radius | shadcn `DropdownMenu` (`w-64`); avatar trigger `rounded-full` |
+| Background / border / radius | shadcn `DropdownMenu` (`w-64`); the trigger is the 40px avatar itself (`rounded-full`), not wrapped in a ghost button (2026-12-22) |
 | Primary text | Name `text-sm font-medium text-foreground`, truncated |
 | Secondary text | Email `text-xs text-muted-foreground`; role name `text-xs text-muted-foreground`, or a `Badge` "Super Admin" for Super Admin |
 | Spacing | Menu label `flex flex-col gap-1 py-2` |
@@ -542,14 +542,14 @@ Last updated: 2026-12-14
 ### ThemeToggle
 
 Files: `client/src/components/layout/ThemeToggle.tsx`
-Last updated: 2026-12-15
+Last updated: 2026-12-22
 
 | Property | Class / primitive |
 | --- | --- |
-| Background / border / radius | shadcn `Button variant="ghost" size="icon"` (no dropdown) |
+| Background / border / radius | shadcn `Button size="icon"` (no dropdown), 40px soft grey circle in the top bar (2026-12-22; was a ghost button) |
 | Primary text | None |
 | Secondary text | None |
-| Spacing | Icon wrapper `flex size-4 items-center justify-center`; icon `size-4` |
+| Spacing | Icon 20px (2026-12-22; was `size-4`) |
 | Interactive states | Click cycles Light, then Dark, then System. `aria-label` is "Theme: <mode>. Switch to <next>" (or "Change theme" before mount); `Tooltip` shows the current mode |
 | Feedback | Icon swaps with `motion-safe:animate-in` fade and zoom. Circle reveal through the View Transitions API (`html[data-theme-transition]` rules in `globals.css`); instant change with reduced motion or no API |
 | Accent | Icon colour only: `text-nav-amber` (Light), `text-nav-violet` (Dark), `text-nav-blue` (System) |
@@ -686,7 +686,7 @@ Last updated: 2026-12-15
 | Primary text | None |
 | Secondary text | None |
 | Spacing | Row `flex flex-wrap items-center gap-2`; search group `flex w-full items-center gap-2 sm:w-auto`; actions `ms-auto flex items-center gap-2` |
-| Interactive states | Search `InputGroup` `h-8 min-w-0 flex-1 max-md:h-9 sm:w-72 sm:flex-none`; refresh is shadcn `Button variant="outline" size="icon-sm"` (`max-md:size-9`), spins while refreshing |
+| Interactive states | Search `InputGroup` `h-9 min-w-0 flex-1 max-md:h-11 sm:w-72 sm:flex-none`; refresh is shadcn `Button variant="outline" size="icon-sm"` (`max-md:size-11`, 2026-12-22), spins while refreshing |
 | Feedback | Refresh icon spin uses `motion-safe:animate-spin` |
 | Accent | None |
 
@@ -1858,7 +1858,7 @@ Last updated: 2026-12-17
 
 | Property | Class / primitive |
 | --- | --- |
-| Background / border / radius | Desktop trigger is a `button` styled like shadcn `Input` (`h-9 rounded-4xl border-input bg-input/30`) with a calendar icon; popover content is shadcn `PopoverContent` `w-auto gap-0 p-0` |
+| Background / border / radius | Desktop trigger is a `button` styled like shadcn `Input` (`h-10 rounded-4xl border-input bg-input/30`, 2026-12-22) with a calendar icon; popover content is shadcn `PopoverContent` `w-auto gap-0 p-0` |
 | Primary text | Chosen date as "d MMM yyyy"; placeholder "Choose a date" in `text-muted-foreground` |
 | Secondary text | Caption buttons; "Today" and "Clear" (`ghost sm`); Clear is hidden when `required` |
 | Spacing | Calendar weeks start on Monday (`weekStartsOn={1}`); month and year grids `grid w-62 grid-cols-3 gap-2 p-3`; footer `p-3 pt-0` |
@@ -4081,6 +4081,125 @@ Last updated: 2026-12-22
 | Accent | Attach tax invoice is the primary button |
 
 **Pattern notes:** Attaches the Tally PDF with its number, date, amount before VAT and VAT. The browser shows the total only as a preview (`addAmountsPreview`). The server works out the stored total and refuses a total the client sends, so never send one from here.
+
+### ButtonGroup (header action groups)
+
+Files: `client/src/components/ui/button-group.tsx` (shadcn, installed by the CLI on 2026-12-22)
+Last updated: 2026-12-22
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Shadcn group; the buttons keep the shadcn `outline` surface |
+| Primary text | Button label (inherited) |
+| Secondary text | None |
+| Spacing | Buttons join into one group (`ButtonGroup`) |
+| Interactive states | Each action is an `outline sm` button (36px); the overflow menu is an `outline icon-sm` `DropdownMenuTrigger` (36px) with an `aria-label` |
+| Feedback | None |
+| Accent | None |
+
+**Pattern notes:** Header action groups on the deal, lead, company, contact, quotation and proforma pages, and the quotation versions list. Pattern: a few common `outline sm` actions, then one `outline icon-sm` menu for the rest.
+
+### Control heights and phone targets
+
+Files: `client/src/components/ui/button.tsx`, `input.tsx`, `input-group.tsx`, `select.tsx`, `combobox.tsx`, `tabs.tsx` (raised 2026-12-22)
+Last updated: 2026-12-22
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None (sizes only) |
+| Primary text | None |
+| Secondary text | None |
+| Spacing | Button `default` `h-10` (40px), `sm` `h-9` (36px), `lg` `h-11` (44px); `icon` `size-10` (40px), `icon-sm` `size-9` (36px), `icon-lg` `size-11` (44px). Tabs list `h-10`. Input, Select and Combobox trigger 40px. Filled variants use `bg-clip-border` so they match the outline height |
+| Interactive states | Phone targets are 44px: `max-md:h-11` on buttons and `max-md:size-11` on icon buttons. List tables use `max-md:[&_td]:py-3` |
+| Feedback | None |
+| Accent | None |
+
+**Pattern notes:** Use `default` for the main action of a form or header, `sm` for toolbar actions, and `icon-sm` for row menus. Add `max-md:h-11` or `max-md:size-11` to any control in a toolbar or a row. Some screens still set `max-md:h-9` in code (the list filter trigger, the columns trigger, the settings list pages, the currency add button). Those were not changed on 2026-12-22 and should be moved to `max-md:h-11` when those screens are next touched.
+
+### Mist tokens and radius
+
+Files: `client/src/app/globals.css`
+Last updated: 2026-12-22
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Radius `--radius: 0.875rem` (was 0.625rem). Surfaces use the cool grey mist tokens; the primary blue is the same |
+| Primary text | None |
+| Secondary text | None |
+| Spacing | None |
+| Interactive states | Sidebar active item: `--sidebar-accent` is white in light mode (`oklch(1 0 0)`) |
+| Feedback | Dark-mode status tones (lead, stage and due tokens) adjusted for separation |
+| Accent | Primary blue unchanged (`--sidebar-primary` light `oklch(0.546 0.245 262.881)`) |
+
+**Pattern notes:** Theme values are changed only when the developer asks, as for `components/ui`. The values live in `globals.css`; this entry does not repeat them.
+
+### ReminderDaysField
+
+Files: `client/src/components/settings/reminders/ReminderDaysField.tsx`
+Last updated: 2026-12-22
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Form field inside a settings row (classes not re-read for this entry) |
+| Primary text | Field label |
+| Secondary text | Hint text |
+| Spacing | None recorded |
+| Interactive states | Day picker for the payment reminder rules; the list of days is sent as `offsetDaysList` |
+| Feedback | Out-of-range days are refused by the server (400, for example day 31) |
+| Accent | None |
+
+**Pattern notes:** Used for the payment rules' days in Settings > Reminders. Built from the feature 23 record; check the file before copying its classes.
+
+### ClientReminderDialog
+
+Files: `client/src/components/settings/reminders/ClientReminderDialog.tsx`
+Last updated: 2026-12-22
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `Dialog` (classes not re-read for this entry) |
+| Primary text | Dialog title for the client reminder schedule |
+| Secondary text | Hints for the two choices |
+| Spacing | None recorded |
+| Interactive states | Schedule choice: "On specific days" or "Every day"; the late limit is capped at 30 days |
+| Feedback | The server refuses a second client schedule (409) and a client reminder before the due date (400) |
+| Accent | None |
+
+**Pattern notes:** Edits the one client reminder schedule, opened from the client schedule row in Settings > Reminders. Only one such schedule exists per company.
+
+### PeriodProformaSettingsForm
+
+Files: `client/src/components/settings/proformas/PeriodProformaSettingsForm.tsx`
+Last updated: 2026-12-22
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | A "Later periods" section of Settings > Proformas (classes not re-read for this entry) |
+| Primary text | Section title "Later periods" |
+| Secondary text | Hint text for the setting |
+| Spacing | None recorded |
+| Interactive states | On or off, days before the due date (default 7), and the time (default 09:00) |
+| Feedback | Save through the settings endpoint (GET and PUT `settings/period-proformas`) |
+| Accent | None |
+
+**Pattern notes:** Edits the setting `PERIOD_PROFORMAS`, which makes and emails the later-period proforma before its due date. Built from the feature 23 record; check the file before copying its classes.
+
+### ClientEmailList
+
+Files: `client/src/components/billing/ClientEmailList.tsx`
+Last updated: 2026-12-22
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Section inside the period sheet (classes not re-read for this entry) |
+| Primary text | Section title "Emails to the client" |
+| Secondary text | Not recorded (check the file) |
+| Spacing | None recorded |
+| Interactive states | None recorded |
+| Feedback | Not recorded (check the file) |
+| Accent | None |
+
+**Pattern notes:** Shows the `clientEmails` of a billing period (from the period detail) in `BillingCycleSheet`. Built from the feature 23 record; check the file before copying its classes.
 
 ## Planned patterns (register when built)
 

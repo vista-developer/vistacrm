@@ -523,6 +523,88 @@ export class ContactsService implements OwnedRecords, RecordAccess {
     }
   }
 
+  /**
+   * For the system (plan 23, 5.1): one contact as a reminder recipient, or
+   * null when it is not in this company. No user scope, because the system
+   * acts; the reminder resolver decides whether it still qualifies.
+   */
+  async reminderRecipientFor(
+    companyId: string,
+    contactId: string,
+  ): Promise<{
+    id: string;
+    accountId: string | null;
+    name: string;
+    email: string | null;
+    isBillingContact: boolean;
+    isPrimary: boolean;
+    archived: boolean;
+  } | null> {
+    try {
+      const row = await this.prisma.contact.findFirst({
+        where: { id: contactId, companyId },
+        select: {
+          id: true,
+          accountId: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          isBillingContact: true,
+          isPrimary: true,
+          archivedAt: true,
+        },
+      });
+      if (row === null) return null;
+      return {
+        id: row.id,
+        accountId: row.accountId,
+        name: fullName(row.firstName, row.lastName),
+        email: row.email,
+        isBillingContact: row.isBillingContact,
+        isPrimary: row.isPrimary,
+        archived: row.archivedAt !== null,
+      };
+    } catch (error) {
+      throw this.fail('reminderRecipientFor', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  /**
+   * For the system (plan 23, 5.2): the contacts of an account that a payment
+   * reminder goes to: its billing contacts with an email address, at most
+   * `limit`; when none is marked, its primary contact if that has an email.
+   * Not archived. Ordered by id so the list is stable.
+   */
+  async reminderContactIds(
+    companyId: string,
+    accountId: string,
+    limit: number,
+  ): Promise<string[]> {
+    try {
+      const base = {
+        companyId,
+        accountId,
+        archivedAt: null,
+        email: { not: null },
+      } satisfies Prisma.ContactWhereInput;
+      const billing = await this.prisma.contact.findMany({
+        where: { ...base, isBillingContact: true },
+        orderBy: { id: 'asc' },
+        take: limit,
+        select: { id: true },
+      });
+      if (billing.length > 0) return billing.map((row) => row.id);
+      const primary = await this.prisma.contact.findFirst({
+        where: { ...base, isPrimary: true },
+        orderBy: { id: 'asc' },
+        select: { id: true },
+      });
+      return primary === null ? [] : [primary.id];
+    } catch (error) {
+      throw this.fail('reminderContactIds', error, MSG_LOAD_FAILED);
+    }
+  }
+
   /** The name of a contact the reader may see; null otherwise (never reveals a hidden one). */
   async visibleName(user: AuthUser, id: string): Promise<string | null> {
     if (!hasPermission(user, MODULE, 'view')) return null;

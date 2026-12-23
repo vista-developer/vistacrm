@@ -74,7 +74,7 @@ export function DealDetailView({ id }: { id: string }) {
         {deal && !missing ? (
           // Many tabs scroll sideways here on phones, never the page (as on companies).
           <div className="-m-1 max-w-[calc(100%+0.5rem)] overflow-x-auto overflow-y-hidden p-1 [scrollbar-width:none]">
-            <TabsList aria-label="Deal details">
+            <TabsList className="max-md:group-data-horizontal/tabs:h-11" aria-label="Deal details">
               <TabsTrigger value="overview" className="px-3">
                 Overview
               </TabsTrigger>

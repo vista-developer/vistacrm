@@ -5,10 +5,12 @@ import type {
   ListReminderRulesParams,
   Paginated,
   ReminderRuleItem,
+  ReminderSubjectFacts,
   UpdateReminderRuleRequest,
 } from "@/types";
 
 const LIST = { type: "ReminderRule", id: "LIST" } as const;
+const SUBJECTS = { type: "ReminderRule", id: "SUBJECTS" } as const;
 
 export const remindersApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
@@ -27,6 +29,11 @@ export const remindersApi = baseApi.injectEndpoints({
           id,
         })) ?? []),
       ],
+    }),
+    /** What each kind of reminder accepts. Needs REMINDERS view. */
+    listReminderRuleSubjects: builder.query<ReminderSubjectFacts[], void>({
+      query: () => "/reminder-rules/subjects",
+      providesTags: [SUBJECTS],
     }),
     createReminderRule: builder.mutation<
       ReminderRuleItem,
@@ -99,6 +106,7 @@ export const remindersApi = baseApi.injectEndpoints({
 
 export const {
   useListReminderRulesQuery,
+  useListReminderRuleSubjectsQuery,
   useCreateReminderRuleMutation,
   useUpdateReminderRuleMutation,
   useDeleteReminderRuleMutation,

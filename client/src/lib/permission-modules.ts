@@ -61,7 +61,7 @@ export const PERMISSION_MODULE_META: Record<PermissionModule, ModuleMeta> = {
   REMINDERS: {
     label: "Reminders",
     description:
-      "Reminder settings. Configure changes them; everyone gets their own reminders",
+      "Reminder settings, including payment emails to clients. Configure changes them",
     group: "Delivery",
   },
   ACTIVITIES: { label: "Activities", description: "Calls, meetings and notes", group: "Work" },

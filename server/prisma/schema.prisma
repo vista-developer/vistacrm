@@ -44,11 +44,12 @@ enum PermissionScope {
 }
 
 model Company {
-  id        String   @id @default(uuid()) @db.Uuid
-  name      String
-  timezone  String
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  autoPeriodProformas AutoPeriodProforma[]
+  id                  String               @id @default(uuid()) @db.Uuid
+  name                String
+  timezone            String
+  createdAt           DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime             @updatedAt @db.Timestamptz(3)
 
   roles                CompanyRole[]
   rolePermissions      RolePermission[]
@@ -391,12 +392,13 @@ model EntityTag {
 }
 
 model Contact {
-  id               String    @id @default(uuid()) @db.Uuid
-  companyId        String    @db.Uuid
-  ownerId          String    @db.Uuid
-  createdById      String    @db.Uuid
+  reminderEvents   ReminderEvent[]
+  id               String          @id @default(uuid()) @db.Uuid
+  companyId        String          @db.Uuid
+  ownerId          String          @db.Uuid
+  createdById      String          @db.Uuid
   // The outside company this person works for.
-  accountId        String?   @db.Uuid
+  accountId        String?         @db.Uuid
   firstName        String
   lastName         String?
   jobTitle         String?
@@ -407,11 +409,11 @@ model Contact {
   // E.164, same value as normalizedPhone for contacts.
   phone            String?
   normalizedPhone  String?
-  isPrimary        Boolean   @default(false)
-  isBillingContact Boolean   @default(false)
-  archivedAt       DateTime? @db.Timestamptz(3)
-  createdAt        DateTime  @default(now()) @db.Timestamptz(3)
-  updatedAt        DateTime  @updatedAt @db.Timestamptz(3)
+  isPrimary        Boolean         @default(false)
+  isBillingContact Boolean         @default(false)
+  archivedAt       DateTime?       @db.Timestamptz(3)
+  createdAt        DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime        @updatedAt @db.Timestamptz(3)
 
   company        Company      @relation(fields: [companyId], references: [id], onDelete: Restrict)
   owner          User         @relation("ContactOwner", fields: [ownerId], references: [id], onDelete: Restrict)
@@ -755,39 +757,40 @@ enum DealLostReason {
 }
 
 model Deal {
-  id                String          @id @default(uuid()) @db.Uuid
-  companyId         String          @db.Uuid
-  ownerId           String          @db.Uuid
-  createdById       String          @db.Uuid
-  title             String
-  accountId         String          @db.Uuid
-  primaryContactId  String?         @db.Uuid
-  pipelineId        String          @db.Uuid
-  stageId           String          @db.Uuid
+  autoPeriodProformas AutoPeriodProforma[]
+  id                  String               @id @default(uuid()) @db.Uuid
+  companyId           String               @db.Uuid
+  ownerId             String               @db.Uuid
+  createdById         String               @db.Uuid
+  title               String
+  accountId           String               @db.Uuid
+  primaryContactId    String?              @db.Uuid
+  pipelineId          String               @db.Uuid
+  stageId             String               @db.Uuid
   // Price of ONE billing period, as typed: net when vatMode = ADDED, the total when INCLUDED.
   // Null: not known yet.
-  amount            Decimal?        @db.Decimal(14, 2)
-  vatMode           VatMode         @default(ADDED)
+  amount              Decimal?             @db.Decimal(14, 2)
+  vatMode             VatMode              @default(ADDED)
   // Set by the server whenever amount is set; null exactly when amount is null (raw CHECK Deal_vat_split).
   // The rate used (percent, "5.00"), kept so a later rate change never alters a stored split.
-  vatRate           Decimal?        @db.Decimal(5, 2)
+  vatRate             Decimal?             @db.Decimal(5, 2)
   // Revenue figure. Forecasts and reports sum this, never amount or the total.
-  netAmount         Decimal?        @db.Decimal(14, 2)
-  vatAmount         Decimal?        @db.Decimal(14, 2)
+  netAmount           Decimal?             @db.Decimal(14, 2)
+  vatAmount           Decimal?             @db.Decimal(14, 2)
   // At most one catalog item (raw CHECK Deal_one_catalog_item). Restrict: a linked item cannot be deleted.
-  serviceId         String?         @db.Uuid
-  packageId         String?         @db.Uuid
+  serviceId           String?              @db.Uuid
+  packageId           String?              @db.Uuid
   // No default here: the service fills it from the CURRENCY setting.
-  currency          String          @db.Char(3)
-  billingInterval   BillingInterval @default(ONE_TIME)
-  expectedCloseDate DateTime?       @db.Date
+  currency            String               @db.Char(3)
+  billingInterval     BillingInterval      @default(ONE_TIME)
+  expectedCloseDate   DateTime?            @db.Date
   // Set while the stage is Won or Lost.
-  closedAt          DateTime?       @db.Timestamptz(3)
-  lostReason        DealLostReason?
-  lostNote          String?
-  archivedAt        DateTime?       @db.Timestamptz(3)
-  createdAt         DateTime        @default(now()) @db.Timestamptz(3)
-  updatedAt         DateTime        @updatedAt @db.Timestamptz(3)
+  closedAt            DateTime?            @db.Timestamptz(3)
+  lostReason          DealLostReason?
+  lostNote            String?
+  archivedAt          DateTime?            @db.Timestamptz(3)
+  createdAt           DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime             @updatedAt @db.Timestamptz(3)
 
   company        Company            @relation(fields: [companyId], references: [id], onDelete: Restrict)
   owner          User               @relation("DealOwner", fields: [ownerId], references: [id], onDelete: Restrict)
@@ -953,11 +956,17 @@ enum ReminderSubject {
   FOLLOW_UP_DUE
   QUOTATION_EXPIRY
   QUOTATION_NO_RESPONSE
+  PAYMENT_DUE
+  PAYMENT_OVERDUE
 }
 
 enum ReminderTiming {
   DAY_AT_TIME
   BEFORE_TIME
+  // On a list of days (offsetDaysList) at sendTime.
+  DAYS_AT_TIME
+  // Every working day from offsetDays to the subject's last day.
+  DAILY
 }
 
 enum ReminderChannel {
@@ -970,6 +979,10 @@ enum ReminderRecipientRole {
   REPORTING_MANAGER
   // The deal owner, for quotation subjects.
   OWNER
+  // Everyone whose role sees all billing.
+  ADMINS
+  // Billing contacts, else the primary contact.
+  CLIENT_BILLING_CONTACTS
 }
 
 enum ReminderEventStatus {
@@ -988,6 +1001,9 @@ enum ReminderSkipReason {
   NO_ACCESS
   LATE
   MAIL_OFF
+  NO_DOCUMENT
+  PAYMENT_PROCESSING
+  ALREADY_TODAY
 }
 
 enum NotificationKind {
@@ -997,6 +1013,8 @@ enum NotificationKind {
   QUOTATION_ACCEPTED
   PAYMENT_RECEIVED
   PROFORMA_ATTENTION
+  PAYMENT_DUE
+  PAYMENT_OVERDUE
 }
 
 // CHECK constraints (timing fields, non-empty lists, versions) are raw SQL in the migration.
@@ -1011,6 +1029,8 @@ model ReminderRule {
   sendTime       String?
   // BEFORE_TIME: minutes before the subject's own time.
   minutesBefore  Int?
+  // DAYS_AT_TIME only: the days relative to the due date, 1 to 10 distinct, sorted. offsetDays is null then.
+  offsetDaysList Int[]                   @default([])
   channels       ReminderChannel[]
   recipientRoles ReminderRecipientRole[]
   // DAY_AT_TIME only: one message per person for everything that fires at the same moment.
@@ -1035,39 +1055,49 @@ model ReminderRule {
 // CHECK constraints (exactly one subject link, status vs skipReason/sentAt) and the partial
 // "due" index are raw SQL in the migration.
 model ReminderEvent {
-  id            String              @id @default(uuid()) @db.Uuid
-  companyId     String              @db.Uuid
+  id             String              @id @default(uuid()) @db.Uuid
+  companyId      String              @db.Uuid
   // Null after the rule was deleted.
-  ruleId        String?             @db.Uuid
-  ruleVersion   Int
-  subject       ReminderSubject
+  ruleId         String?             @db.Uuid
+  ruleVersion    Int
+  subject        ReminderSubject
   // Typed subject links, exactly one (CHECK).
-  followUpId    String?             @db.Uuid
-  quotationId   String?             @db.Uuid
-  recipientId   String              @db.Uuid
-  channel       ReminderChannel
-  fireAt        DateTime            @db.Timestamptz(3)
-  status        ReminderEventStatus @default(PENDING)
-  attempts      Int                 @default(0)
+  followUpId     String?             @db.Uuid
+  quotationId    String?             @db.Uuid
+  // Null for an event to a client contact (CHECK: exactly one of recipientId, contactId).
+  recipientId    String?             @db.Uuid
+  // A client contact (CLIENT_BILLING_CONTACTS). Email only (CHECK).
+  contactId      String?             @db.Uuid
+  billingCycleId String?             @db.Uuid
+  // Client emails only: set with the event still PENDING means the outcome is unknown.
+  sendStartedAt  DateTime?           @db.Timestamptz(3)
+  channel        ReminderChannel
+  fireAt         DateTime            @db.Timestamptz(3)
+  status         ReminderEventStatus @default(PENDING)
+  attempts       Int                 @default(0)
   // When the dispatcher may take it next: fireAt at first, then lease and back-off.
-  nextAttemptAt DateTime            @db.Timestamptz(3)
+  nextAttemptAt  DateTime            @db.Timestamptz(3)
   // Grouped rules: recipient + channel + subject + fireAt. Null for single reminders.
-  groupKey      String?
-  dedupeKey     String              @unique
-  skipReason    ReminderSkipReason?
+  groupKey       String?
+  dedupeKey      String              @unique
+  skipReason     ReminderSkipReason?
   // A short code or described error, never an address or name.
-  lastError     String?
-  sentAt        DateTime?           @db.Timestamptz(3)
-  createdAt     DateTime            @default(now()) @db.Timestamptz(3)
-  updatedAt     DateTime            @updatedAt @db.Timestamptz(3)
+  lastError      String?
+  sentAt         DateTime?           @db.Timestamptz(3)
+  createdAt      DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime            @updatedAt @db.Timestamptz(3)
 
-  company   Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  rule      ReminderRule? @relation(fields: [ruleId], references: [id], onDelete: SetNull)
-  followUp  FollowUp?     @relation(fields: [followUpId], references: [id], onDelete: Cascade)
+  company      Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  rule         ReminderRule? @relation(fields: [ruleId], references: [id], onDelete: SetNull)
+  followUp     FollowUp?     @relation(fields: [followUpId], references: [id], onDelete: Cascade)
   // Only drafts are ever deleted, and a draft has no reminders; Cascade is a safety net.
-  quotation Quotation?    @relation(fields: [quotationId], references: [id], onDelete: Cascade)
-  recipient User          @relation("ReminderRecipient", fields: [recipientId], references: [id], onDelete: Restrict)
+  quotation    Quotation?    @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  recipient    User?         @relation("ReminderRecipient", fields: [recipientId], references: [id], onDelete: Restrict)
+  contact      Contact?      @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  billingCycle BillingCycle? @relation(fields: [billingCycleId], references: [id], onDelete: Cascade)
 
+  @@index([billingCycleId, status])
+  @@index([contactId, billingCycleId])
   @@index([followUpId, status])
   @@index([quotationId, status])
   @@index([ruleId, status])
@@ -1673,51 +1703,52 @@ enum PaymentMethod {
 // The CHECKs, the two partial unique indexes (one live first payment per deal, one live proforma per
 // deal and period start) and the triggers are raw SQL in the migration.
 model ProformaInvoice {
-  id              String          @id @default(uuid()) @db.Uuid
-  companyId       String          @db.Uuid
-  dealId          String          @db.Uuid
+  autoPeriodProforma AutoPeriodProforma?
+  id                 String              @id @default(uuid()) @db.Uuid
+  companyId          String              @db.Uuid
+  dealId             String              @db.Uuid
   // The accepted quotation it was made from, if any.
-  quotationId     String?         @db.Uuid
-  number          String
-  status          ProformaStatus  @default(DRAFT)
-  purpose         ProformaPurpose
+  quotationId        String?             @db.Uuid
+  number             String
+  status             ProformaStatus      @default(DRAFT)
+  purpose            ProformaPurpose
   // LATER_PERIOD only (CHECK): the first day and the last day of the period.
-  periodStart     DateTime?       @db.Date
-  periodEnd       DateTime?       @db.Date
-  currency        String          @db.Char(3)
-  billingInterval BillingInterval
-  dueOn           DateTime        @db.Date
-  attentionName   String?
-  note            String?
+  periodStart        DateTime?           @db.Date
+  periodEnd          DateTime?           @db.Date
+  currency           String              @db.Char(3)
+  billingInterval    BillingInterval
+  dueOn              DateTime            @db.Date
+  attentionName      String?
+  note               String?
   // ProformaContent frozen at send. Null while DRAFT.
-  content         Json?
-  vatRate         Decimal         @db.Decimal(5, 2)
-  subtotal        Decimal         @db.Decimal(14, 2)
-  discountTotal   Decimal         @db.Decimal(14, 2)
-  vatAmount       Decimal         @db.Decimal(14, 2)
-  total           Decimal         @db.Decimal(14, 2)
-  pdfStorageKey   String?         @unique
-  htmlStorageKey  String?         @unique
+  content            Json?
+  vatRate            Decimal             @db.Decimal(5, 2)
+  subtotal           Decimal             @db.Decimal(14, 2)
+  discountTotal      Decimal             @db.Decimal(14, 2)
+  vatAmount          Decimal             @db.Decimal(14, 2)
+  total              Decimal             @db.Decimal(14, 2)
+  pdfStorageKey      String?             @unique
+  htmlStorageKey     String?             @unique
   // Null: made by the system.
-  createdById     String?         @db.Uuid
+  createdById        String?             @db.Uuid
   // Send lease: set while the PDF is rendered and the email goes out.
-  sendStartedAt   DateTime?       @db.Timestamptz(3)
-  sentAt          DateTime?       @db.Timestamptz(3)
-  sentById        String?         @db.Uuid
+  sendStartedAt      DateTime?           @db.Timestamptz(3)
+  sentAt             DateTime?           @db.Timestamptz(3)
+  sentById           String?             @db.Uuid
   // false: marked as sent by hand (no email from the app).
-  sentByEmail     Boolean?
-  cancelledAt     DateTime?       @db.Timestamptz(3)
-  cancelledById   String?         @db.Uuid
+  sentByEmail        Boolean?
+  cancelledAt        DateTime?           @db.Timestamptz(3)
+  cancelledById      String?             @db.Uuid
   // Paid by hand (bank transfer etc.). Feature 22 turns these into real payments and drops them.
-  paidOn          DateTime?       @db.Date
-  paidMethod      PaymentMethod?
-  paidReference   String?
-  paidMarkedById  String?         @db.Uuid
-  paidMarkedAt    DateTime?       @db.Timestamptz(3)
+  paidOn             DateTime?           @db.Date
+  paidMethod         PaymentMethod?
+  paidReference      String?
+  paidMarkedById     String?             @db.Uuid
+  paidMarkedAt       DateTime?           @db.Timestamptz(3)
   // The period this proforma bills. Feature 21 sets it on the first-payment proforma; 22 on later periods.
-  billingCycleId  String?         @db.Uuid
-  createdAt       DateTime        @default(now()) @db.Timestamptz(3)
-  updatedAt       DateTime        @updatedAt @db.Timestamptz(3)
+  billingCycleId     String?             @db.Uuid
+  createdAt          DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime            @updatedAt @db.Timestamptz(3)
 
   company        Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
   deal           Deal            @relation(fields: [dealId], references: [id], onDelete: Restrict)
@@ -1822,6 +1853,7 @@ enum AutoProformaStatus {
 }
 
 enum AutoProformaReason {
+  AMOUNT_DIFFERS
   STAFF
   ALREADY_PAID
   ALREADY_SENT
@@ -1862,6 +1894,34 @@ model AutoProforma {
   company   Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
   deal      Deal             @relation(fields: [dealId], references: [id], onDelete: Restrict)
   proforma  ProformaInvoice? @relation(fields: [proformaId], references: [id], onDelete: SetNull)
+
+  @@index([dealId])
+  @@index([companyId])
+  @@index([status, runAfter])
+}
+
+// One automatic later-period proforma per period. Same steps and lease as AutoProforma, keyed by the period.
+// CHECK constraints are raw SQL in the migration.
+model AutoPeriodProforma {
+  billingCycleId String              @id @db.Uuid
+  companyId      String              @db.Uuid
+  dealId         String              @db.Uuid
+  status         AutoProformaStatus  @default(PENDING)
+  reason         AutoProformaReason?
+  proformaId     String?             @unique @db.Uuid
+  attempts       Int                 @default(0)
+  runAfter       DateTime            @db.Timestamptz(3)
+  leaseId        String?             @db.Uuid
+  leasedUntil    DateTime?           @db.Timestamptz(3)
+  emailStartedAt DateTime?           @db.Timestamptz(3)
+  emailedAt      DateTime?           @db.Timestamptz(3)
+  createdAt      DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime            @updatedAt @db.Timestamptz(3)
+
+  billingCycle BillingCycle     @relation(fields: [billingCycleId], references: [id], onDelete: Cascade)
+  company      Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  deal         Deal             @relation(fields: [dealId], references: [id], onDelete: Restrict)
+  proforma     ProformaInvoice? @relation(fields: [proformaId], references: [id], onDelete: SetNull)
 
   @@index([dealId])
   @@index([companyId])
@@ -1934,24 +1994,26 @@ model Engagement {
 // One payable period. Feature 21 writes only the first (sequence 1); feature 22 generates the rest
 // and keeps paidAmount and status from payments (never set by hand).
 model BillingCycle {
-  id           String             @id @default(uuid()) @db.Uuid
-  companyId    String             @db.Uuid
-  engagementId String             @db.Uuid
+  reminderEvents ReminderEvent[]
+  autoProforma   AutoPeriodProforma?
+  id             String              @id @default(uuid()) @db.Uuid
+  companyId      String              @db.Uuid
+  engagementId   String              @db.Uuid
   // 1 for the first period, then 2, 3 ...
-  sequence     Int
-  periodStart  DateTime           @db.Date
+  sequence       Int
+  periodStart    DateTime            @db.Date
   // Null exactly for one-time work.
-  periodEnd    DateTime?          @db.Date
+  periodEnd      DateTime?           @db.Date
   // The first day of the period.
-  dueDate      DateTime           @db.Date
-  currency     String             @db.Char(3)
-  netAmount    Decimal            @db.Decimal(14, 2)
-  vatAmount    Decimal            @db.Decimal(14, 2)
-  amount       Decimal            @db.Decimal(14, 2)
-  paidAmount   Decimal            @default(0) @db.Decimal(14, 2)
-  status       BillingCycleStatus @default(UNPAID)
-  createdAt    DateTime           @default(now()) @db.Timestamptz(3)
-  updatedAt    DateTime           @updatedAt @db.Timestamptz(3)
+  dueDate        DateTime            @db.Date
+  currency       String              @db.Char(3)
+  netAmount      Decimal             @db.Decimal(14, 2)
+  vatAmount      Decimal             @db.Decimal(14, 2)
+  amount         Decimal             @db.Decimal(14, 2)
+  paidAmount     Decimal             @default(0) @db.Decimal(14, 2)
+  status         BillingCycleStatus  @default(UNPAID)
+  createdAt      DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime            @updatedAt @db.Timestamptz(3)
 
   company     Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
   // Cascade only matters when a setup still waiting for its first payment is cancelled.

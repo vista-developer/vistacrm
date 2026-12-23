@@ -74,6 +74,41 @@ export const DEFAULT_QUOTATION_REMINDER_RULES = [
 ] as const;
 
 /**
+ * The default payment reminders (plan 23). Same four rows migration 20261225090100 inserts for existing
+ * companies: the client schedule, then the owner, the owner with admins, and the manager.
+ */
+export const DEFAULT_PAYMENT_REMINDER_RULES = [
+  {
+    subject: 'PAYMENT_DUE',
+    offsetDaysList: [0, 3, 7],
+    sendTime: '09:00',
+    channels: ['EMAIL'],
+    recipientRoles: ['CLIENT_BILLING_CONTACTS'],
+  },
+  {
+    subject: 'PAYMENT_DUE',
+    offsetDaysList: [0],
+    sendTime: '08:30',
+    channels: ['IN_APP'],
+    recipientRoles: ['OWNER'],
+  },
+  {
+    subject: 'PAYMENT_OVERDUE',
+    offsetDaysList: [3],
+    sendTime: '08:30',
+    channels: ['IN_APP', 'EMAIL'],
+    recipientRoles: ['OWNER', 'ADMINS'],
+  },
+  {
+    subject: 'PAYMENT_OVERDUE',
+    offsetDaysList: [7],
+    sendTime: '08:30',
+    channels: ['IN_APP', 'EMAIL'],
+    recipientRoles: ['REPORTING_MANAGER'],
+  },
+] as const;
+
+/**
  * Runs inside the caller transaction, for a company the seed has just created only. An existing
  * company already got these from the migrations, and a default an admin deleted must stay deleted.
  * Each subject is seeded only when it has no rule yet.
@@ -127,6 +162,27 @@ export async function seedReminderRules(
       },
     });
     created += 1;
+  }
+  const payments = await tx.reminderRule.count({
+    where: { companyId, subject: { in: ['PAYMENT_DUE', 'PAYMENT_OVERDUE'] } },
+  });
+  if (payments === 0) {
+    const result = await tx.reminderRule.createMany({
+      data: DEFAULT_PAYMENT_REMINDER_RULES.map((r) => ({
+        companyId,
+        subject: r.subject,
+        timing: 'DAYS_AT_TIME' as const,
+        offsetDays: null,
+        offsetDaysList: [...r.offsetDaysList],
+        sendTime: r.sendTime,
+        minutesBefore: null,
+        channels: [...r.channels],
+        recipientRoles: [...r.recipientRoles],
+        grouped: true,
+        isActive: true,
+      })),
+    });
+    created += result.count;
   }
   return { created };
 }

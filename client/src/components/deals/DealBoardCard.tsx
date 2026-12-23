@@ -148,7 +148,7 @@ export function DealBoardCardPreview({
   return (
     <div
       style={{ width }}
-      className={cn(CARD, "cursor-grabbing shadow-lg ring-ring/60")}
+      className={cn(CARD, "cursor-grabbing shadow-sm ring-ring/60")}
     >
       <CardBody
         deal={deal}

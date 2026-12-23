@@ -22,6 +22,7 @@ import {
   VersionDto,
 } from './dto/reminder-rule-fields.dto';
 import { ReminderRulesService } from './reminder-rules.service';
+import type { ReminderSubjectFacts } from './reminder.types';
 import type { ReminderRuleItem } from './reminders.types';
 
 @Controller('reminder-rules')
@@ -35,6 +36,13 @@ export class ReminderRulesController {
     @Query() query: ListReminderRulesDto,
   ): Promise<Paginated<ReminderRuleItem>> {
     return this.rules.list(user, query);
+  }
+
+  /** What each subject's dialogs may offer: timings, roles and day ranges. */
+  @Get('subjects')
+  @RequirePermission(PermissionModule.REMINDERS, 'view')
+  subjects(): ReminderSubjectFacts[] {
+    return this.rules.subjects();
   }
 
   @Post()

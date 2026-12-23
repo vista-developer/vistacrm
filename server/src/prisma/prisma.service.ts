@@ -17,13 +17,30 @@ export class PrismaService
 
   constructor() {
     super({
-      adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
+      // The adapter sends dates without an offset, so the session must be UTC whatever the
+      // database default is (a local Postgres defaults to the machine time zone).
+      adapter: new PrismaPg({
+        connectionString: process.env.DATABASE_URL,
+        options: '-c TimeZone=UTC',
+      }),
       transactionOptions: { ...DEFAULT_TX_OPTIONS },
     });
   }
 
   async onModuleInit(): Promise<void> {
     await this.$connect();
+    try {
+      const [row] = await this.$queryRaw<{ TimeZone: string }[]>`SHOW TimeZone`;
+      if (row?.TimeZone !== 'UTC') {
+        this.logger.error(
+          `[prisma:onModuleInit] session time zone is ${row?.TimeZone ?? 'unknown'}, not UTC; timestamps may shift`,
+        );
+      }
+    } catch (error) {
+      this.logger.error(
+        `[prisma:onModuleInit] time zone check failed: ${error instanceof Error ? error.message : 'unknown'}`,
+      );
+    }
   }
 
   async onModuleDestroy(): Promise<void> {

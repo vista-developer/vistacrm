@@ -80,7 +80,7 @@ export function TeamsManagement() {
         <PermissionGate module="USERS" action="create">
           <Button
             type="button"
-            className="ms-auto"
+            className="ms-auto max-md:h-11"
             onClick={() => setDialog({ kind: "create" })}
           >
             <HugeiconsIcon

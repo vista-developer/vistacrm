@@ -1212,22 +1212,38 @@ export type FollowUpPlanSettings = {
 export type ReminderSubject =
   | "FOLLOW_UP_DUE"
   | "QUOTATION_EXPIRY"
-  | "QUOTATION_NO_RESPONSE";
-export type ReminderTiming = "DAY_AT_TIME" | "BEFORE_TIME";
+  | "QUOTATION_NO_RESPONSE"
+  | "PAYMENT_DUE"
+  | "PAYMENT_OVERDUE";
+export type ReminderTiming =
+  | "DAY_AT_TIME"
+  | "BEFORE_TIME"
+  | "DAYS_AT_TIME"
+  | "DAILY";
 export type ReminderChannel = "IN_APP" | "EMAIL";
-export type ReminderRecipientRole = "ASSIGNEE" | "OWNER" | "REPORTING_MANAGER";
+export type ReminderRecipientRole =
+  | "ASSIGNEE"
+  | "OWNER"
+  | "REPORTING_MANAGER"
+  | "ADMINS"
+  | "CLIENT_BILLING_CONTACTS";
 export type NotificationKind =
   | "FOLLOW_UP_DUE"
   | "QUOTATION_EXPIRY"
   | "QUOTATION_NO_RESPONSE"
   | "QUOTATION_ACCEPTED"
-  | "PAYMENT_RECEIVED";
+  | "PAYMENT_RECEIVED"
+  | "PAYMENT_DUE"
+  | "PAYMENT_OVERDUE";
 
 export type ReminderRuleItem = {
   id: string;
   subject: ReminderSubject;
   timing: ReminderTiming;
+  /** The only day of DAY_AT_TIME; the first day of DAILY. Null for the other timings. */
   offsetDays: number | null;
+  /** The days of DAYS_AT_TIME, sorted, relative to the due date (negative: before). Empty otherwise. */
+  offsetDaysList: number[];
   /** "HH:mm", company time. */
   sendTime: string | null;
   minutesBefore: number | null;
@@ -1236,6 +1252,8 @@ export type ReminderRuleItem = {
   grouped: boolean;
   isActive: boolean;
   isDefault: boolean;
+  /** The one rule that reminds the client's billing contacts. */
+  isClientSchedule: boolean;
   version: number;
   updatedAt: string;
   /** Both are REMINDERS configure. */
@@ -1252,6 +1270,7 @@ export type CreateReminderRuleRequest = {
   subject: ReminderSubject;
   timing: ReminderTiming;
   offsetDays?: number;
+  offsetDaysList?: number[];
   sendTime?: string;
   minutesBefore?: number;
   channels: ReminderChannel[];
@@ -1266,6 +1285,7 @@ export type UpdateReminderRuleRequest = {
   version: number;
   timing?: ReminderTiming;
   offsetDays?: number;
+  offsetDaysList?: number[];
   sendTime?: string;
   minutesBefore?: number;
   channels?: ReminderChannel[];
@@ -1275,6 +1295,44 @@ export type UpdateReminderRuleRequest = {
 };
 
 export type DeleteReminderRuleRequest = { id: string; version: number };
+
+/** What a kind of reminder accepts; the dialogs offer only this. */
+export type ReminderSubjectFacts = {
+  subject: ReminderSubject;
+  timings: ReminderTiming[];
+  /** Staff roles, in display order. */
+  recipientRoles: ReminderRecipientRole[];
+  hasOwnTime: boolean;
+  staffDays: { min: number; max: number };
+  /** Null: this kind has no client schedule. */
+  clientDays: { min: number; max: number } | null;
+};
+
+export type PeriodProformaSettings = {
+  auto: boolean;
+  daysBefore: number;
+  /** "HH:mm", company time. */
+  sendTime: string;
+  updatedAt: string | null;
+};
+
+export type SavePeriodProformaSettingsRequest = {
+  auto: boolean;
+  daysBefore: number;
+  sendTime: string;
+  updatedAt: string | null;
+};
+
+export type ClientEmailRow = {
+  kind: "PROFORMA" | "DUE" | "OVERDUE";
+  state: "PLANNED" | "SENT" | "SKIPPED" | "NOT_DELIVERED";
+  /** The time it was or will be sent. */
+  at: string;
+  /** How many contacts. Names are never listed. */
+  contacts: number;
+  /** Staff words: "Paid before the reminder", "No proforma was sent". */
+  note: string | null;
+};
 
 export type NotificationItem = {
   id: string;
@@ -2635,6 +2693,11 @@ export type BillingCycleDetail = BillingCycleRow & {
   proformaBlocksCard: boolean;
   /** A live proforma asks other figures than this period and is not joined. */
   proformaDiffers: { number: string } | null;
+  /** Newest first. */
+  clientEmails: ClientEmailRow[];
+  automaticProforma: AutoProformaView | null;
+  /** YYYY-MM-DD: the day payment reminders count from. */
+  reminderDueDate: string;
 };
 
 export type WaitingPayment = {

@@ -6,6 +6,7 @@ import { Archive02Icon, MoreHorizontalIcon } from "@hugeicons/core-free-icons";
 import { ContentSurface } from "@/components/layout/ContentSurface";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -125,6 +126,7 @@ export function LeadHeader({
               Convert lead
             </Button>
           )}
+          <ButtonGroup>
           {actions.edit && (
             <Button
               type="button"
@@ -145,7 +147,7 @@ export function LeadHeader({
                 render={
                   <Button
                     type="button"
-                    variant="ghost"
+                    variant="outline"
                     size="icon-sm"
                     aria-label="Lead options"
                   />
@@ -185,13 +187,14 @@ export function LeadHeader({
               </DropdownMenuContent>
             </DropdownMenu>
           )}
+          </ButtonGroup>
         </div>
       </div>
       {lead.conversion &&
         (lead.conversion.account ||
           lead.conversion.contact ||
           lead.conversion.deal) && (
-          <div className="flex min-w-0 flex-wrap items-center gap-2 border-t border-border/60 pt-3 text-sm">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 pt-1 text-sm">
             {lead.conversion.account && (
               <Button
                 variant="outline"

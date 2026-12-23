@@ -28,6 +28,14 @@ export type QuotationSettingsRead = {
   updatedAt: string | null;
 };
 
+/** The PERIOD_PROFORMAS setting as the settings page reads it (plan 23, 4.3). */
+export type PeriodProformaSettingsRead = {
+  auto: boolean;
+  daysBefore: number;
+  sendTime: string;
+  updatedAt: string | null;
+};
+
 /** The PROFORMAS setting as the settings page reads it (plan 20, 4.5), before the number preview. */
 export type ProformaSettingsRead = {
   prefix: string;

@@ -235,6 +235,21 @@ export const REMINDER_MINUTES_BEFORE = [5, 10, 15, 30, 60, 120] as const;
 export const REMINDER_DIGEST_LINES = 5;
 export const REMINDER_EMAIL_LINES = 20;
 export const REMINDER_LAST_ERROR_MAX_LENGTH = 200;
+/** Payment reminders and automatic later-period proformas (plan 23, 5.15). */
+export const PAYMENT_REMINDER_LAST_DAY = 30;
+export const REMINDER_DAYS_LIST_MAX = 10;
+export const REMINDER_CLIENT_CONTACTS_MAX = 10;
+export const REMINDER_ADMINS_MAX = 50;
+export const CLIENT_EMAIL_HISTORY_MAX = 20;
+export const PERIOD_PROFORMA_DAYS_MAX = 30;
+export const PERIOD_PROFORMA_DEFAULTS = {
+  auto: true,
+  daysBefore: 7,
+  sendTime: '09:00',
+} as const;
+export const AUTO_PERIOD_PROFORMA_FIRST_RUN_MS = 25_000;
+export const AUTO_PERIOD_PROFORMA_INTERVAL_MS = 60_000;
+export const AUTO_PERIOD_PROFORMA_BATCH = 5;
 export const NOTIFICATION_TITLE_MAX_LENGTH = 200;
 export const NOTIFICATION_BODY_MAX_LENGTH = 1000;
 export const NOTIFICATION_LIST_DEFAULT_LIMIT = 20;

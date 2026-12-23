@@ -8,7 +8,7 @@ export function ContentSurface({
   return (
     <section
       className={cn(
-        "rounded-2xl bg-card text-card-foreground p-4 ring-1 ring-foreground/10 sm:p-6",
+        "rounded-2xl bg-card text-card-foreground p-4 ring-1 ring-foreground/5 sm:p-6",
         className,
       )}
       {...props}

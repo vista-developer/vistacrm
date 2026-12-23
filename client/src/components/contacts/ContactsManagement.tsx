@@ -220,7 +220,7 @@ export function ContactsManagement() {
                   <Button
                     type="button"
                     size="sm"
-                    className="max-md:h-9"
+                    className="max-md:h-11"
                     onClick={() => formDialog.show({})}
                   >
                     <HugeiconsIcon

@@ -526,7 +526,7 @@ function LineRow({
         style={style}
         className={cn(
           "grid gap-3 rounded-xl border border-border bg-card p-3",
-          isDragging && "relative z-10 bg-muted shadow-md",
+          isDragging && "relative z-10 bg-muted shadow-sm",
         )}
       >
         <div className="flex items-start gap-1">
@@ -566,7 +566,7 @@ function LineRow({
       style={style}
       className={cn(
         "border-border/60 align-top hover:bg-muted/40",
-        isDragging && "relative z-10 bg-muted shadow-md",
+        isDragging && "relative z-10 bg-muted shadow-sm",
       )}
     >
       <TableCell className="w-10 py-2.5 pe-0">{handle}</TableCell>

@@ -405,7 +405,7 @@ export function FollowUpPlanForm({
         ) : null}
       </div>
 
-      <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2 border-t pt-6">
+      <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2 pt-4">
         <p className="text-sm text-muted-foreground">
           Plans already running keep their dates.
         </p>

@@ -22,12 +22,15 @@ export function ReminderRuleRow({
   onToggle,
   onEdit,
   onDelete,
+  editLabel = "Edit",
 }: {
   rule: ReminderRuleItem;
   busy: boolean;
   onToggle: (rule: ReminderRuleItem, isActive: boolean) => void;
   onEdit: (rule: ReminderRuleItem) => void;
   onDelete: (rule: ReminderRuleItem) => void;
+  /** The menu word for changing it ("Change" for the client schedule). */
+  editLabel?: string;
 }) {
   const text = describeRule(rule);
   const showMenu = rule.actions.edit || rule.actions.delete;
@@ -66,7 +69,7 @@ export function ReminderRuleRow({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-40">
             {rule.actions.edit ? (
-              <DropdownMenuItem onClick={() => onEdit(rule)}>Edit</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => onEdit(rule)}>{editLabel}</DropdownMenuItem>
             ) : null}
             {rule.actions.delete ? (
               <>

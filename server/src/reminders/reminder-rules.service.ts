@@ -19,6 +19,7 @@ import {
   isDeadlock,
   isForeignKeyViolation,
   lockCompany,
+  p2002Targets,
 } from '../common/db-helpers';
 import { describeError } from '../common/errors/describe-error';
 import { fieldError } from '../common/errors/field-error';
@@ -34,13 +35,17 @@ import type {
 } from './dto/reminder-rule-fields.dto';
 import {
   assertRuleFields,
+  isClientSchedule,
   isSameReminder,
+  MSG_CLIENT_SECOND,
   MSG_SUBJECT_UNAVAILABLE,
+  subjectFactsOf,
   orderedChannels,
   orderedRoles,
   type RuleFields,
 } from './reminder-rule-checks';
 import { ReminderRegistry } from './reminder.registry';
+import type { ReminderSubjectFacts } from './reminder.types';
 import type { ReminderRuleItem } from './reminders.types';
 
 export const MSG_RULE_NOT_FOUND = 'Reminder not found';
@@ -59,6 +64,7 @@ const SELECT = {
   offsetDays: true,
   sendTime: true,
   minutesBefore: true,
+  offsetDaysList: true,
   channels: true,
   recipientRoles: true,
   grouped: true,
@@ -76,6 +82,7 @@ const AUDITED_FIELDS = [
   'offsetDays',
   'sendTime',
   'minutesBefore',
+  'offsetDaysList',
   'channels',
   'recipientRoles',
   'grouped',
@@ -83,12 +90,17 @@ const AUDITED_FIELDS = [
 ] as const;
 type AuditedField = (typeof AUDITED_FIELDS)[number];
 
+function sortedDays(days: readonly number[]): number[] {
+  return [...days].sort((a, b) => a - b);
+}
+
 function fieldsOf(row: Row): RuleFields {
   return {
     timing: row.timing,
     offsetDays: row.offsetDays,
     sendTime: row.sendTime,
     minutesBefore: row.minutesBefore,
+    offsetDaysList: sortedDays(row.offsetDaysList),
     channels: orderedChannels(row.channels),
     recipientRoles: orderedRoles(row.recipientRoles),
     grouped: row.grouped,
@@ -116,6 +128,7 @@ function compareRules(a: Row, b: Row): number {
     text(a.subject, b.subject) ||
     rank(a) - rank(b) ||
     num(a.offsetDays, b.offsetDays) ||
+    num(a.offsetDaysList[0] ?? null, b.offsetDaysList[0] ?? null) ||
     text(a.sendTime ?? '', b.sendTime ?? '') ||
     num(a.minutesBefore, b.minutesBefore) ||
     text(a.id, b.id)
@@ -166,6 +179,16 @@ export class ReminderRulesService {
     }
   }
 
+  /** What each subject's dialog may offer (plan 23, 4.1). Nothing company-specific. */
+  subjects(): ReminderSubjectFacts[] {
+    return this.registry
+      .all()
+      .map((resolver) => subjectFactsOf(resolver))
+      .sort((a, b) =>
+        a.subject < b.subject ? -1 : a.subject > b.subject ? 1 : 0,
+      );
+  }
+
   async create(
     user: AuthUser,
     dto: CreateReminderRuleDto,
@@ -179,12 +202,13 @@ export class ReminderRulesService {
       offsetDays: dto.offsetDays ?? null,
       sendTime: dto.sendTime ?? null,
       minutesBefore: dto.minutesBefore ?? null,
+      offsetDaysList: sortedDays(dto.offsetDaysList ?? []),
       channels: orderedChannels(dto.channels),
       recipientRoles: orderedRoles(dto.recipientRoles),
       grouped: dto.grouped,
       isActive: dto.isActive,
     };
-    assertRuleFields(fields, dto, resolver);
+    assertRuleFields(fields, dto, subjectFactsOf(resolver));
     try {
       const row = await this.write(user, async (tx) => {
         await lockCompany(tx, `${user.companyId}:reminder-rules`);
@@ -197,6 +221,13 @@ export class ReminderRulesService {
         }
         if (same.some((other) => isSameReminder(fieldsOf(other), fields))) {
           throw new ConflictException(MSG_RULE_DUPLICATE);
+        }
+        // One client schedule per company (the unique index is the backstop).
+        if (
+          isClientSchedule(fields) &&
+          same.some((other) => isClientSchedule(other))
+        ) {
+          throw new ConflictException(MSG_CLIENT_SECOND);
         }
         const created = await tx.reminderRule.create({
           data: {
@@ -233,6 +264,7 @@ export class ReminderRulesService {
       dto.offsetDays,
       dto.sendTime,
       dto.minutesBefore,
+      dto.offsetDaysList,
       dto.channels,
       dto.recipientRoles,
       dto.grouped,
@@ -255,12 +287,24 @@ export class ReminderRulesService {
         const stored = fieldsOf(existing);
         const timing = dto.timing ?? stored.timing;
         const switched = timing !== stored.timing;
+        const keepsDay =
+          !switched ||
+          (timing !== 'BEFORE_TIME' &&
+            timing !== 'DAYS_AT_TIME' &&
+            stored.timing !== 'BEFORE_TIME' &&
+            stored.timing !== 'DAYS_AT_TIME');
+        const keepsTime =
+          !switched ||
+          (timing !== 'BEFORE_TIME' && stored.timing !== 'BEFORE_TIME');
         const merged: RuleFields = {
           timing,
-          offsetDays: dto.offsetDays ?? (switched ? null : stored.offsetDays),
-          sendTime: dto.sendTime ?? (switched ? null : stored.sendTime),
+          offsetDays: dto.offsetDays ?? (keepsDay ? stored.offsetDays : null),
+          sendTime: dto.sendTime ?? (keepsTime ? stored.sendTime : null),
           minutesBefore:
             dto.minutesBefore ?? (switched ? null : stored.minutesBefore),
+          offsetDaysList: sortedDays(
+            dto.offsetDaysList ?? (switched ? [] : stored.offsetDaysList),
+          ),
           channels: orderedChannels(dto.channels ?? stored.channels),
           recipientRoles: orderedRoles(
             dto.recipientRoles ?? stored.recipientRoles,
@@ -270,7 +314,7 @@ export class ReminderRulesService {
             dto.grouped ?? (timing === 'BEFORE_TIME' ? false : stored.grouped),
           isActive: dto.isActive ?? stored.isActive,
         };
-        assertRuleFields(merged, dto, resolver);
+        assertRuleFields(merged, dto, subjectFactsOf(resolver));
 
         const before: Partial<ReminderRuleValues> = {};
         const after: Partial<ReminderRuleValues> = {};
@@ -293,6 +337,12 @@ export class ReminderRulesService {
         });
         if (others.some((other) => isSameReminder(fieldsOf(other), merged))) {
           throw new ConflictException(MSG_RULE_DUPLICATE);
+        }
+        if (
+          isClientSchedule(merged) &&
+          others.some((other) => isClientSchedule(other))
+        ) {
+          throw new ConflictException(MSG_CLIENT_SECOND);
         }
 
         const row = await tx.reminderRule.update({
@@ -363,6 +413,9 @@ export class ReminderRulesService {
         break;
       case 'minutesBefore':
         target.minutesBefore = source.minutesBefore;
+        break;
+      case 'offsetDaysList':
+        target.offsetDaysList = [...source.offsetDaysList];
         break;
       case 'channels':
         target.channels = [...source.channels];
@@ -452,10 +505,12 @@ export class ReminderRulesService {
       offsetDays: row.offsetDays,
       sendTime: row.sendTime,
       minutesBefore: row.minutesBefore,
+      offsetDaysList: sortedDays(row.offsetDaysList),
       channels: orderedChannels(row.channels),
       recipientRoles: orderedRoles(row.recipientRoles),
       grouped: row.grouped,
       isActive: row.isActive,
+      isClientSchedule: isClientSchedule(row),
       isDefault: row.createdById === null,
       version: row.version,
       updatedAt: row.updatedAt.toISOString(),
@@ -469,11 +524,14 @@ export class ReminderRulesService {
     fallbackMessage: string,
   ): HttpException {
     if (error instanceof HttpException) return error;
-    if (
-      hasCode(error, 'P2002') ||
-      isForeignKeyViolation(error) ||
-      isDeadlock(error)
-    ) {
+    if (hasCode(error, 'P2002')) {
+      // The only unique index a rule can trip is the one client schedule.
+      this.logger.warn(
+        `[reminders:${method}] conflict ${p2002Targets(error).join(',')}`,
+      );
+      return new ConflictException(MSG_CLIENT_SECOND);
+    }
+    if (isForeignKeyViolation(error) || isDeadlock(error)) {
       this.logger.warn(`[reminders:${method}] conflict`);
       return new ConflictException(MSG_RULE_CHANGED);
     }

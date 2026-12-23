@@ -109,7 +109,7 @@ export function TemplateSectionRow({
       style={style}
       className={cn(
         "rounded-md border bg-card",
-        isDragging && "z-10 shadow-md",
+        isDragging && "z-10 shadow-sm",
       )}
     >
       <Collapsible open={open} onOpenChange={onOpenChange}>
@@ -261,7 +261,7 @@ export function TemplateSectionRow({
 
         {hasText ? (
           <CollapsibleContent>
-            <div className="grid gap-4 border-t p-3">
+            <div className="grid gap-4 p-3">
               <div className="flex items-center gap-2">
                 <Checkbox
                   id={`${uid}-noheading`}

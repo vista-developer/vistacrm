@@ -18,10 +18,14 @@ import {
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProformasService } from '../proformas/proformas.service';
+import { ReminderHistoryService } from '../reminders/reminder-history.service';
+import { PeriodDocumentRegistry } from '../sales-documents/period-document.registry';
 import type { CycleProforma } from '../proformas/proformas.types';
 import { dateOnly, toDate } from '../sales-documents/dates';
 import type { ListBillingCyclesDto } from './dto/list-billing-cycles.dto';
+import { clientEmailRows } from './client-email-rows';
 import { isOverdue, outstandingOf } from './cycle-rules';
+import { laterDay } from './payment-reminder-text';
 import { fixed } from './engagement-views';
 import type {
   BillingCycleDetail,
@@ -148,6 +152,8 @@ export class BillingCyclesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly proformas: ProformasService,
+    private readonly periodDocuments: PeriodDocumentRegistry,
+    private readonly history: ReminderHistoryService,
   ) {}
 
   async list(
@@ -514,6 +520,32 @@ export class BillingCyclesService {
         differs = { number: facts.live.number };
       }
     }
+    // The client's side of the period (plan 23, 4.3): what was sent, what is planned.
+    const document =
+      (await this.periodDocuments.forPeriods(user.companyId, [row.id])).get(
+        row.id,
+      ) ?? null;
+    const reminderDueDate = laterDay(
+      dateOnly(row.dueDate),
+      document?.dueOn ?? null,
+    );
+    const clientEmails = clientEmailRows({
+      proforma:
+        document === null
+          ? null
+          : {
+              sentAt: document.sentAt,
+              contactCount: document.contactCount,
+              linkUrl: document.linkUrl,
+            },
+      history: await this.history.forBillingCycle(user.companyId, row.id),
+      dueDay: reminderDueDate,
+      timeZone: user.company.timezone,
+    });
+    const automaticProforma = await this.proformas.periodAutomatic(
+      user.companyId,
+      row.id,
+    );
     const taxInvoiceList: TaxInvoiceView[] = row.taxInvoices.map((invoice) => ({
       id: invoice.id,
       invoiceNumber: invoice.invoiceNumber,
@@ -574,6 +606,9 @@ export class BillingCyclesService {
       },
       proformaBlocksCard: livePayments.length > 0,
       proformaDiffers: differs,
+      clientEmails,
+      automaticProforma,
+      reminderDueDate,
     };
   }
 

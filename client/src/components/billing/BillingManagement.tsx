@@ -100,7 +100,14 @@ export function BillingManagement() {
     300,
   );
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [openCycle, setOpenCycle] = useState<string | null>(null);
+  // A period opens from a row, or from a link such as /billing?cycle={id} (the reminder message).
+  const cycleParam = searchParams.get("cycle");
+  const [openCycle, setOpenCycle] = useState<string | null>(cycleParam);
+  const [prevCycleParam, setPrevCycleParam] = useState(cycleParam);
+  if (prevCycleParam !== cycleParam) {
+    setPrevCycleParam(cycleParam);
+    if (cycleParam) setOpenCycle(cycleParam);
+  }
 
   // Sync the box from the URL on Back/Forward (not while the user is typing).
   const [prevUrlSearch, setPrevUrlSearch] = useState(urlSearch);
@@ -318,7 +325,14 @@ export function BillingManagement() {
       />
       <WaitingPaymentsAlert />
       {content}
-      <BillingCycleSheet cycleId={openCycle} onClose={() => setOpenCycle(null)} />
+      <BillingCycleSheet
+        cycleId={openCycle}
+        onClose={() => {
+          setOpenCycle(null);
+          // Take the link out of the address so Back and a refresh do not open it again.
+          if (cycleParam) setParams({ cycle: null, page: page > 1 ? String(page) : null });
+        }}
+      />
     </ListPageLayout>
   );
 }

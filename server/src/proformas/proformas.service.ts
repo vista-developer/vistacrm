@@ -55,7 +55,9 @@ import { auditLine, storedLine } from '../sales-documents/sales-lines';
 import { SalesLinesService } from '../sales-documents/sales-lines.service';
 import { readStoredFile } from '../sales-documents/stored-read';
 import type { QuotationTotalsView } from '../quotations/quotations.types';
+import type { SavePeriodProformaSettingsDto } from '../settings/dto/period-proforma-settings.dto';
 import type { SaveProformaSettingsDto } from '../settings/dto/proforma-settings.dto';
+import type { PeriodProformaSettingsRead } from '../settings/settings.types';
 import { SettingsService } from '../settings/settings.service';
 import {
   STORAGE_PROVIDER,
@@ -69,6 +71,7 @@ import type {
   UpdateProformaDto,
   UpdateProformaLinkDto,
 } from './dto/proforma-fields.dto';
+import { autoView, type AutoProformaViewData } from './auto-proforma-rules';
 import { takeOverJob } from './auto-proforma-takeover';
 import { actorOf } from './proforma-actor';
 import {
@@ -624,6 +627,25 @@ export class ProformasService implements OnModuleInit {
       );
     } catch (error) {
       throw this.fail('saveSettings', error, MSG_SETTINGS_FAILED);
+    }
+  }
+
+  async getPeriodSettings(user: AuthUser): Promise<PeriodProformaSettingsRead> {
+    try {
+      return await this.settings.getPeriodProformaSettings(user);
+    } catch (error) {
+      throw this.fail('getPeriodSettings', error, MSG_SETTINGS_FAILED);
+    }
+  }
+
+  async savePeriodSettings(
+    user: AuthUser,
+    dto: SavePeriodProformaSettingsDto,
+  ): Promise<PeriodProformaSettingsRead> {
+    try {
+      return await this.settings.savePeriodProformaSettings(user, dto);
+    } catch (error) {
+      throw this.fail('savePeriodSettings', error, MSG_SETTINGS_FAILED);
     }
   }
 
@@ -1414,6 +1436,27 @@ export class ProformasService implements OnModuleInit {
       data: { billingCycleId: cycle.id },
     });
     return written.count === 1 ? found.id : null;
+  }
+
+  /**
+   * The automatic later-period job of one period, as the period sheet shows
+   * it (plan 23, 4.3). The caller has proved the reader may see the period.
+   */
+  async periodAutomatic(
+    companyId: string,
+    billingCycleId: string,
+  ): Promise<AutoProformaViewData | null> {
+    const row = await this.prisma.autoPeriodProforma.findFirst({
+      where: { billingCycleId, companyId },
+      select: {
+        status: true,
+        reason: true,
+        emailedAt: true,
+        proforma: { select: { status: true } },
+      },
+    });
+    if (row === null) return null;
+    return autoView(row, { hasDraft: row.proforma?.status === 'DRAFT' });
   }
 
   /**

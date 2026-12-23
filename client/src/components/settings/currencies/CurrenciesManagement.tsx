@@ -85,7 +85,7 @@ export function CurrenciesManagement() {
             <Button
               type="button"
               size="sm"
-              className="max-md:h-9"
+              className="max-md:h-11"
               disabled={view.available.length === 0}
               onClick={() => addDialog.show(true)}
             >

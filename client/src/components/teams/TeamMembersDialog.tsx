@@ -52,7 +52,7 @@ export function TeamMembersDialog({
             aria-label="Loading members"
             className="flex flex-col gap-2"
           >
-            <Skeleton className="h-9 w-full" />
+            <Skeleton className="h-10 w-full" />
             <Skeleton className="h-10 w-full" />
             <Skeleton className="h-10 w-full" />
           </div>

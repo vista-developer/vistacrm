@@ -18,11 +18,19 @@ export type RuleSpec = {
   offsetDays: number | null;
   sendTime: string | null;
   minutesBefore: number | null;
+  /** DAYS_AT_TIME: the days, sorted. Empty for the other timings. */
+  offsetDaysList: number[];
   channels: ReminderChannel[];
   recipientRoles: ReminderRecipientRole[];
   grouped: boolean;
   isActive: boolean;
 };
+
+/** Who a rule is for: staff (a user) or the client's contacts (plan 23, 5.9). */
+export type RoleKind = 'STAFF' | 'CLIENT';
+
+/** The first and last day (relative to the due date) a rule of one kind may use. */
+export type DayRange = { min: number; max: number };
 
 /** What planning needs to know about one subject. */
 export type PlanFacts = {
@@ -31,7 +39,11 @@ export type PlanFacts = {
   dueAt: Date;
   /** FOLLOW_UP_DUE: not all day. */
   hasTime: boolean;
-  recipients: Partial<Record<ReminderRecipientRole, string>>;
+  /**
+   * Who each role resolves to: user ids, except for the client roles, which
+   * give contact ids (plan 23, 5.2).
+   */
+  recipients: Partial<Record<ReminderRecipientRole, readonly string[]>>;
 };
 
 /** The event as the send-time check sees it. */
@@ -41,7 +53,10 @@ export type EventRef = {
   subject: ReminderSubject;
   subjectId: string;
   rule: RuleSpec;
-  recipientId: string;
+  /** Null for an event to a client contact. */
+  recipientId: string | null;
+  /** The client contact, for client events. */
+  contactId?: string | null;
   channel: ReminderChannel;
   fireAt: Date;
 };
@@ -69,6 +84,8 @@ export type CheckedItem = {
   assignee: { id: string; name: string };
   /** An app path to the subject when the recipient may open it, or null. */
   link: string | null;
+  /** Payment subjects: where the due date is against today (plan 23, 5.6). */
+  phase?: 'BEFORE' | 'TODAY' | 'OVERDUE';
 };
 
 export type CheckResult =
@@ -84,13 +101,91 @@ export type ReminderMessage = {
 
 export type ChangedSubject = { id: string; changedAt: Date };
 
+/** A client contact as a reminder recipient (plan 23, 5.1). No user scope: the system acts. */
+export type ContactRecipient = {
+  id: string;
+  companyId: string;
+  accountId: string | null;
+  name: string;
+  email: string | null;
+  isBillingContact: boolean;
+  isPrimary: boolean;
+  archived: boolean;
+};
+
+/** One period in a client email (plan 23, 5.6). Money is already formatted. */
+export type ClientReminderBlock = {
+  /** The kind comes from the due date and today (the client is never written to before the due day). */
+  kind: 'DUE' | 'OVERDUE';
+  proformaNumber: string;
+  period: string;
+  /** "12 Jan 2027". */
+  dueDate: string;
+  /** What is still to pay, with the currency. */
+  amount: string;
+  /** Set when the period is part paid: the total with the currency. */
+  total: string | null;
+  link: string;
+  /** The link takes a card payment: "View and pay", else "View proforma". */
+  canPay: boolean;
+  bank: {
+    accountName: string;
+    bankName: string;
+    iban: string;
+    swift: string | null;
+  } | null;
+};
+
+/** What one client email says. The template turns it into a subject, text and HTML. */
+export type ClientReminderMessage = {
+  company: string;
+  replyTo: string | null;
+  blocks: ClientReminderBlock[];
+};
+
+/** One checked client item, worded at send time (plan 23, 5.6). */
+export type ClientCheckedItem = {
+  eventId: string;
+  sortKey: number;
+  block: ClientReminderBlock;
+  /** The deal owner when active, for reply-to. */
+  owner: { id: string; email: string } | null;
+  company: string;
+  /** The company profile email, for reply-to when the owners differ. */
+  companyEmail: string | null;
+};
+
+export type ClientCheckResult =
+  | { ok: true; item: ClientCheckedItem }
+  | { ok: false; reason: ReminderSkipReason };
+
+/** What the rule dialogs may offer for one subject (plan 23, 4.3). */
+export type ReminderSubjectFacts = {
+  subject: ReminderSubject;
+  timings: ReminderTiming[];
+  recipientRoles: ReminderRecipientRole[];
+  hasOwnTime: boolean;
+  staffDays: DayRange;
+  clientDays: DayRange | null;
+};
+
 /** One resolver per subject; it owns every read of the subject's tables. */
 export interface ReminderResolver {
   readonly subject: ReminderSubject;
+  /** Staff roles, in display order. */
   readonly recipientRoles: readonly ReminderRecipientRole[];
   readonly hasOwnTime: boolean;
   /** The smallest `offsetDays` a rule may have (no-response: 1 day after sending). */
   readonly minOffsetDays?: number;
+  /** The timings the subject takes. Default: DAY_AT_TIME, and BEFORE_TIME with its own time. */
+  readonly timings?: readonly ReminderTiming[];
+  /**
+   * One message for everything of the family that fires together; the engine
+   * groups by this instead of the subject (plan 23, 5.9).
+   */
+  readonly groupFamily?: string;
+  /** The days a rule may use, per kind. Absent: `minOffsetDays` to 30 for staff, no client rules. */
+  dayRange?(kind: RoleKind): DayRange | null;
   /** Ids changed at or after `since`, ordered by id, for the change feed. */
   changedSince(
     since: Date,
@@ -113,6 +208,17 @@ export interface ReminderResolver {
     recipient: Recipient,
     channel: ReminderChannel,
   ): ReminderMessage;
+  /** Send-time check for a client contact (`contact` null: it is gone). Only subjects with client roles. */
+  checkContact?(
+    event: EventRef,
+    contact: ContactRecipient | null,
+    now: Date,
+  ): Promise<ClientCheckResult>;
+  /** One email for the checked items of one contact. */
+  renderForContact?(
+    items: ClientCheckedItem[],
+    contact: ContactRecipient,
+  ): ClientReminderMessage;
 }
 
 export type ChannelContext = {
@@ -131,4 +237,13 @@ export interface NotificationChannel {
   ): Promise<void>;
 }
 
+/** A way to reach a client contact (email only). Throws when it could not be sent. */
+export interface ClientChannel {
+  send(
+    message: ClientReminderMessage,
+    contact: ContactRecipient,
+  ): Promise<void>;
+}
+
 export const NOTIFICATION_CHANNELS = Symbol('NOTIFICATION_CHANNELS');
+export const CLIENT_CHANNEL = Symbol('CLIENT_CHANNEL');

@@ -35,7 +35,7 @@ export function ColorField({
           aria-label={`${label} picker`}
           value={valid ? value.trim().toLowerCase() : COLOR_INPUT_FALLBACK}
           disabled={disabled}
-          className="h-9 w-14 shrink-0 cursor-pointer p-1"
+          className="h-10 w-14 shrink-0 cursor-pointer p-1"
           onChange={(e) => onChange(e.target.value.toUpperCase())}
         />
         <Input

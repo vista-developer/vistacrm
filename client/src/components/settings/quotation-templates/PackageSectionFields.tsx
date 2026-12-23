@@ -67,7 +67,7 @@ export function PackageSectionFields({
     <div className="grid gap-2">
       <p className="text-sm font-medium">Packages shown (up to {TEMPLATE_PACKAGES_MAX})</p>
       {options.isLoading ? (
-        <Skeleton className="h-9 w-full max-w-sm" aria-label="Loading packages" />
+        <Skeleton className="h-10 w-full max-w-sm" aria-label="Loading packages" />
       ) : options.isError ? (
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <span className="text-destructive" role="alert">

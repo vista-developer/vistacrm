@@ -97,14 +97,18 @@ export function NotificationBell() {
         render={
           <Button
             type="button"
-            variant="ghost"
+            variant="secondary"
             size="icon"
             className="relative"
             aria-label={label}
           />
         }
       >
-        <HugeiconsIcon icon={Notification01Icon} strokeWidth={2} />
+        <HugeiconsIcon
+          icon={Notification01Icon}
+          strokeWidth={2}
+          className="size-5"
+        />
         {count > 0 ? (
           <Badge
             aria-hidden="true"

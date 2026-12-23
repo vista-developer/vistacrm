@@ -10,7 +10,7 @@ import {
   type ReminderSubject,
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { fireTime } from '../reminders/reminder-plan';
+import { fireTimes } from '../reminders/reminder-plan';
 import { ReminderRegistry } from '../reminders/reminder.registry';
 import type {
   ChangedSubject,
@@ -160,8 +160,8 @@ abstract class QuotationReminderResolver implements ReminderResolver {
       dueAt,
       hasTime: false,
       recipients: {
-        OWNER: row.deal.ownerId,
-        ...(manager === null ? {} : { REPORTING_MANAGER: manager }),
+        OWNER: [row.deal.ownerId],
+        ...(manager === null ? {} : { REPORTING_MANAGER: [manager] }),
       },
     };
   }
@@ -198,12 +198,13 @@ abstract class QuotationReminderResolver implements ReminderResolver {
     const timeZone = row.company.timezone;
     const dueAt = this.anchor(row, timeZone);
     if (dueAt === null) return { ok: false, reason: 'STALE' };
-    const expected = fireTime(
+    const expected = fireTimes(
       rule,
       { dueAt, hasTime: false, timeZone },
       await this.daysOffOf(row.companyId),
+      null,
     );
-    if (expected === null || expected.getTime() !== event.fireAt.getTime()) {
+    if (!expected.some((at) => at.getTime() === event.fireAt.getTime())) {
       return { ok: false, reason: 'STALE' };
     }
 

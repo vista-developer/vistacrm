@@ -19,7 +19,10 @@ async function main(): Promise<void> {
     throw new SeedEnvError('Missing required env variable(s): DATABASE_URL');
   }
   const prisma = new PrismaClient({
-    adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
+    adapter: new PrismaPg({
+      connectionString: process.env.DATABASE_URL,
+      options: '-c TimeZone=UTC',
+    }),
   });
   try {
     const s = await runSeed(prisma, env);

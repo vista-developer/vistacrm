@@ -8,6 +8,7 @@ import {
   SidebarContent,
   SidebarGroup,
   SidebarGroupContent,
+  SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
@@ -19,29 +20,42 @@ import { BrandMark } from "@/components/layout/BrandMark";
 import { useGetMeQuery } from "@/store/api/authApi";
 import { cn } from "@/lib/utils";
 import {
-  NAV_TONE_CLASS,
+  NAV_GROUP_LABEL,
   isNavItemActive,
   visibleNavItems,
+  type NavItem,
 } from "@/lib/navigation";
 
 /**
- * Active row: a light tint of the item's own icon colour (`NAV_TONE_CLASS[tone].row`), kept on hover
- * and press, with semibold text. Items without a tone get a neutral muted row. Collapsed, the solid
- * icon box is the signal, so the row tint is removed to avoid a fringe around the box corners.
+ * Quiet rows: plain line icons in the muted sidebar colour. The active row (and hover) is a white pill on the grey sidebar
+ * (sidebar-accent) with normal dark text at medium weight; only its icon turns brand blue.
  */
-const ROW_ACTIVE_BASE = [
-  "data-active:font-semibold!",
-  "group-data-[collapsible=icon]:data-active:bg-transparent! group-data-[collapsible=icon]:data-active:hover:bg-transparent! group-data-[collapsible=icon]:data-active:active:bg-transparent!",
-].join(" ");
+const ROW_CLASS =
+  "h-10 gap-3.5 px-3.5 group-data-[collapsible=icon]:p-1.5! text-[0.9375rem] hover:bg-sidebar-accent/60 active:bg-sidebar-accent/60 data-active:bg-sidebar-accent data-active:font-medium data-active:text-sidebar-accent-foreground data-active:shadow-xs data-active:hover:bg-sidebar-accent";
 
-const ROW_ACTIVE_NEUTRAL =
-  "data-active:bg-muted! data-active:hover:bg-muted! data-active:active:bg-muted! data-active:text-foreground! data-active:hover:text-foreground! data-active:active:text-foreground!";
+/** Consecutive items with the same group form one section; a section renders only if it has visible items. */
+function toSections(
+  items: NavItem[],
+): { key: string; label: string | null; items: NavItem[] }[] {
+  const sections: { key: string; label: string | null; items: NavItem[] }[] =
+    [];
+  for (const item of items) {
+    const last = sections[sections.length - 1];
+    const label = item.group ? NAV_GROUP_LABEL[item.group] : null;
+    if (last && last.label === label) {
+      last.items.push(item);
+    } else {
+      sections.push({ key: item.href, label, items: [item] });
+    }
+  }
+  return sections;
+}
 
 export function AppSidebar() {
   const pathname = usePathname();
   const { data: me } = useGetMeQuery();
   const { setOpenMobile } = useSidebar();
-  const items = visibleNavItems(me);
+  const sections = toSections(visibleNavItems(me));
 
   return (
     <Sidebar collapsible="icon">
@@ -59,60 +73,51 @@ export function AppSidebar() {
         </div>
       </SidebarHeader>
       <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupContent>
-            <nav aria-label="Main">
-              <SidebarMenu className="gap-1.5">
-                {items.map((item) => {
-                  const active = isNavItemActive(pathname, item.href);
-                  return (
-                    <SidebarMenuItem key={item.href}>
-                      <SidebarMenuButton
-                        isActive={active}
-                        className={cn(
-                          "h-11 gap-3 px-1 py-0 group-data-[collapsible=icon]:p-0!",
-                          ROW_ACTIVE_BASE,
-                          item.tone
-                            ? NAV_TONE_CLASS[item.tone].row
-                            : ROW_ACTIVE_NEUTRAL,
-                        )}
-                        tooltip={item.label}
-                        render={
-                          <Link
-                            href={item.href}
-                            aria-current={active ? "page" : undefined}
-                            onClick={() => setOpenMobile(false)}
-                          />
-                        }
-                      >
-                        <span
-                          className={cn(
-                            "flex size-8 shrink-0 items-center justify-center rounded-lg",
-                            item.tone
-                              ? NAV_TONE_CLASS[item.tone][
-                                  active ? "solid" : "soft"
-                                ]
-                              : active
-                                ? "bg-foreground text-sidebar"
-                                : "bg-muted text-foreground",
-                          )}
+        <nav aria-label="Main">
+          {sections.map((section) => (
+            <SidebarGroup key={section.key}>
+              {section.label ? (
+                <SidebarGroupLabel className="px-3.5">{section.label}</SidebarGroupLabel>
+              ) : null}
+              <SidebarGroupContent>
+                <SidebarMenu className="gap-0.5">
+                  {section.items.map((item) => {
+                    const active = isNavItemActive(pathname, item.href);
+                    return (
+                      <SidebarMenuItem key={item.href}>
+                        <SidebarMenuButton
+                          isActive={active}
+                          className={ROW_CLASS}
+                          tooltip={item.label}
+                          render={
+                            <Link
+                              href={item.href}
+                              aria-current={active ? "page" : undefined}
+                              onClick={() => setOpenMobile(false)}
+                            />
+                          }
                         >
                           <HugeiconsIcon
                             icon={item.icon}
                             strokeWidth={2}
                             aria-hidden="true"
-                            className="size-5!"
+                            className={cn(
+                              "size-5!",
+                              active
+                                ? "text-sidebar-primary"
+                                : "text-sidebar-foreground/60",
+                            )}
                           />
-                        </span>
-                        <span>{item.label}</span>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  );
-                })}
-              </SidebarMenu>
-            </nav>
-          </SidebarGroupContent>
-        </SidebarGroup>
+                          <span>{item.label}</span>
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
+                    );
+                  })}
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          ))}
+        </nav>
       </SidebarContent>
       <SidebarRail />
     </Sidebar>

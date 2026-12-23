@@ -137,14 +137,14 @@ export function ThemeToggle() {
         render={
           <Button
             type="button"
-            variant="ghost"
+            variant="secondary"
             size="icon"
             aria-label={mounted ? label : "Change theme"}
             onClick={handleClick}
           />
         }
       >
-        <span className="flex size-4 items-center justify-center">
+        <span className="flex size-5 items-center justify-center">
           {mounted ? (
             <HugeiconsIcon
               key={current}
@@ -152,7 +152,7 @@ export function ThemeToggle() {
               strokeWidth={2}
               aria-hidden="true"
               className={cn(
-                "size-4 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-50 motion-safe:spin-in-90 motion-safe:duration-300",
+                "size-5 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-50 motion-safe:spin-in-90 motion-safe:duration-300",
                 ICON_COLOR[current],
               )}
             />

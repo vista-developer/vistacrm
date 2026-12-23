@@ -41,7 +41,7 @@ export function ListToolbar({
     <div className="flex flex-wrap items-center gap-2">
       <div className="flex w-full items-center gap-2 sm:w-auto">
         {search ? (
-          <InputGroup className="h-8 min-w-0 flex-1 max-md:h-9 sm:w-72 sm:flex-none">
+          <InputGroup className="h-9 min-w-0 flex-1 max-md:h-11 sm:w-72 sm:flex-none">
             <InputGroupAddon>
               <HugeiconsIcon icon={Search01Icon} strokeWidth={2} aria-hidden />
             </InputGroupAddon>
@@ -59,7 +59,7 @@ export function ListToolbar({
           type="button"
           variant="outline"
           size="icon-sm"
-          className="max-md:size-9"
+          className="max-md:size-11"
           aria-label={refreshLabel}
           disabled={isRefreshing}
           onClick={onRefresh}

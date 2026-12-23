@@ -11,6 +11,7 @@ import { MailModule } from '../mail/mail.module';
 import { OnlinePaymentsModule } from '../online-payments/online-payments.module';
 import { ProformasModule } from '../proformas/proformas.module';
 import { QuotationsModule } from '../quotations/quotations.module';
+import { RemindersModule } from '../reminders/reminders.module';
 import { SalesDocumentsModule } from '../sales-documents/sales-documents.module';
 import { SettingsModule } from '../settings/settings.module';
 import { StorageModule } from '../storage/storage.module';
@@ -23,7 +24,12 @@ import { CycleGeneratorService } from './cycle-generator.service';
 import { EngagementGuardsService } from './engagement-guards.service';
 import { EngagementsController } from './engagements.controller';
 import { EngagementsService } from './engagements.service';
+import { PeriodProformaFeedService } from './period-proforma-feed.service';
 import { PaymentLedgerService } from './payment-ledger.service';
+import {
+  PaymentDueResolver,
+  PaymentOverdueResolver,
+} from './payment-reminders.resolver';
 import { PaymentsService } from './payments.service';
 import { TaxInvoicesService } from './tax-invoices.service';
 
@@ -47,6 +53,7 @@ import { TaxInvoicesService } from './tax-invoices.service';
     OnlinePaymentsModule,
     ProformasModule,
     QuotationsModule,
+    RemindersModule,
     SalesDocumentsModule,
     SettingsModule,
     StorageModule,
@@ -60,8 +67,11 @@ import { TaxInvoicesService } from './tax-invoices.service';
     CycleGeneratorService,
     EngagementGuardsService,
     EngagementsService,
+    PaymentDueResolver,
     PaymentLedgerService,
+    PaymentOverdueResolver,
     PaymentsService,
+    PeriodProformaFeedService,
     TaxInvoicesService,
   ],
   exports: [EngagementsService, BillingCyclesService],

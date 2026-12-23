@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { ChoiceButtons } from "@/components/common/ChoiceButtons";
 import { OptionSelect } from "@/components/common/OptionSelect";
 import { ScrollDialogContent } from "@/components/common/ScrollDialogContent";
+import { ReminderDaysField } from "@/components/settings/reminders/ReminderDaysField";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -25,6 +26,12 @@ import {
   DEFAULT_MINUTES_BEFORE,
   DEFAULT_SEND_TIME,
   MINUTE_OPTIONS,
+  factsFor,
+  isPaymentSubject,
+  whenChanges,
+  whenFields,
+  whenFromRule,
+  type PaymentWhen,
   REMINDER_CHANNEL_LABEL,
   REMINDER_ROLE_LABEL,
   REMINDER_SUBJECT_FACTS,
@@ -34,6 +41,7 @@ import {
   formatMinutes,
 } from "@/lib/reminders";
 import {
+  useListReminderRuleSubjectsQuery,
   useCreateReminderRuleMutation,
   useUpdateReminderRuleMutation,
 } from "@/store/api/remindersApi";
@@ -43,6 +51,7 @@ import type {
   ReminderRecipientRole,
   ReminderRuleItem,
   ReminderSubject,
+  ReminderSubjectFacts,
   ReminderTiming,
   UpdateReminderRuleRequest,
 } from "@/types";
@@ -57,55 +66,72 @@ type Values = {
   offset: string;
   time: string;
   minutes: string;
-  person: boolean;
-  manager: boolean;
+  /** The staff people to remind, from the roles the kind offers. */
+  roles: ReminderRecipientRole[];
   inApp: boolean;
   email: boolean;
   grouped: boolean;
+  /** Payment reminders only: specific days or every day. Its time is `time`. */
+  when: PaymentWhen;
 };
 
 type FieldKey = "day" | "time" | "minutes" | "to" | "how" | "grouped";
 type Errors = Partial<Record<FieldKey, string>>;
 
+/** The roles a reminder can go to, in display order. */
+function roleOptions(
+  subject: ReminderSubject,
+  facts: ReminderSubjectFacts,
+): ReminderRecipientRole[] {
+  if (isPaymentSubject(subject)) {
+    return facts.recipientRoles.filter((role) => role !== "CLIENT_BILLING_CONTACTS");
+  }
+  return [REMINDER_SUBJECT_FACTS[subject].primaryRole, "REPORTING_MANAGER"];
+}
+
 function startValues(
   rule: ReminderRuleItem | null,
   subject: ReminderSubject,
 ): Values {
-  const facts = REMINDER_SUBJECT_FACTS[subject];
+  const local = REMINDER_SUBJECT_FACTS[subject];
   if (!rule) {
+    const due = subject === "PAYMENT_DUE";
     return {
-      timing: "DAY_AT_TIME",
-      offset: String(facts.defaultOffsetDays),
+      timing: isPaymentSubject(subject) ? "DAYS_AT_TIME" : "DAY_AT_TIME",
+      offset: String(local.defaultOffsetDays),
       time: DEFAULT_SEND_TIME,
       minutes: String(DEFAULT_MINUTES_BEFORE),
-      person: true,
-      manager: false,
+      roles: [local.primaryRole],
       inApp: true,
       email: false,
       grouped: true,
+      when: {
+        timing: "DAYS_AT_TIME",
+        days: [due ? 0 : 3],
+        start: due ? -3 : 1,
+        time: DEFAULT_SEND_TIME,
+      },
     };
   }
+  const when = whenFromRule(rule, DEFAULT_SEND_TIME);
   return {
     timing: rule.timing,
     offset: String(rule.offsetDays ?? 0),
     time: rule.sendTime ?? DEFAULT_SEND_TIME,
     minutes: String(rule.minutesBefore ?? DEFAULT_MINUTES_BEFORE),
-    person: rule.recipientRoles.includes(facts.primaryRole),
-    manager: rule.recipientRoles.includes("REPORTING_MANAGER"),
+    roles: rule.recipientRoles,
     inApp: rule.channels.includes("IN_APP"),
     email: rule.channels.includes("EMAIL"),
     grouped: rule.grouped,
+    when,
   };
 }
 
 function rolesOf(
   values: Values,
-  subject: ReminderSubject,
+  options: readonly ReminderRecipientRole[],
 ): ReminderRecipientRole[] {
-  return [
-    ...(values.person ? [REMINDER_SUBJECT_FACTS[subject].primaryRole] : []),
-    ...(values.manager ? ["REPORTING_MANAGER" as const] : []),
-  ];
+  return options.filter((role) => values.roles.includes(role));
 }
 
 function channelsOf(values: Values): ReminderChannel[] {
@@ -119,34 +145,53 @@ function sameSet(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((item) => b.includes(item));
 }
 
+const whenOf = (values: Values): PaymentWhen => ({
+  ...values.when,
+  time: values.time,
+});
+
 /** The timing fields as the API wants them. A reminder before its time is never grouped. */
-function timingFields(values: Values) {
+function timingFields(values: Values, payment: boolean) {
+  if (payment) return { ...whenFields(whenOf(values)), grouped: values.grouped };
   return values.timing === "DAY_AT_TIME"
     ? {
+        timing: values.timing,
         offsetDays: Number(values.offset),
         sendTime: values.time,
         grouped: values.grouped,
       }
-    : { minutesBefore: Number(values.minutes), grouped: false };
+    : {
+        timing: values.timing,
+        minutesBefore: Number(values.minutes),
+        grouped: false,
+      };
 }
 
 /** Only what differs from `rule`; changing the timing sends all the fields of the new one. */
-function changesFor(rule: ReminderRuleItem, values: Values) {
-  const subject = rule.subject;
+function changesFor(
+  rule: ReminderRuleItem,
+  values: Values,
+  options: readonly ReminderRecipientRole[],
+) {
   const changes: Omit<UpdateReminderRuleRequest, "id" | "version"> = {};
-  const fields = timingFields(values);
-  if (values.timing !== rule.timing) {
-    changes.timing = values.timing;
-    Object.assign(changes, fields);
-  } else if (values.timing === "DAY_AT_TIME") {
-    if (fields.offsetDays !== rule.offsetDays) changes.offsetDays = fields.offsetDays;
-    if (fields.sendTime !== rule.sendTime) changes.sendTime = fields.sendTime;
-    if (fields.grouped !== rule.grouped) changes.grouped = fields.grouped;
-  } else if (fields.minutesBefore !== rule.minutesBefore) {
-    changes.minutesBefore = fields.minutesBefore;
+  if (isPaymentSubject(rule.subject)) {
+    Object.assign(changes, whenChanges(rule, whenOf(values)));
+    if (values.grouped !== rule.grouped) changes.grouped = values.grouped;
+  } else {
+    if (values.timing !== rule.timing) {
+      Object.assign(changes, timingFields(values, false));
+    } else if (values.timing === "DAY_AT_TIME") {
+      const offsetDays = Number(values.offset);
+      if (offsetDays !== rule.offsetDays) changes.offsetDays = offsetDays;
+      if (values.time !== rule.sendTime) changes.sendTime = values.time;
+      if (values.grouped !== rule.grouped) changes.grouped = values.grouped;
+    } else {
+      const minutesBefore = Number(values.minutes);
+      if (minutesBefore !== rule.minutesBefore) changes.minutesBefore = minutesBefore;
+    }
   }
-  if (!sameSet(rolesOf(values, subject), rule.recipientRoles)) {
-    changes.recipientRoles = rolesOf(values, subject);
+  if (!sameSet(rolesOf(values, options), rule.recipientRoles)) {
+    changes.recipientRoles = rolesOf(values, options);
   }
   if (!sameSet(channelsOf(values), rule.channels)) {
     changes.channels = channelsOf(values);
@@ -154,18 +199,23 @@ function changesFor(rule: ReminderRuleItem, values: Values) {
   return changes;
 }
 
-function check(values: Values): Errors {
+function check(values: Values, payment: boolean): Errors {
   const errors: Errors = {};
-  if (values.timing === "DAY_AT_TIME" && !/^([01]\d|2[0-3]):[0-5]\d$/.test(values.time)) {
+  if (payment && values.when.timing === "DAYS_AT_TIME" && values.when.days.length === 0) {
+    errors.day = "Choose at least one day";
+  }
+  if (values.timing !== "BEFORE_TIME" && !/^([01]\d|2[0-3]):[0-5]\d$/.test(values.time)) {
     errors.time = "Enter a time";
   }
-  if (!values.person && !values.manager) errors.to = "Choose at least one person";
+  if (values.roles.length === 0) errors.to = "Choose at least one person";
   if (!values.inApp && !values.email) errors.how = "Choose at least one way";
   return errors;
 }
 
 const SERVER_FIELD: Record<string, FieldKey> = {
+  timing: "day",
   offsetDays: "day",
+  offsetDaysList: "day",
   sendTime: "time",
   minutesBefore: "minutes",
   recipientRoles: "to",
@@ -188,6 +238,10 @@ function ReminderForm({
 }) {
   const uid = useId();
   const facts = REMINDER_SUBJECT_FACTS[subject];
+  const payment = isPaymentSubject(subject);
+  const { data: serverFacts } = useListReminderRuleSubjectsQuery();
+  const subjectFacts = factsFor(subject, serverFacts);
+  const options = roleOptions(subject, subjectFacts);
   const [create] = useCreateReminderRuleMutation();
   const [update] = useUpdateReminderRuleMutation();
   const [values, setValues] = useState<Values>(() => startValues(rule, subject));
@@ -196,7 +250,7 @@ function ReminderForm({
   const [pending, setPending] = useState(false);
   const submitting = useRef(false);
 
-  const dirty = rule ? Object.keys(changesFor(rule, values)).length > 0 : true;
+  const dirty = rule ? Object.keys(changesFor(rule, values, options)).length > 0 : true;
 
   // A rule from the server can have a day or minutes the lists do not: show it as an extra option.
   const allowedDays = DAY_OPTIONS.filter(
@@ -238,7 +292,7 @@ function ReminderForm({
     event.preventDefault();
     if (submitting.current || !dirty) return;
     setFormError(null);
-    const found = check(values);
+    const found = check(values, payment);
     if (Object.keys(found).length > 0) {
       setErrors(found);
       focusFirst(found);
@@ -253,16 +307,15 @@ function ReminderForm({
         await update({
           id: rule.id,
           version: rule.version,
-          ...changesFor(rule, values),
+          ...changesFor(rule, values, options),
         }).unwrap();
         toast.success("Reminder saved");
       } else {
         const body: CreateReminderRuleRequest = {
           subject,
-          timing: values.timing,
-          ...timingFields(values),
+          ...timingFields(values, payment),
           channels: channelsOf(values),
-          recipientRoles: rolesOf(values, subject),
+          recipientRoles: rolesOf(values, options),
         };
         await create(body).unwrap();
         toast.success("Reminder added");
@@ -308,10 +361,44 @@ function ReminderForm({
       ? { "aria-invalid": true as const, "aria-describedby": `${uid}-${key}-error` }
       : {};
   const before = facts.hasOwnTime && values.timing === "BEFORE_TIME";
+  const changeWhen = (patch: PaymentWhen) =>
+    change({ when: patch, time: patch.time }, ["day", "time"]);
 
   return (
     <form onSubmit={submit} className="grid gap-5" noValidate>
-      {facts.hasOwnTime ? (
+      {payment ? (
+        <div className="grid gap-5">
+          <FieldSet className="min-w-0 gap-1.5">
+            <FieldLegend variant="label" className="mb-2">
+              When
+            </FieldLegend>
+            <ReminderDaysField
+              id={`${uid}-day`}
+              value={whenOf(values)}
+              range={subjectFacts.staffDays}
+              timings={subjectFacts.timings}
+              disabled={pending}
+              error={errors.day}
+              endsOnDueDay={subject === "PAYMENT_DUE"}
+              onChange={changeWhen}
+            />
+          </FieldSet>
+          <div className="grid max-w-48 min-w-0 content-start gap-1.5">
+            <Label htmlFor={`${uid}-time`}>At</Label>
+            <Input
+              id={`${uid}-time`}
+              type="time"
+              value={values.time}
+              disabled={pending}
+              {...invalid("time")}
+              onChange={(e) => change({ time: e.target.value }, ["time"])}
+            />
+            {errorText("time")}
+          </div>
+        </div>
+      ) : null}
+
+      {!payment && facts.hasOwnTime ? (
         <FieldSet className="min-w-0 gap-1.5">
           <FieldLegend variant="label" className="mb-2">
             When
@@ -334,7 +421,7 @@ function ReminderForm({
         </FieldSet>
       ) : null}
 
-      {before ? (
+      {payment ? null : before ? (
         <div className="grid min-w-0 content-start gap-1.5">
           <Label htmlFor={`${uid}-minutes`}>How long before</Label>
           <OptionSelect
@@ -381,21 +468,25 @@ function ReminderForm({
           Send to
         </FieldLegend>
         <div className="flex flex-wrap gap-x-8 gap-y-3">
-          {(
-            [
-              ["person", facts.primaryRole],
-              ["manager", "REPORTING_MANAGER"],
-            ] as const
-          ).map(([key, role]) => (
-            <div key={key} className="flex items-center gap-2">
+          {options.map((role, index) => (
+            <div key={role} className="flex items-center gap-2">
               <Checkbox
-                id={key === "person" ? `${uid}-to` : `${uid}-to-${key}`}
-                checked={values[key]}
+                id={index === 0 ? `${uid}-to` : `${uid}-to-${role}`}
+                checked={values.roles.includes(role)}
                 disabled={pending}
                 {...invalid("to")}
-                onCheckedChange={(on) => change({ [key]: on }, ["to"])}
+                onCheckedChange={(on) =>
+                  change(
+                    {
+                      roles: on
+                        ? [...values.roles, role]
+                        : values.roles.filter((r) => r !== role),
+                    },
+                    ["to"],
+                  )
+                }
               />
-              <Label htmlFor={key === "person" ? `${uid}-to` : `${uid}-to-${key}`}>
+              <Label htmlFor={index === 0 ? `${uid}-to` : `${uid}-to-${role}`}>
                 {REMINDER_ROLE_LABEL[role]}
               </Label>
             </div>

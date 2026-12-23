@@ -3,7 +3,7 @@ import { companyClock, companyDay } from '../common/company-time';
 import type { ReassignEntity } from '../common/constants';
 import type { Prisma, ReminderChannel } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { fireTime } from '../reminders/reminder-plan';
+import { fireTimes } from '../reminders/reminder-plan';
 import { ReminderRegistry } from '../reminders/reminder.registry';
 import type {
   ChangedSubject,
@@ -194,8 +194,8 @@ export class FollowUpReminderResolver
       dueAt: row.dueAt,
       hasTime: !row.allDay,
       recipients: {
-        ASSIGNEE: row.assigneeId,
-        ...(manager === null ? {} : { REPORTING_MANAGER: manager }),
+        ASSIGNEE: [row.assigneeId],
+        ...(manager === null ? {} : { REPORTING_MANAGER: [manager] }),
       },
     };
   }
@@ -226,12 +226,13 @@ export class FollowUpReminderResolver
     if (role === null) return { ok: false, reason: 'STALE' };
     const timeZone = row.company.timezone;
     const daysOff = await this.daysOffOf(row.companyId, now);
-    const expected = fireTime(
+    const expected = fireTimes(
       rule,
       { dueAt: row.dueAt, hasTime: !row.allDay, timeZone },
       daysOff,
+      null,
     );
-    if (expected === null || expected.getTime() !== event.fireAt.getTime()) {
+    if (!expected.some((at) => at.getTime() === event.fireAt.getTime())) {
       return { ok: false, reason: 'STALE' };
     }
 
@@ -264,6 +265,10 @@ export class FollowUpReminderResolver
           return { ok: false, reason: 'LATE' };
         }
         break;
+      case 'DAYS_AT_TIME':
+      case 'DAILY':
+        // Payment timings: a follow-up rule never has them.
+        return { ok: false, reason: 'STALE' };
       default: {
         const unreachable: never = rule.timing;
         return unreachable;

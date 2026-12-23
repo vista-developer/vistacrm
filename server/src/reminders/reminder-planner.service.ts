@@ -18,7 +18,7 @@ import {
   subjectWhere,
 } from './reminder-plan';
 import { ReminderRegistry } from './reminder.registry';
-import type { ReminderResolver, RuleSpec } from './reminder.types';
+import type { ReminderResolver, RoleKind, RuleSpec } from './reminder.types';
 
 const RULE_PASS_LIMIT = 50;
 /** A subject that keeps failing is given up on after this many runs. */
@@ -43,6 +43,7 @@ const RULE_SELECT = {
   offsetDays: true,
   sendTime: true,
   minutesBefore: true,
+  offsetDaysList: true,
   channels: true,
   recipientRoles: true,
   grouped: true,
@@ -122,7 +123,7 @@ export class ReminderPlannerService {
   ): Promise<PlanResult> {
     const { subject } = resolver;
     const lockKey = `reminders:${subject}:${id}`;
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}::text))`;
     // Read after the lock, so the newest committed state is what gets planned.
     const facts = await resolver.planFacts(id);
     const rules: RuleSpec[] =
@@ -148,6 +149,12 @@ export class ReminderPlannerService {
       rules,
       daysOff,
       now: options.now ?? new Date(),
+      ...(resolver.dayRange === undefined
+        ? {}
+        : { dayRange: (kind: RoleKind) => resolver.dayRange?.(kind) ?? null }),
+      ...(resolver.groupFamily === undefined
+        ? {}
+        : { groupFamily: resolver.groupFamily }),
     });
     const stored = await tx.reminderEvent.findMany({
       where: {
@@ -179,6 +186,7 @@ export class ReminderPlannerService {
           subject,
           ...subjectLink(subject, id),
           recipientId: event.recipientId,
+          contactId: event.contactId,
           channel: event.channel,
           fireAt: event.fireAt,
           nextAttemptAt: event.fireAt,
@@ -322,7 +330,7 @@ export class ReminderPlannerService {
         SELECT "id", "companyId", "subject", "version" FROM "ReminderRule"
         WHERE "plannedVersion" < "version"
         ORDER BY "updatedAt"
-        LIMIT ${RULE_PASS_LIMIT}`;
+        LIMIT ${RULE_PASS_LIMIT}::int`;
     } catch (error) {
       this.logger.error(`[reminders:rules] ${describeError(error)}`);
       return;

@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { Fragment, useEffect, useId, useState } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Add01Icon } from "@hugeicons/core-free-icons";
+import { skipToken } from "@reduxjs/toolkit/query";
 import { toast } from "sonner";
 import { SettingRow } from "@/components/common/SettingRow";
+import { ClientReminderDialog } from "@/components/settings/reminders/ClientReminderDialog";
 import { DeleteReminderRuleDialog } from "@/components/settings/reminders/DeleteReminderRuleDialog";
 import { ReminderRuleDialog } from "@/components/settings/reminders/ReminderRuleDialog";
 import { ReminderRuleRow } from "@/components/settings/reminders/ReminderRuleRow";
@@ -20,6 +22,7 @@ import {
   REMINDER_SUBJECT_HINT,
   REMINDER_SUBJECT_LABEL,
 } from "@/lib/reminders";
+import { useGetPeriodProformaSettingsQuery } from "@/store/api/proformasApi";
 import {
   useListReminderRulesQuery,
   useUpdateReminderRuleMutation,
@@ -33,6 +36,12 @@ export function RemindersManagement() {
   const { currentData, data, isLoading, isError, isFetching, refetch } =
     useListReminderRulesQuery({});
   const [update] = useUpdateReminderRuleMutation();
+  // The hint names the proforma lead time; only people who may open that setting can read it.
+  const canSeePeriodSettings = usePermission("PROFORMAS", "configure");
+  const { data: periodSettings } = useGetPeriodProformaSettingsQuery(
+    canSeePeriodSettings ? undefined : skipToken,
+  );
+  const clientDialog = useExitableDialog<{ rule: ReminderRuleItem | null }>();
   const [busyIds, setBusyIds] = useState<string[]>([]);
   const formDialog = useExitableDialog<{
     rule: ReminderRuleItem | null;
@@ -41,17 +50,26 @@ export function RemindersManagement() {
   const deleteDialog = useExitableDialog<ReminderRuleItem>();
   const { hide: hideForm } = formDialog;
   const { hide: hideDelete } = deleteDialog;
+  const { hide: hideClient } = clientDialog;
 
   // The page can stay mounted but hidden; close any dialog when it is hidden.
   useEffect(
     () => () => {
       hideForm();
       hideDelete();
+      hideClient();
     },
-    [hideForm, hideDelete],
+    [hideForm, hideDelete, hideClient],
   );
 
   const rules = currentData?.items ?? (isError ? undefined : data?.items);
+  const clientRule = rules?.find((rule) => rule.isClientSchedule) ?? null;
+  const proformaLead =
+    periodSettings?.auto === false
+      ? "Proformas for later periods are not sent automatically (see Settings > Proformas)."
+      : periodSettings
+        ? `The proforma itself goes ${periodSettings.daysBefore === 0 ? "on the due date" : `${periodSettings.daysBefore} ${periodSettings.daysBefore === 1 ? "day" : "days"} before`}, set under Settings > Proformas.`
+        : "The proforma itself goes before the due date, set under Settings > Proformas.";
 
   async function toggle(rule: ReminderRuleItem, isActive: boolean) {
     setBusyIds((ids) => [...ids, rule.id]);
@@ -74,16 +92,21 @@ export function RemindersManagement() {
 
   const addButton = (subject: ReminderSubject) =>
     canConfigure ? (
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      onClick={() => formDialog.show({ rule: null, subject })}
-    >
-      <HugeiconsIcon icon={Add01Icon} strokeWidth={2} data-icon="inline-start" />
-      Add reminder
-    </Button>
-  ) : null;
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="max-md:h-11"
+        onClick={() => formDialog.show({ rule: null, subject })}
+      >
+        <HugeiconsIcon
+          icon={Add01Icon}
+          strokeWidth={2}
+          data-icon="inline-start"
+        />
+        Add reminder
+      </Button>
+    ) : null;
 
   return (
     <div className="flex max-w-4xl flex-col gap-4">
@@ -118,7 +141,9 @@ export function RemindersManagement() {
         <div className="flex flex-col gap-3">
           <Alert variant="destructive">
             <AlertTitle>Reminders could not be loaded</AlertTitle>
-            <AlertDescription>Something went wrong. Try again.</AlertDescription>
+            <AlertDescription>
+              Something went wrong. Try again.
+            </AlertDescription>
           </Alert>
           <div>
             <Button
@@ -134,41 +159,99 @@ export function RemindersManagement() {
         <>
           <div className="divide-y">
             {REMINDER_SUBJECTS.map((subject) => {
-              const own = rules.filter((rule) => rule.subject === subject);
+              const own = rules.filter(
+                (rule) => rule.subject === subject && !rule.isClientSchedule,
+              );
               return (
-                <SettingRow
-                  key={subject}
-                  id={`${uid}-${subject}`}
-                  title={REMINDER_SUBJECT_LABEL[subject]}
-                  hint={REMINDER_SUBJECT_HINT[subject]}
-                >
-                  {own.length === 0 ? (
-                    <p className="mb-3 text-sm text-muted-foreground">
-                      No reminders. Nobody is reminded about {REMINDER_SUBJECT_FACTS[subject].noun}.
-                    </p>
-                  ) : (
-                    <ul className="mb-3 divide-y divide-border/60">
-                      {own.map((rule) => (
-                        <ReminderRuleRow
-                          key={rule.id}
-                          rule={rule}
-                          busy={busyIds.includes(rule.id)}
-                          onToggle={(item, isActive) => void toggle(item, isActive)}
-                          onEdit={(item) =>
-                            formDialog.show({ rule: item, subject: item.subject })
-                          }
-                          onDelete={(item) => deleteDialog.show(item)}
-                        />
-                      ))}
-                    </ul>
-                  )}
-                  {addButton(subject)}
-                  {!canConfigure && own.length > 0 ? (
-                    <p className="text-sm text-muted-foreground">
-                      You can see these reminders. Ask an admin to change them.
-                    </p>
+                <Fragment key={subject}>
+                  {subject === "PAYMENT_DUE" ? (
+                    <SettingRow
+                      id={`${uid}-client`}
+                      title="Reminders to the client"
+                      hint={`Emails to the company's billing contacts while a payment is unpaid. They start on the due day. ${proformaLead} Never more than 30 days late.`}
+                    >
+                      {clientRule ? (
+                        <ul className="mb-3 divide-y divide-border/60">
+                          <ReminderRuleRow
+                            rule={clientRule}
+                            busy={busyIds.includes(clientRule.id)}
+                            editLabel="Change"
+                            onToggle={(item, isActive) =>
+                              void toggle(item, isActive)
+                            }
+                            onEdit={(item) => clientDialog.show({ rule: item })}
+                            onDelete={(item) => deleteDialog.show(item)}
+                          />
+                        </ul>
+                      ) : (
+                        <p className="mb-3 text-sm text-muted-foreground">
+                          The client is not reminded.
+                        </p>
+                      )}
+                      {!clientRule && canConfigure ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                        className="max-md:h-11"
+                          onClick={() => clientDialog.show({ rule: null })}
+                        >
+                          <HugeiconsIcon
+                            icon={Add01Icon}
+                            strokeWidth={2}
+                            data-icon="inline-start"
+                          />
+                          Set up client reminders
+                        </Button>
+                      ) : null}
+                      {!canConfigure && clientRule ? (
+                        <p className="text-sm text-muted-foreground">
+                          You can see these reminders. Ask an admin to change
+                          them.
+                        </p>
+                      ) : null}
+                    </SettingRow>
                   ) : null}
-                </SettingRow>
+                  <SettingRow
+                    id={`${uid}-${subject}`}
+                    title={REMINDER_SUBJECT_LABEL[subject]}
+                    hint={REMINDER_SUBJECT_HINT[subject]}
+                  >
+                    {own.length === 0 ? (
+                      <p className="mb-3 text-sm text-muted-foreground">
+                        {REMINDER_SUBJECT_FACTS[subject].emptyText ??
+                          `No reminders. Nobody is reminded about ${REMINDER_SUBJECT_FACTS[subject].noun}.`}
+                      </p>
+                    ) : (
+                      <ul className="mb-3 divide-y divide-border/60">
+                        {own.map((rule) => (
+                          <ReminderRuleRow
+                            key={rule.id}
+                            rule={rule}
+                            busy={busyIds.includes(rule.id)}
+                            onToggle={(item, isActive) =>
+                              void toggle(item, isActive)
+                            }
+                            onEdit={(item) =>
+                              formDialog.show({
+                                rule: item,
+                                subject: item.subject,
+                              })
+                            }
+                            onDelete={(item) => deleteDialog.show(item)}
+                          />
+                        ))}
+                      </ul>
+                    )}
+                    {addButton(subject)}
+                    {!canConfigure && own.length > 0 ? (
+                      <p className="text-sm text-muted-foreground">
+                        You can see these reminders. Ask an admin to change
+                        them.
+                      </p>
+                    ) : null}
+                  </SettingRow>
+                </Fragment>
               );
             })}
           </div>
@@ -186,6 +269,14 @@ export function RemindersManagement() {
         value={formDialog.value}
         onClose={formDialog.hide}
         onExited={formDialog.clear}
+        onReload={() => void refetch()}
+      />
+      <ClientReminderDialog
+        open={clientDialog.open}
+        session={clientDialog.session}
+        value={clientDialog.value}
+        onClose={clientDialog.hide}
+        onExited={clientDialog.clear}
         onReload={() => void refetch()}
       />
       <DeleteReminderRuleDialog

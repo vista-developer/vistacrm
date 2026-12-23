@@ -114,7 +114,7 @@ export function LeadBoardCardPreview({
   return (
     <div
       style={{ width }}
-      className={cn(CARD, "cursor-grabbing shadow-lg ring-ring/60")}
+      className={cn(CARD, "cursor-grabbing shadow-sm ring-ring/60")}
     >
       <CardBody
         lead={lead}

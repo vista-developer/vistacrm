@@ -3,6 +3,7 @@
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { PeriodProformaSettingsSection } from "@/components/settings/proformas/PeriodProformaSettingsSection";
 import { ProformaSettingsForm } from "@/components/settings/proformas/ProformaSettingsForm";
 import { useGetProformaSettingsQuery } from "@/store/api/proformasApi";
 
@@ -63,6 +64,7 @@ export function ProformaSettingsManagement() {
           onReload={() => void refetch()}
         />
       )}
+      <PeriodProformaSettingsSection />
     </div>
   );
 }

@@ -587,7 +587,7 @@ export function QuotationEditor({
         ) : null}
       </div>
 
-      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border/60 bg-card pt-4 max-md:sticky max-md:bottom-[4.5rem] max-md:z-10 max-md:pb-3">
+      <div className="flex flex-wrap items-center justify-end gap-2 bg-card pt-4 max-md:border-t max-md:border-border/60 max-md:sticky max-md:bottom-[4.5rem] max-md:z-10 max-md:pb-3">
         {dirty ? (
           <Button
             type="button"

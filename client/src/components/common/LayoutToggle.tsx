@@ -50,7 +50,7 @@ export function LayoutToggle({
                   aria-label={option.label}
                   aria-pressed={pressed}
                   className={cn(
-                    "size-7 max-md:size-8",
+                    "size-7 max-md:size-10",
                     pressed
                       ? "bg-background text-foreground shadow-xs hover:bg-background"
                       : "text-muted-foreground",

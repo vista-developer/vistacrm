@@ -91,7 +91,7 @@ function Body({
       </DialogHeader>
 
       {options.isLoading ? (
-        <Skeleton className="h-9 w-full" aria-label="Loading templates" />
+        <Skeleton className="h-10 w-full" aria-label="Loading templates" />
       ) : options.isError || list.length === 0 ? (
         <div className="flex flex-col items-start gap-3">
           <Alert variant="destructive">

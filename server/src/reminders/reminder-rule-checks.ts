@@ -3,12 +3,23 @@
  * tested without a database. They run on the whole rule: on update, the
  * stored rule with the changes applied.
  */
+import {
+  PAYMENT_REMINDER_LAST_DAY,
+  REMINDER_DAYS_LIST_MAX,
+} from '../common/constants';
 import { fieldError } from '../common/errors/field-error';
 import type {
   ReminderChannel,
   ReminderRecipientRole,
+  ReminderSubject,
   ReminderTiming,
 } from '../generated/prisma/client';
+import { isClientRole } from './reminder-plan';
+import type {
+  DayRange,
+  ReminderResolver,
+  ReminderSubjectFacts,
+} from './reminder.types';
 
 export const MSG_NOT_USED = 'Not used for this kind of reminder';
 export const MSG_REQUIRED = 'This is required';
@@ -19,11 +30,31 @@ export const MSG_SUBJECT_UNAVAILABLE = 'This kind of reminder is not available';
 export const MSG_OFFSET_TOO_SMALL = (min: number): string =>
   `Choose ${min} day${min === 1 ? '' : 's'} or more after sending`;
 
+export const MSG_TIMING_UNAVAILABLE = "This reminder can't use that timing";
+export const MSG_USE_SPECIFIC_DAYS =
+  'Choose "On specific days" or "Every day" for payment reminders';
+export const MSG_DAYS_TOO_MANY = `Choose up to ${REMINDER_DAYS_LIST_MAX} days`;
+export const MSG_DAYS_DUPLICATE = 'Choose each day once';
+export const MSG_DAYS_OUT_DUE =
+  'Choose the due day or earlier. Use Payments overdue for later days';
+export const MSG_DAYS_OUT_OVERDUE = `Choose 1 to ${PAYMENT_REMINDER_LAST_DAY} days after the due day`;
+export const MSG_DAYS_OUT_CLIENT = `Choose the due day up to ${PAYMENT_REMINDER_LAST_DAY} days late`;
+export const MSG_CLIENT_ONLY_ROLE =
+  'The client gets its own reminder. Add a second one for your team';
+export const MSG_CLIENT_EMAIL_ONLY = 'Clients are reminded by email only';
+export const MSG_CLIENT_ELSEWHERE =
+  "Set the client's reminders under Reminders to the client";
+export const MSG_CLIENT_GROUPED = 'Clients always get one email per day';
+export const MSG_CLIENT_SECOND =
+  'The client already has a reminder schedule. Change that one instead';
+
 export type RuleFields = {
   timing: ReminderTiming;
   offsetDays: number | null;
   sendTime: string | null;
   minutesBefore: number | null;
+  /** DAYS_AT_TIME: the days, sorted. Empty otherwise. */
+  offsetDaysList: number[];
   channels: ReminderChannel[];
   recipientRoles: ReminderRecipientRole[];
   grouped: boolean;
@@ -36,6 +67,7 @@ export type SentFields = Partial<{
   offsetDays: unknown;
   sendTime: unknown;
   minutesBefore: unknown;
+  offsetDaysList: unknown;
   grouped: unknown;
 }>;
 
@@ -44,6 +76,8 @@ const ROLE_ORDER: readonly ReminderRecipientRole[] = [
   'ASSIGNEE',
   'OWNER',
   'REPORTING_MANAGER',
+  'ADMINS',
+  'CLIENT_BILLING_CONTACTS',
 ];
 
 /** A stable order, so the same set is always stored and compared the same way. */
@@ -59,6 +93,64 @@ export function orderedRoles(
   return ROLE_ORDER.filter((role) => roles.includes(role));
 }
 
+/** What the subject's resolver offers, as the checks need it. */
+export type RuleSupports = {
+  subject?: ReminderSubject;
+  hasOwnTime: boolean;
+  recipientRoles: readonly ReminderRecipientRole[];
+  /** The smallest `offsetDays` a day rule may have, when the subject sets one. */
+  minOffsetDays?: number | undefined;
+  /** Default: DAY_AT_TIME, and BEFORE_TIME with its own time. */
+  timings?: readonly ReminderTiming[] | undefined;
+  staffDays?: DayRange | undefined;
+  clientDays?: DayRange | null | undefined;
+};
+
+/** The facts of a subject, from its resolver (plan 23, 4.3). */
+export function subjectFactsOf(
+  resolver: Pick<
+    ReminderResolver,
+    | 'subject'
+    | 'recipientRoles'
+    | 'hasOwnTime'
+    | 'minOffsetDays'
+    | 'timings'
+    | 'dayRange'
+  >,
+): ReminderSubjectFacts {
+  const timings: ReminderTiming[] = [
+    ...(resolver.timings ??
+      (resolver.hasOwnTime
+        ? (['DAY_AT_TIME', 'BEFORE_TIME'] as const)
+        : (['DAY_AT_TIME'] as const))),
+  ];
+  return {
+    subject: resolver.subject,
+    timings,
+    recipientRoles: [...resolver.recipientRoles],
+    hasOwnTime: resolver.hasOwnTime,
+    staffDays: resolver.dayRange?.('STAFF') ?? {
+      min: resolver.minOffsetDays ?? -PAYMENT_REMINDER_LAST_DAY,
+      max: PAYMENT_REMINDER_LAST_DAY,
+    },
+    clientDays: resolver.dayRange?.('CLIENT') ?? null,
+  };
+}
+
+function isPaymentTimings(timings: readonly ReminderTiming[]): boolean {
+  return timings.includes('DAYS_AT_TIME') || timings.includes('DAILY');
+}
+
+function dayMessage(
+  kind: 'STAFF' | 'CLIENT',
+  subject: ReminderSubject | undefined,
+): string {
+  if (kind === 'CLIENT') return MSG_DAYS_OUT_CLIENT;
+  return subject === 'PAYMENT_OVERDUE'
+    ? MSG_DAYS_OUT_OVERDUE
+    : MSG_DAYS_OUT_DUE;
+}
+
 /**
  * Throws a 400 on the first field that does not fit. `supports` is what the
  * subject's resolver offers.
@@ -66,17 +158,51 @@ export function orderedRoles(
 export function assertRuleFields(
   rule: RuleFields,
   sent: SentFields,
-  supports: {
-    hasOwnTime: boolean;
-    recipientRoles: readonly ReminderRecipientRole[];
-    /** The smallest `offsetDays` a day rule may have, when the subject sets one. */
-    minOffsetDays?: number | undefined;
-  },
+  supports: RuleSupports,
 ): void {
+  const timings: readonly ReminderTiming[] =
+    supports.timings ??
+    (supports.hasOwnTime ? ['DAY_AT_TIME', 'BEFORE_TIME'] : ['DAY_AT_TIME']);
+  const payment = isPaymentTimings(timings);
+  const clientRule = rule.recipientRoles.some((role) => isClientRole(role));
+  const kind = clientRule ? 'CLIENT' : 'STAFF';
+  const range: DayRange | null =
+    (clientRule ? supports.clientDays : supports.staffDays) ?? null;
+
+  // A timing the subject does not offer (BEFORE_TIME keeps its own message below).
+  if (rule.timing !== 'BEFORE_TIME' && !timings.includes(rule.timing)) {
+    throw fieldError(
+      'timing',
+      payment && rule.timing === 'DAY_AT_TIME'
+        ? MSG_USE_SPECIFIC_DAYS
+        : MSG_TIMING_UNAVAILABLE,
+    );
+  }
+  if (
+    rule.timing === 'BEFORE_TIME' &&
+    supports.hasOwnTime &&
+    !timings.includes('BEFORE_TIME')
+  ) {
+    throw fieldError('timing', MSG_TIMING_UNAVAILABLE);
+  }
+
+  const assertDay = (
+    field: 'offsetDays' | 'offsetDaysList',
+    day: number,
+  ): void => {
+    if (range === null) return;
+    if (day < range.min || day > range.max) {
+      throw fieldError(field, dayMessage(kind, supports.subject));
+    }
+  };
+
   switch (rule.timing) {
     case 'DAY_AT_TIME':
       if (sent.minutesBefore !== undefined) {
         throw fieldError('minutesBefore', MSG_NOT_USED);
+      }
+      if (sent.offsetDaysList !== undefined) {
+        throw fieldError('offsetDaysList', MSG_NOT_USED);
       }
       if (rule.offsetDays === null) {
         throw fieldError('offsetDays', MSG_REQUIRED);
@@ -99,22 +225,81 @@ export function assertRuleFields(
       if (sent.sendTime !== undefined) {
         throw fieldError('sendTime', MSG_NOT_USED);
       }
+      if (sent.offsetDaysList !== undefined) {
+        throw fieldError('offsetDaysList', MSG_NOT_USED);
+      }
       if (rule.minutesBefore === null) {
         throw fieldError('minutesBefore', MSG_REQUIRED);
       }
       if (!supports.hasOwnTime) throw fieldError('timing', MSG_NO_OWN_TIME);
       if (rule.grouped) throw fieldError('grouped', MSG_NOT_GROUPED);
       break;
+    case 'DAYS_AT_TIME': {
+      if (sent.offsetDays !== undefined) {
+        throw fieldError('offsetDays', MSG_NOT_USED);
+      }
+      if (sent.minutesBefore !== undefined) {
+        throw fieldError('minutesBefore', MSG_NOT_USED);
+      }
+      if (rule.offsetDaysList.length === 0) {
+        throw fieldError('offsetDaysList', MSG_REQUIRED);
+      }
+      if (rule.offsetDaysList.length > REMINDER_DAYS_LIST_MAX) {
+        throw fieldError('offsetDaysList', MSG_DAYS_TOO_MANY);
+      }
+      if (new Set(rule.offsetDaysList).size !== rule.offsetDaysList.length) {
+        throw fieldError('offsetDaysList', MSG_DAYS_DUPLICATE);
+      }
+      for (const day of rule.offsetDaysList) assertDay('offsetDaysList', day);
+      if (rule.sendTime === null) throw fieldError('sendTime', MSG_REQUIRED);
+      break;
+    }
+    case 'DAILY':
+      if (sent.offsetDaysList !== undefined) {
+        throw fieldError('offsetDaysList', MSG_NOT_USED);
+      }
+      if (sent.minutesBefore !== undefined) {
+        throw fieldError('minutesBefore', MSG_NOT_USED);
+      }
+      if (rule.offsetDays === null) {
+        throw fieldError('offsetDays', MSG_REQUIRED);
+      }
+      assertDay('offsetDays', rule.offsetDays);
+      if (rule.sendTime === null) throw fieldError('sendTime', MSG_REQUIRED);
+      break;
     default: {
       const unreachable: never = rule.timing;
       return unreachable;
     }
   }
-  if (
-    rule.recipientRoles.some((role) => !supports.recipientRoles.includes(role))
-  ) {
+
+  const staffRoles = rule.recipientRoles.filter((role) => !isClientRole(role));
+  if (clientRule) {
+    if (supports.clientDays === undefined || supports.clientDays === null) {
+      throw fieldError(
+        'recipientRoles',
+        payment ? MSG_CLIENT_ELSEWHERE : MSG_ROLE_UNSUPPORTED,
+      );
+    }
+    if (staffRoles.length > 0) {
+      throw fieldError('recipientRoles', MSG_CLIENT_ONLY_ROLE);
+    }
+    if (rule.channels.length !== 1 || rule.channels[0] !== 'EMAIL') {
+      throw fieldError('channels', MSG_CLIENT_EMAIL_ONLY);
+    }
+    if (!rule.grouped) throw fieldError('grouped', MSG_CLIENT_GROUPED);
+    return;
+  }
+  if (staffRoles.some((role) => !supports.recipientRoles.includes(role))) {
     throw fieldError('recipientRoles', MSG_ROLE_UNSUPPORTED);
   }
+}
+
+/** True when the rule is the client's schedule (plan 23, 4.3). */
+export function isClientSchedule(
+  rule: Pick<RuleFields, 'recipientRoles'>,
+): boolean {
+  return rule.recipientRoles.some((role) => isClientRole(role));
 }
 
 /** The same set of values, in any order. */
@@ -130,6 +315,7 @@ export function isSameReminder(
     | 'offsetDays'
     | 'sendTime'
     | 'minutesBefore'
+    | 'offsetDaysList'
     | 'channels'
     | 'recipientRoles'
   >,
@@ -140,6 +326,7 @@ export function isSameReminder(
     a.offsetDays === b.offsetDays &&
     a.sendTime === b.sendTime &&
     a.minutesBefore === b.minutesBefore &&
+    sameSet(a.offsetDaysList, b.offsetDaysList) &&
     sameSet(a.channels, b.channels) &&
     sameSet(a.recipientRoles, b.recipientRoles)
   );

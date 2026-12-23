@@ -12,6 +12,7 @@ import { ContentSurface } from "@/components/layout/ContentSurface";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -96,6 +97,7 @@ export function DealHeader({
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           <DealSetUpAction dealId={deal.id} />
+          <ButtonGroup>
           {actions.edit ? (
             <Button type="button" variant="outline" size="sm" onClick={onEdit}>
               Edit
@@ -107,7 +109,7 @@ export function DealHeader({
                 render={
                   <Button
                     type="button"
-                    variant="ghost"
+                    variant="outline"
                     size="icon-sm"
                     aria-label="Deal options"
                   />
@@ -137,6 +139,7 @@ export function DealHeader({
               </DropdownMenuContent>
             </DropdownMenu>
           ) : null}
+          </ButtonGroup>
         </div>
       </div>
 

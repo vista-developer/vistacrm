@@ -774,6 +774,7 @@ describe('reminder rule actions in audit (plan 17, 5.8)', () => {
     offsetDays: 1,
     sendTime: '08:30',
     minutesBefore: null,
+    offsetDaysList: [],
     channels: ['IN_APP', 'EMAIL'],
     recipientRoles: ['ASSIGNEE'],
     grouped: true,

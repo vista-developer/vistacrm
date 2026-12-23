@@ -120,7 +120,7 @@ export function ClientDetailView({ id }: { id: string }) {
         <BackButton href={back} label="Clients" />
         {/* Tabs scroll sideways on phones, never the page (as on deals and companies). */}
         <div className="-m-1 max-w-[calc(100%+0.5rem)] overflow-x-auto overflow-y-hidden p-1 [scrollbar-width:none]">
-          <TabsList aria-label="Client details">
+          <TabsList className="max-md:group-data-horizontal/tabs:h-11" aria-label="Client details">
             <TabsTrigger value="overview" className="px-3">
               Overview
             </TabsTrigger>

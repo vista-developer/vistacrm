@@ -20,6 +20,7 @@ import {
 } from "@/components/quotations/useQuotationActions";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -285,6 +286,7 @@ function LatestActions({
           </Button>
         ) : null}
         {a.download ? (
+          <ButtonGroup>
           <Button
             type="button"
             variant="outline"
@@ -299,8 +301,6 @@ function LatestActions({
             />
             View
           </Button>
-        ) : null}
-        {a.download ? (
           <Button
             type="button"
             variant="outline"
@@ -315,6 +315,7 @@ function LatestActions({
             />
             PDF
           </Button>
+          </ButtonGroup>
         ) : null}
       </div>
       <div className="flex justify-end md:hidden">

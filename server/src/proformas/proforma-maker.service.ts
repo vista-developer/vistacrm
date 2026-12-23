@@ -73,6 +73,11 @@ export type MakeInput = {
   /** YYYY-MM-DD both; null for a first payment. */
   period: { start: string; end: string } | null;
   attentionName: string | null;
+  /**
+   * YYYY-MM-DD: the due day to print instead of today plus the setting's days
+   * (the automatic later-period job uses the period's own due date, plan 23).
+   */
+  dueOn?: string;
 };
 
 /**
@@ -147,7 +152,7 @@ export class ProformaMakerService {
     }
 
     const number = await this.takeNumber(tx, actor, setting, now);
-    const dueOn = addLocalDays(today, setting.dueDays);
+    const dueOn = input.dueOn ?? addLocalDays(today, setting.dueDays);
     // A setup made before this proforma owns the first period (plan 21, 5.1).
     // A later period's proforma joins the period with the same start when the
     // figures equal (plan 22, 5.6).

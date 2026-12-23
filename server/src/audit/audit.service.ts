@@ -156,6 +156,33 @@ export class AuditService {
   }
 
   /**
+   * How many contacts the latest `proforma.sent` row of a proforma names
+   * (plan 23, 4.3): a count only, never an id or a name. Zero when the row has
+   * none (sent by hand) or there is no row.
+   */
+  async sentContactCount(
+    companyId: string,
+    proformaId: string,
+  ): Promise<number> {
+    const row = await this.prisma.auditLog.findFirst({
+      where: {
+        companyId,
+        entity: 'PROFORMA',
+        entityId: proformaId,
+        action: 'proforma.sent',
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { after: true },
+    });
+    const after = row?.after;
+    if (typeof after !== 'object' || after === null || Array.isArray(after)) {
+      return 0;
+    }
+    const ids = (after as Record<string, unknown>)['contactIds'];
+    return Array.isArray(ids) ? ids.length : 0;
+  }
+
+  /**
    * The next `take` rows of a record's history after `cursor`, newest first
    * (plan 14, 5.4), each with the key it sorts by. The caller has already
    * loaded the record in the user's scope. Company, contact and source ids in

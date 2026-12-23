@@ -24,6 +24,7 @@ import { useQuotationActions } from "@/components/quotations/useQuotationActions
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -292,6 +293,7 @@ function QuotationHeader({
           {canCreateProforma ? (
             <CreateProformaButton dealId={quotation.deal.id} variant="default" />
           ) : null}
+          <ButtonGroup>
           {a.download ? (
             <>
               <Tooltip>
@@ -397,6 +399,7 @@ function QuotationHeader({
               </DropdownMenuContent>
             </DropdownMenu>
           ) : null}
+          </ButtonGroup>
         </div>
       </div>
 

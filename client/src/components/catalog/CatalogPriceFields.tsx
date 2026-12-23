@@ -162,7 +162,7 @@ export function CatalogPriceFields({
             <div key={interval} className="grid gap-1.5">
               <FieldLabel htmlFor={amountId}>{label}</FieldLabel>
               <div className="grid gap-2 sm:grid-cols-[minmax(0,14rem)_auto] sm:items-center">
-                <InputGroup className="h-9">
+                <InputGroup className="h-10">
                   <InputGroupAddon>
                     <InputGroupText>{currency}</InputGroupText>
                   </InputGroupAddon>

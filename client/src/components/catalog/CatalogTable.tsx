@@ -275,7 +275,7 @@ function CatalogRow<T extends CatalogRowItem>({
       }}
       className={cn(
         "h-11 border-border/60 hover:bg-muted/40",
-        isDragging && "relative z-10 bg-muted shadow-md",
+        isDragging && "relative z-10 bg-muted shadow-sm",
       )}
     >
       {sortable ? (

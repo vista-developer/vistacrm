@@ -294,13 +294,16 @@ export class ProformaViewService {
       sentBy: row.sentBy,
       // Frozen false on a system-sent proforma: the automatic email is on the job.
       sentByEmail:
-        row.sentByEmail === false && row.autoProforma?.emailedAt != null
+        row.sentByEmail === false &&
+        (row.autoProforma ?? row.autoPeriodProforma)?.emailedAt != null
           ? true
           : row.sentByEmail,
-      automatic:
-        row.autoProforma === null
+      automatic: (() => {
+        const job = row.autoProforma ?? row.autoPeriodProforma;
+        return job === null
           ? null
-          : autoView(row.autoProforma, { hasDraft: row.status === 'DRAFT' }),
+          : autoView(job, { hasDraft: row.status === 'DRAFT' });
+      })(),
       cancelled:
         row.cancelledAt === null || row.cancelledBy === null
           ? null

@@ -657,7 +657,7 @@ function LeadForm({
           ) : null}
         </div>
       </div>
-      <SheetFooter className="flex-row justify-end border-t">
+      <SheetFooter className="flex-row justify-end">
         <Button
           type="button"
           variant="secondary"

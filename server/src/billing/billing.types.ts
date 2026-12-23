@@ -5,10 +5,12 @@ import type {
   PaymentMethod,
   PaymentSource,
 } from '../generated/prisma/client';
+import type { AutoProformaViewData } from '../proformas/auto-proforma-rules';
 import type { ProformaState } from '../proformas/proforma-status';
+import type { ClientEmailRow } from './client-email-rows';
 import type { EngagementStatus } from './engagements.types';
 
-export type { CycleStatus, PaymentMethod, PaymentSource };
+export type { ClientEmailRow, CycleStatus, PaymentMethod, PaymentSource };
 
 export type BillingCycleRow = {
   id: string;
@@ -104,6 +106,12 @@ export type BillingCycleDetail = BillingCycleRow & {
   proformaBlocksCard: boolean;
   /** A live proforma asks other figures than this period and is not joined. */
   proformaDiffers: { number: string } | null;
+  /** What the client was sent and what is planned, newest first, at most 20 (plan 23, 4.3). */
+  clientEmails: ClientEmailRow[];
+  /** The later-period job of this period, if the app made its proforma. */
+  automaticProforma: AutoProformaViewData | null;
+  /** The date reminders count from (YYYY-MM-DD): the later of the due date and the proforma's. */
+  reminderDueDate: string;
 };
 
 export type WaitingPayment = {

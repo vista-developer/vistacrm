@@ -21,10 +21,14 @@ export type ReminderRuleItem = {
   /** "HH:mm", company time. */
   sendTime: string | null;
   minutesBefore: number | null;
+  /** DAYS_AT_TIME: the days relative to the due date, sorted. Empty otherwise. */
+  offsetDaysList: number[];
   channels: ReminderChannel[];
   recipientRoles: ReminderRecipientRole[];
   grouped: boolean;
   isActive: boolean;
+  /** The one schedule for the client's contacts (plan 23). */
+  isClientSchedule: boolean;
   /** `createdById` is null. */
   isDefault: boolean;
   version: number;

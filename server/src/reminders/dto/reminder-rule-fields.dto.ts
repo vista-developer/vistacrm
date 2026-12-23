@@ -1,5 +1,7 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
   ArrayNotEmpty,
   ArrayUnique,
   IsArray,
@@ -13,7 +15,11 @@ import {
   Min,
   ValidateIf,
 } from 'class-validator';
-import { REMINDER_MINUTES_BEFORE } from '../../common/constants';
+import {
+  PAYMENT_REMINDER_LAST_DAY,
+  REMINDER_DAYS_LIST_MAX,
+  REMINDER_MINUTES_BEFORE,
+} from '../../common/constants';
 import {
   ReminderChannel,
   ReminderRecipientRole,
@@ -57,16 +63,33 @@ export class CreateReminderRuleDto {
 
   @ValidateIf(
     (o: CreateReminderRuleDto, value: unknown) =>
-      o.timing === 'DAY_AT_TIME' || value !== undefined,
+      o.timing === 'DAY_AT_TIME' || o.timing === 'DAILY' || value !== undefined,
   )
   @IsInt()
-  @Min(-30)
-  @Max(30)
+  @Min(-PAYMENT_REMINDER_LAST_DAY)
+  @Max(PAYMENT_REMINDER_LAST_DAY)
   offsetDays?: number;
+
+  /** DAYS_AT_TIME only: the days, 1 to 10 distinct (the service sorts them). */
+  @ValidateIf(
+    (o: CreateReminderRuleDto, value: unknown) =>
+      o.timing === 'DAYS_AT_TIME' || value !== undefined,
+  )
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(REMINDER_DAYS_LIST_MAX)
+  @ArrayUnique()
+  @IsInt({ each: true })
+  @Min(-PAYMENT_REMINDER_LAST_DAY, { each: true })
+  @Max(PAYMENT_REMINDER_LAST_DAY, { each: true })
+  offsetDaysList?: number[];
 
   @ValidateIf(
     (o: CreateReminderRuleDto, value: unknown) =>
-      o.timing === 'DAY_AT_TIME' || value !== undefined,
+      o.timing === 'DAY_AT_TIME' ||
+      o.timing === 'DAYS_AT_TIME' ||
+      o.timing === 'DAILY' ||
+      value !== undefined,
   )
   @Matches(SEND_TIME_PATTERN)
   sendTime?: string;
@@ -107,9 +130,19 @@ export class UpdateReminderRuleDto {
 
   @ValidateIf(DEFINED)
   @IsInt()
-  @Min(-30)
-  @Max(30)
+  @Min(-PAYMENT_REMINDER_LAST_DAY)
+  @Max(PAYMENT_REMINDER_LAST_DAY)
   offsetDays?: number;
+
+  @ValidateIf(DEFINED)
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(REMINDER_DAYS_LIST_MAX)
+  @ArrayUnique()
+  @IsInt({ each: true })
+  @Min(-PAYMENT_REMINDER_LAST_DAY, { each: true })
+  @Max(PAYMENT_REMINDER_LAST_DAY, { each: true })
+  offsetDaysList?: number[];
 
   @ValidateIf(DEFINED)
   @Matches(SEND_TIME_PATTERN)

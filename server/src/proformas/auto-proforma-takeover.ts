@@ -39,7 +39,12 @@ export async function takeOverJob(
           WHERE "proformaId" = ${by.proformaId}::uuid
             AND "companyId" = ${companyId}::uuid FOR UPDATE`;
   const quotationId = found[0]?.quotationId;
-  if (quotationId === undefined) return;
+  if (quotationId === undefined) {
+    // The later-period job is keyed by the period (plan 23, 5.8): same rules.
+    if ('proformaId' in by)
+      await takeOverPeriodJob(tx, companyId, by.proformaId, kind, now);
+    return;
+  }
   const row = await tx.autoProforma.findUnique({
     where: { quotationId },
     select: { status: true, leasedUntil: true },
@@ -67,5 +72,47 @@ export async function takeOverJob(
       leasedUntil: null,
     },
     select: { quotationId: true },
+  });
+}
+
+/** The same take-over for the job of a later period, found by its proforma. */
+async function takeOverPeriodJob(
+  tx: Prisma.TransactionClient,
+  companyId: string,
+  proformaId: string,
+  kind: TakeoverKind,
+  now: Date,
+): Promise<void> {
+  const found = await tx.$queryRaw<{ billingCycleId: string }[]>`
+    SELECT "billingCycleId"::text AS "billingCycleId" FROM "AutoPeriodProforma"
+    WHERE "proformaId" = ${proformaId}::uuid
+      AND "companyId" = ${companyId}::uuid FOR UPDATE`;
+  const billingCycleId = found[0]?.billingCycleId;
+  if (billingCycleId === undefined) return;
+  const row = await tx.autoPeriodProforma.findUnique({
+    where: { billingCycleId },
+    select: { status: true, leasedUntil: true },
+  });
+  if (row === null) return;
+  if (
+    row.status === 'PENDING' &&
+    row.leasedUntil !== null &&
+    row.leasedUntil.getTime() > now.getTime()
+  ) {
+    throw new ConflictException(MSG_JOB_SENDING);
+  }
+  const ends =
+    row.status === 'PENDING' ||
+    (row.status === 'NEEDS_ATTENTION' && kind !== 'EDIT');
+  if (!ends) return;
+  await tx.autoPeriodProforma.update({
+    where: { billingCycleId },
+    data: {
+      status: 'DONE',
+      reason: 'STAFF',
+      leaseId: null,
+      leasedUntil: null,
+    },
+    select: { billingCycleId: true },
   });
 }

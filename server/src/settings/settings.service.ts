@@ -76,6 +76,13 @@ import {
 } from './proforma-settings';
 import type { SaveCompanyBankDto } from './dto/company-bank.dto';
 import type { SaveProformaSettingsDto } from './dto/proforma-settings.dto';
+import type { SavePeriodProformaSettingsDto } from './dto/period-proforma-settings.dto';
+import {
+  DEFAULT_PERIOD_PROFORMA_SETTINGS,
+  copyOfPeriodProformaSettings,
+  parsePeriodProformaSettings,
+  type PeriodProformaSetting,
+} from './period-proforma-settings';
 import type { CompanySettingsDto } from './dto/company-settings.dto';
 import type { QuotationSettingsDto } from './dto/quotation-settings.dto';
 import type { FollowUpPlanDto } from './dto/follow-up-plan.dto';
@@ -85,6 +92,7 @@ import type {
   CurrencySettings,
   FollowUpPlanSettings,
   LogoDownload,
+  PeriodProformaSettingsRead,
   ProformaSettingsRead,
   QuotationSettingsRead,
   UploadedLogoFile,
@@ -95,6 +103,7 @@ const PLAN_KEY = 'FOLLOW_UP_PLAN';
 const VAT_KEY = 'VAT';
 const QUOTATIONS_KEY = 'QUOTATIONS';
 const PROFORMAS_KEY = 'PROFORMAS';
+const PERIOD_PROFORMAS_KEY = 'PERIOD_PROFORMAS';
 const BANK_KEY = 'COMPANY_BANK';
 const PROFILE_KEY = 'COMPANY_PROFILE';
 const BRANDING_KEY = 'COMPANY_BRANDING';
@@ -102,6 +111,10 @@ const MSG_QUOTATIONS_LOAD_FAILED = 'Failed to load the quotation settings';
 const MSG_QUOTATIONS_SAVE_FAILED = 'Failed to save the quotation settings';
 const MSG_PROFORMAS_LOAD_FAILED = 'Failed to load the proforma settings';
 const MSG_PROFORMAS_SAVE_FAILED = 'Failed to save the proforma settings';
+const MSG_PERIOD_PROFORMAS_LOAD_FAILED =
+  'Failed to load the later-period proforma settings';
+const MSG_PERIOD_PROFORMAS_SAVE_FAILED =
+  'Failed to save the later-period proforma settings';
 const MSG_BANK_LOAD_FAILED = 'Failed to load the bank details';
 const MSG_BANK_SAVE_FAILED = 'Failed to save the bank details';
 const MSG_COMPANY_LOAD_FAILED = 'Failed to load the company settings';
@@ -159,6 +172,8 @@ function toSettings(setting: CurrencyOptions): CurrencySettings {
 @Injectable()
 export class SettingsService {
   private readonly logger = new Logger(SettingsService.name);
+  /** Companies whose invalid PERIOD_PROFORMAS value was already logged. */
+  private readonly badPeriodSettings = new Set<string>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -720,6 +735,162 @@ export class SettingsService {
     }
     this.logger.log(
       `[settings:proformaSettings] actor=${user.id} changes=${Object.keys(after).join(',')}`,
+    );
+    return { ...next, updatedAt };
+  }
+
+  // --- later-period proformas (plan 23, 3) -------------------------------------------
+
+  /**
+   * The PERIOD_PROFORMAS setting. Missing row, or a value that does not
+   * parse: the defaults (the invalid value is logged once per company).
+   */
+  async periodProformaSettings(
+    companyId: string,
+    db: SettingsDb = this.prisma,
+  ): Promise<PeriodProformaSetting> {
+    const row = await db.setting.findUnique({
+      where: { companyId_key: { companyId, key: PERIOD_PROFORMAS_KEY } },
+      select: { value: true },
+    });
+    if (row === null) {
+      return copyOfPeriodProformaSettings(DEFAULT_PERIOD_PROFORMA_SETTINGS);
+    }
+    const parsed = parsePeriodProformaSettings(row.value);
+    if (parsed === null) {
+      if (!this.badPeriodSettings.has(companyId)) {
+        this.badPeriodSettings.add(companyId);
+        this.logger.error(
+          `[settings:periodProformaSettings] invalid value key=${PERIOD_PROFORMAS_KEY} company=${companyId}`,
+        );
+      }
+      return copyOfPeriodProformaSettings(DEFAULT_PERIOD_PROFORMA_SETTINGS);
+    }
+    return parsed;
+  }
+
+  async getPeriodProformaSettings(
+    user: AuthUser,
+  ): Promise<PeriodProformaSettingsRead> {
+    try {
+      const row = await this.prisma.setting.findUnique({
+        where: {
+          companyId_key: {
+            companyId: user.companyId,
+            key: PERIOD_PROFORMAS_KEY,
+          },
+        },
+        select: { updatedAt: true },
+      });
+      return {
+        ...(await this.periodProformaSettings(user.companyId)),
+        updatedAt: row?.updatedAt.toISOString() ?? null,
+      };
+    } catch (error) {
+      throw this.fail(
+        'getPeriodProformaSettings',
+        error,
+        MSG_PERIOD_PROFORMAS_LOAD_FAILED,
+      );
+    }
+  }
+
+  async savePeriodProformaSettings(
+    user: AuthUser,
+    dto: SavePeriodProformaSettingsDto,
+  ): Promise<PeriodProformaSettingsRead> {
+    const next = parsePeriodProformaSettings({
+      auto: dto.auto,
+      daysBefore: dto.daysBefore,
+      sendTime: dto.sendTime,
+    });
+    if (next === null) {
+      throw new BadRequestException('Check the later-period settings');
+    }
+    try {
+      return await this.inTransaction((tx) =>
+        this.savePeriodProformaSettingsWithin(
+          tx,
+          user,
+          dto.updatedAt ?? null,
+          next,
+        ),
+      );
+    } catch (error) {
+      throw this.fail(
+        'savePeriodProformaSettings',
+        error,
+        MSG_PERIOD_PROFORMAS_SAVE_FAILED,
+      );
+    }
+  }
+
+  private async savePeriodProformaSettingsWithin(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    expected: string | null,
+    next: PeriodProformaSetting,
+  ): Promise<PeriodProformaSettingsRead> {
+    await lockCompany(tx, `${user.companyId}:settings`);
+    const row = await tx.setting.findUnique({
+      where: {
+        companyId_key: {
+          companyId: user.companyId,
+          key: PERIOD_PROFORMAS_KEY,
+        },
+      },
+      select: { id: true, value: true, updatedAt: true },
+    });
+    const stamp = row?.updatedAt.toISOString() ?? null;
+    if (expected !== stamp) throw new ConflictException(MSG_SETTINGS_CHANGED);
+    const current =
+      row === null
+        ? copyOfPeriodProformaSettings(DEFAULT_PERIOD_PROFORMA_SETTINGS)
+        : (parsePeriodProformaSettings(row.value) ??
+          copyOfPeriodProformaSettings(DEFAULT_PERIOD_PROFORMA_SETTINGS));
+    const unchanged =
+      row !== null && JSON.stringify(current) === JSON.stringify(next);
+    let settingId = row?.id ?? null;
+    let updatedAt = stamp;
+    if (!unchanged) {
+      const saved = await tx.setting.upsert({
+        where: {
+          companyId_key: {
+            companyId: user.companyId,
+            key: PERIOD_PROFORMAS_KEY,
+          },
+        },
+        create: {
+          companyId: user.companyId,
+          key: PERIOD_PROFORMAS_KEY,
+          value: next,
+        },
+        update: { value: next },
+        select: { id: true, updatedAt: true },
+      });
+      settingId = saved.id;
+      updatedAt = saved.updatedAt.toISOString();
+    }
+    const summary = (
+      setting: PeriodProformaSetting,
+    ): Record<string, unknown> => ({
+      periodProformaAuto: String(setting.auto),
+      periodProformaDaysBefore: String(setting.daysBefore),
+      periodProformaSendTime: setting.sendTime,
+    });
+    const diff = diffFields(UPDATE_FIELDS, summary(current), summary(next));
+    if (settingId !== null && diff !== null) {
+      await this.audit.record(tx, user, [
+        {
+          action: 'setting.updated',
+          entityId: settingId,
+          before: diff.before,
+          after: diff.after,
+        },
+      ]);
+    }
+    this.logger.log(
+      `[settings:periodProformaSettings] actor=${user.id} changes=${Object.keys(diff?.after ?? {}).join(',')}`,
     );
     return { ...next, updatedAt };
   }

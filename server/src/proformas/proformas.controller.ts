@@ -22,7 +22,9 @@ import type { AuthUser } from '../common/types/auth-user';
 import type { Paginated } from '../common/types/paginated';
 import { PermissionModule } from '../generated/prisma/client';
 import { PreviewQuotationTotalsDto } from '../quotations/dto/quotation-fields.dto';
+import { SavePeriodProformaSettingsDto } from '../settings/dto/period-proforma-settings.dto';
 import { SaveProformaSettingsDto } from '../settings/dto/proforma-settings.dto';
+import type { PeriodProformaSettingsRead } from '../settings/settings.types';
 import { ListProformasDto } from './dto/list-proformas.dto';
 import {
   CreateProformaDto,
@@ -93,6 +95,24 @@ export class ProformasController {
     @Body() dto: SaveProformaSettingsDto,
   ): Promise<ProformaSettings> {
     return this.proformas.saveSettings(user, dto);
+  }
+
+  /** Later-period proformas made by the app (plan 23, 4.1). */
+  @Get('settings/period-proformas')
+  @RequirePermission(P, 'configure')
+  getPeriodSettings(
+    @CurrentUser() user: AuthUser,
+  ): Promise<PeriodProformaSettingsRead> {
+    return this.proformas.getPeriodSettings(user);
+  }
+
+  @Put('settings/period-proformas')
+  @RequirePermission(P, 'configure')
+  savePeriodSettings(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: SavePeriodProformaSettingsDto,
+  ): Promise<PeriodProformaSettingsRead> {
+    return this.proformas.savePeriodSettings(user, dto);
   }
 
   @Get('deals/:dealId/proformas')

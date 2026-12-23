@@ -37,6 +37,7 @@ function dayRule(offsetDays: number, extra: Partial<RuleSpec> = {}): RuleSpec {
     offsetDays,
     sendTime: '08:30',
     minutesBefore: null,
+    offsetDaysList: [],
     channels: ['IN_APP'],
     recipientRoles: ['ASSIGNEE'],
     grouped: true,
@@ -53,6 +54,7 @@ function beforeRule(minutes: number, extra: Partial<RuleSpec> = {}): RuleSpec {
     offsetDays: null,
     sendTime: null,
     minutesBefore: minutes,
+    offsetDaysList: [],
     channels: ['IN_APP'],
     recipientRoles: ['ASSIGNEE'],
     grouped: false,
@@ -67,7 +69,7 @@ function facts(extra: Partial<PlanFacts> = {}): PlanFacts {
     timeZone: DUBAI,
     dueAt: at('2026-12-22', '14:30'),
     hasTime: true,
-    recipients: { ASSIGNEE: ASSIGNEE },
+    recipients: { ASSIGNEE: [ASSIGNEE] },
     ...extra,
   };
 }
@@ -261,14 +263,20 @@ describe('desiredEvents', () => {
     const same = desire(
       [dayRule(0, { recipientRoles: ['ASSIGNEE', 'REPORTING_MANAGER'] })],
       {
-        recipients: { ASSIGNEE: ASSIGNEE, REPORTING_MANAGER: ASSIGNEE },
+        recipients: {
+          ASSIGNEE: [ASSIGNEE],
+          REPORTING_MANAGER: [ASSIGNEE],
+        },
       },
     );
     expect(same).toHaveLength(1);
     const two = desire(
       [dayRule(0, { recipientRoles: ['ASSIGNEE', 'REPORTING_MANAGER'] })],
       {
-        recipients: { ASSIGNEE: ASSIGNEE, REPORTING_MANAGER: MANAGER },
+        recipients: {
+          ASSIGNEE: [ASSIGNEE],
+          REPORTING_MANAGER: [MANAGER],
+        },
       },
     );
     expect(two.map((e) => e.recipientId).sort()).toEqual(
@@ -406,7 +414,7 @@ describe('diffEvents', () => {
     const given = desiredEvents({
       subject: 'FOLLOW_UP_DUE',
       subjectId: FOLLOW_UP,
-      facts: facts({ recipients: { ASSIGNEE: MANAGER } }),
+      facts: facts({ recipients: { ASSIGNEE: [MANAGER] } }),
       rules,
       daysOff: WEEKEND,
       now,

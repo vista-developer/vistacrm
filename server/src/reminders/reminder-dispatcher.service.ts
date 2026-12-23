@@ -12,7 +12,9 @@ import {
   REMINDER_LEASE_MS,
   REMINDER_POLL_INTERVAL_MS,
 } from '../common/constants';
+import { addLocalDays, companyDay, startOfDay } from '../common/company-time';
 import { describeError } from '../common/errors/describe-error';
+import { ContactsService } from '../contacts/contacts.service';
 import { Prisma, type ReminderChannel } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -22,6 +24,7 @@ import {
   processEvents,
   type DispatchCounts,
   type DispatchPorts,
+  type SendStart,
   type Settlement,
   type TakenEvent,
 } from './reminder-dispatch';
@@ -29,7 +32,9 @@ import { subjectIdOf } from './reminder-plan';
 import { ReminderPlannerService } from './reminder-planner.service';
 import { ReminderRegistry } from './reminder.registry';
 import {
+  CLIENT_CHANNEL,
   NOTIFICATION_CHANNELS,
+  type ClientChannel,
   type NotificationChannel,
   type ReminderResolver,
   type RuleSpec,
@@ -47,6 +52,7 @@ const RULE_SELECT = {
   offsetDays: true,
   sendTime: true,
   minutesBefore: true,
+  offsetDaysList: true,
   channels: true,
   recipientRoles: true,
   grouped: true,
@@ -84,6 +90,8 @@ export class ReminderDispatcherService
   private every: NodeJS.Timeout | null = null;
   private current: Promise<void> | null = null;
   private stopping = false;
+  /** Company time zones, remembered for one run. */
+  private readonly zones = new Map<string, string>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -91,8 +99,10 @@ export class ReminderDispatcherService
     private readonly registry: ReminderRegistry,
     private readonly users: UsersService,
     private readonly mail: MailService,
+    private readonly contacts: ContactsService,
     @Inject(NOTIFICATION_CHANNELS)
     private readonly channels: readonly NotificationChannel[],
+    @Inject(CLIENT_CHANNEL) private readonly clientChannel: ClientChannel,
   ) {}
 
   onModuleInit(): void {
@@ -132,6 +142,7 @@ export class ReminderDispatcherService
   /** One run: plan, then send what is due. Never throws. */
   async runOnce(): Promise<DispatchCounts> {
     const total = emptyCounts();
+    this.zones.clear();
     try {
       const planned = await this.planner.planPending();
       if (planned.failed > 0) {
@@ -196,7 +207,7 @@ export class ReminderDispatcherService
         SELECT "id", "groupKey" FROM "ReminderEvent"
         WHERE "status" = 'PENDING' AND "nextAttemptAt" <= now()
         ORDER BY "fireAt"
-        LIMIT ${REMINDER_BATCH}
+        LIMIT ${REMINDER_BATCH}::int
         FOR UPDATE SKIP LOCKED`;
       const ids = new Set(due.map((row) => row.id));
       const keys = [
@@ -210,7 +221,7 @@ export class ReminderDispatcherService
         const siblings = await tx.$queryRaw<{ id: string }[]>`
           SELECT "id" FROM "ReminderEvent"
           WHERE "status" = 'PENDING' AND "nextAttemptAt" <= now()
-            AND "groupKey" IN (${Prisma.join(keys)})
+            AND "groupKey" IN (${Prisma.join(keys.map((key) => Prisma.sql`${key}::text`))})
           FOR UPDATE SKIP LOCKED`;
         for (const row of siblings) ids.add(row.id);
       }
@@ -234,18 +245,27 @@ export class ReminderDispatcherService
           subject: true,
           followUpId: true,
           quotationId: true,
+          billingCycleId: true,
           recipientId: true,
+          contactId: true,
           channel: true,
           fireAt: true,
           groupKey: true,
           dedupeKey: true,
           attempts: true,
+          sendStartedAt: true,
         },
       });
-      return rows.map(({ followUpId, quotationId, ...row }): TakenEvent => ({
-        ...row,
-        subjectId: subjectIdOf(row.subject, { followUpId, quotationId }),
-      }));
+      return rows.map(
+        ({ followUpId, quotationId, billingCycleId, ...row }): TakenEvent => ({
+          ...row,
+          subjectId: subjectIdOf(row.subject, {
+            followUpId,
+            quotationId,
+            billingCycleId,
+          }),
+        }),
+      );
     }, DEFAULT_TX_OPTIONS);
   }
 
@@ -259,8 +279,18 @@ export class ReminderDispatcherService
         }),
       loadRecipient: (companyId, userId) =>
         this.users.recipientFor(companyId, userId),
+      loadContact: async (companyId, contactId) => {
+        const found = await this.contacts.reminderRecipientFor(
+          companyId,
+          contactId,
+        );
+        return found === null ? null : { ...found, companyId };
+      },
       resolver: (subject): ReminderResolver | null =>
         this.registry.find(subject),
+      clientChannel: (): ClientChannel => this.clientChannel,
+      markSendStarted: (event) => this.markSendStarted(event),
+      clearSendStarted: (event) => this.clearSendStarted(event),
       channel: (channel: ReminderChannel): NotificationChannel | null =>
         this.channels.find((candidate) => candidate.channel === channel) ??
         null,
@@ -268,6 +298,72 @@ export class ReminderDispatcherService
       settle: (event, settlement) => this.settle(event, settlement),
       log: (message): void => this.logger.log(message),
     };
+  }
+
+  private async zoneOf(companyId: string): Promise<string> {
+    const known = this.zones.get(companyId);
+    if (known !== undefined) return known;
+    const company = await this.prisma.company.findUniqueOrThrow({
+      where: { id: companyId },
+      select: { timezone: true },
+    });
+    this.zones.set(companyId, company.timezone);
+    return company.timezone;
+  }
+
+  /**
+   * Plan 23, 5.4 step 7 and 5.9: under a lock for the contact and period,
+   * nobody else sent or started an email about this period to this contact on
+   * the same company day, then `sendStartedAt` is set while this take still
+   * owns the event. No mail is sent inside this transaction.
+   */
+  private async markSendStarted(event: TakenEvent): Promise<SendStart> {
+    if (event.contactId === null || event.subjectId === null) return 'STALE';
+    const contactId = event.contactId;
+    const subjectId = event.subjectId;
+    const zone = await this.zoneOf(event.companyId);
+    const day = companyDay(event.fireAt, zone);
+    const from = startOfDay(day, zone);
+    const to = startOfDay(addLocalDays(day, 1), zone);
+    const lockKey = `client-reminder:${contactId}:${subjectId}`;
+    return this.prisma.$transaction(async (tx): Promise<SendStart> => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}::text))`;
+      const other = await tx.reminderEvent.findFirst({
+        where: {
+          companyId: event.companyId,
+          contactId,
+          billingCycleId: subjectId,
+          id: { not: event.id },
+          fireAt: { gte: from, lt: to },
+          OR: [{ status: 'SENT' }, { sendStartedAt: { not: null } }],
+        },
+        select: { id: true },
+      });
+      if (other !== null) return 'ALREADY_TODAY';
+      const marked = await tx.reminderEvent.updateMany({
+        where: {
+          id: event.id,
+          companyId: event.companyId,
+          status: 'PENDING',
+          attempts: event.attempts,
+          sendStartedAt: null,
+        },
+        data: { sendStartedAt: new Date() },
+      });
+      return marked.count === 1 ? 'STARTED' : 'STALE';
+    }, DEFAULT_TX_OPTIONS);
+  }
+
+  private async clearSendStarted(event: TakenEvent): Promise<void> {
+    await this.prisma.reminderEvent.updateMany({
+      where: {
+        id: event.id,
+        companyId: event.companyId,
+        status: 'PENDING',
+        attempts: event.attempts,
+      },
+      data: { sendStartedAt: null },
+    });
   }
 
   /** Only while this take still owns the event: a late answer never overwrites a newer take. */

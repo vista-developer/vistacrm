@@ -19,7 +19,7 @@ export function SelectionBar({
   onClear: () => void;
 }) {
   return (
-    <div className="flex min-h-8 items-center gap-2 max-md:min-h-9 max-sm:min-h-20">
+    <div className="flex min-h-8 items-center gap-2 max-md:min-h-11 max-sm:min-h-20">
       <p
         role="status"
         className="text-sm font-medium whitespace-nowrap tabular-nums"
@@ -30,7 +30,7 @@ export function SelectionBar({
         type="button"
         variant="ghost"
         size="sm"
-        className="max-md:h-9"
+        className="max-md:h-11"
         onClick={onClear}
       >
         Clear
@@ -39,7 +39,7 @@ export function SelectionBar({
         <Button
           type="button"
           size="sm"
-          className="max-md:h-9"
+          className="max-md:h-11"
           onClick={onChangeOwner}
         >
           <HugeiconsIcon

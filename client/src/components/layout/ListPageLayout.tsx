@@ -34,7 +34,8 @@ export function ListPageLayout({
         <div
           className={cn(
             "shrink-0 border-b border-border/60",
-            stickyToolbar && "max-md:sticky max-md:top-14 max-md:z-10 max-md:bg-card",
+            stickyToolbar &&
+              "max-md:sticky max-md:top-14 max-md:z-10 max-md:bg-card",
           )}
         >
           {toolbar}

@@ -31,55 +31,21 @@ type HugeIcon = typeof DashboardSquare01Icon;
 
 type Requirement = { module: PermissionModule; action: PermissionAction };
 
-export type NavTone = "blue" | "violet" | "teal" | "amber" | "rose" | "green";
+/** Section of the main navigation. Items without a group sit outside any labelled section. */
+export type NavGroup = "sales" | "documents" | "clients";
 
-/**
- * Classes per tone. `soft` is the idle icon box (tint), `solid` the active icon box, and `row` the active
- * row: the same tint as `soft` (also on hover and press) with the label as the tone colour mixed 70%
- * with the sidebar text colour (6:1 or more on the tint in both themes). Full literals so Tailwind finds them.
- */
-export const NAV_TONE_CLASS: Record<
-  NavTone,
-  { soft: string; solid: string; row: string }
-> = {
-  blue: {
-    soft: "bg-nav-blue/15 text-nav-blue",
-    solid: "bg-nav-blue text-sidebar",
-    row: "data-active:bg-nav-blue/15! data-active:hover:bg-nav-blue/15! data-active:active:bg-nav-blue/15! data-active:text-[color-mix(in_oklab,var(--nav-blue)_70%,var(--sidebar-foreground))]! data-active:hover:text-[color-mix(in_oklab,var(--nav-blue)_70%,var(--sidebar-foreground))]! data-active:active:text-[color-mix(in_oklab,var(--nav-blue)_70%,var(--sidebar-foreground))]!",
-  },
-  violet: {
-    soft: "bg-nav-violet/15 text-nav-violet",
-    solid: "bg-nav-violet text-sidebar",
-    row: "data-active:bg-nav-violet/15! data-active:hover:bg-nav-violet/15! data-active:active:bg-nav-violet/15! data-active:text-[color-mix(in_oklab,var(--nav-violet)_70%,var(--sidebar-foreground))]! data-active:hover:text-[color-mix(in_oklab,var(--nav-violet)_70%,var(--sidebar-foreground))]! data-active:active:text-[color-mix(in_oklab,var(--nav-violet)_70%,var(--sidebar-foreground))]!",
-  },
-  teal: {
-    soft: "bg-nav-teal/15 text-nav-teal",
-    solid: "bg-nav-teal text-sidebar",
-    row: "data-active:bg-nav-teal/15! data-active:hover:bg-nav-teal/15! data-active:active:bg-nav-teal/15! data-active:text-[color-mix(in_oklab,var(--nav-teal)_70%,var(--sidebar-foreground))]! data-active:hover:text-[color-mix(in_oklab,var(--nav-teal)_70%,var(--sidebar-foreground))]! data-active:active:text-[color-mix(in_oklab,var(--nav-teal)_70%,var(--sidebar-foreground))]!",
-  },
-  amber: {
-    soft: "bg-nav-amber/15 text-nav-amber",
-    solid: "bg-nav-amber text-sidebar",
-    row: "data-active:bg-nav-amber/15! data-active:hover:bg-nav-amber/15! data-active:active:bg-nav-amber/15! data-active:text-[color-mix(in_oklab,var(--nav-amber)_70%,var(--sidebar-foreground))]! data-active:hover:text-[color-mix(in_oklab,var(--nav-amber)_70%,var(--sidebar-foreground))]! data-active:active:text-[color-mix(in_oklab,var(--nav-amber)_70%,var(--sidebar-foreground))]!",
-  },
-  rose: {
-    soft: "bg-nav-rose/15 text-nav-rose",
-    solid: "bg-nav-rose text-sidebar",
-    row: "data-active:bg-nav-rose/15! data-active:hover:bg-nav-rose/15! data-active:active:bg-nav-rose/15! data-active:text-[color-mix(in_oklab,var(--nav-rose)_70%,var(--sidebar-foreground))]! data-active:hover:text-[color-mix(in_oklab,var(--nav-rose)_70%,var(--sidebar-foreground))]! data-active:active:text-[color-mix(in_oklab,var(--nav-rose)_70%,var(--sidebar-foreground))]!",
-  },
-  green: {
-    soft: "bg-nav-green/15 text-nav-green",
-    solid: "bg-nav-green text-sidebar",
-    row: "data-active:bg-nav-green/15! data-active:hover:bg-nav-green/15! data-active:active:bg-nav-green/15! data-active:text-[color-mix(in_oklab,var(--nav-green)_70%,var(--sidebar-foreground))]! data-active:hover:text-[color-mix(in_oklab,var(--nav-green)_70%,var(--sidebar-foreground))]! data-active:active:text-[color-mix(in_oklab,var(--nav-green)_70%,var(--sidebar-foreground))]!",
-  },
+export const NAV_GROUP_LABEL: Record<NavGroup, string> = {
+  sales: "Sales",
+  documents: "Documents",
+  clients: "Clients",
 };
 
 export type NavItem = {
   label: string;
   href: string;
   icon: HugeIcon;
-  /** Sidebar icon colour. Only the main navigation sets it; Settings tabs do not. */
-  tone?: NavTone;
+  /** Labelled sidebar section. Settings tabs and ungrouped main items leave it out. */
+  group?: NavGroup;
   /** `"superAdmin"` shows the item only to a Super Admin. UX only. */
   requires: Requirement | "superAdmin" | null;
   /** Shown as a slot in the mobile bottom nav (besides Menu). */
@@ -200,7 +166,6 @@ export const NAV_ITEMS: NavItem[] = [
     label: "Dashboard",
     href: "/dashboard",
     icon: DashboardSquare01Icon,
-    tone: "violet",
     requires: null,
     mobilePrimary: true,
   },
@@ -208,7 +173,7 @@ export const NAV_ITEMS: NavItem[] = [
     label: "Leads",
     href: "/leads",
     icon: Target02Icon,
-    tone: "rose",
+    group: "sales",
     requires: { module: "LEADS", action: "view" },
     mobilePrimary: true,
   },
@@ -216,28 +181,21 @@ export const NAV_ITEMS: NavItem[] = [
     label: "Companies",
     href: "/companies",
     icon: Building03Icon,
-    tone: "blue",
-    requires: { module: "ACCOUNTS", action: "view" },
-  },
-  {
-    label: "Clients",
-    href: "/clients",
-    icon: UserAccountIcon,
-    tone: "teal",
+    group: "sales",
     requires: { module: "ACCOUNTS", action: "view" },
   },
   {
     label: "Contacts",
     href: "/contacts",
     icon: ContactBookIcon,
-    tone: "teal",
+    group: "sales",
     requires: { module: "CONTACTS", action: "view" },
   },
   {
     label: "Deals",
     href: "/deals",
     icon: Agreement01Icon,
-    tone: "green",
+    group: "sales",
     requires: { module: "DEALS", action: "view" },
     mobilePrimary: true,
   },
@@ -245,28 +203,34 @@ export const NAV_ITEMS: NavItem[] = [
     label: "Quotations",
     href: "/quotations",
     icon: Invoice03Icon,
-    tone: "amber",
+    group: "documents",
     requires: { module: "QUOTATIONS", action: "view" },
   },
   {
     label: "Proformas",
     href: "/proformas",
     icon: Invoice01Icon,
-    tone: "rose",
+    group: "documents",
     requires: { module: "PROFORMAS", action: "view" },
+  },
+  {
+    label: "Clients",
+    href: "/clients",
+    icon: UserAccountIcon,
+    group: "clients",
+    requires: { module: "ACCOUNTS", action: "view" },
   },
   {
     label: "Billing",
     href: "/billing",
     icon: Wallet01Icon,
-    tone: "green",
+    group: "clients",
     requires: { module: "BILLING", action: "view" },
   },
   {
     label: "Follow-ups",
     href: "/follow-ups",
     icon: CheckListIcon,
-    tone: "violet",
     requires: { module: "TASKS", action: "view" },
     mobilePrimary: true,
   },
@@ -275,7 +239,6 @@ export const NAV_ITEMS: NavItem[] = [
     label: "Settings",
     href: "/settings",
     icon: Settings01Icon,
-    tone: "amber",
     requires: null,
   },
 ];

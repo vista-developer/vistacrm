@@ -36,7 +36,7 @@ export function ColumnsMenu<K extends string>({
             type="button"
             variant="outline"
             size="sm"
-            className="max-md:h-9"
+            className="max-md:h-11"
           />
         }
       >

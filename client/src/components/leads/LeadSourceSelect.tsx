@@ -42,7 +42,7 @@ export function LeadSourceSelect({
       : []),
   ];
   const available = items.length > 0;
-  if (isLoading) return <Skeleton id={id} className="h-9 w-full" />;
+  if (isLoading) return <Skeleton id={id} className="h-10 w-full" />;
   if (isError)
     return (
       <p id={describedBy} role="alert" className="text-sm text-destructive">
@@ -51,7 +51,7 @@ export function LeadSourceSelect({
     );
   if (!available)
     return (
-      <p className="flex h-9 items-center text-sm text-muted-foreground">
+      <p className="flex h-10 items-center text-sm text-muted-foreground">
         No active lead sources
       </p>
     );

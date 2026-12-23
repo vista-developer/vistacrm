@@ -9,6 +9,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { Add01Icon, FileAttachmentIcon, Invoice01Icon } from "@hugeicons/core-free-icons";
 import { AttachTaxInvoiceDialog } from "@/components/billing/AttachTaxInvoiceDialog";
 import { BillingCycleStatusBadge } from "@/components/billing/BillingCycleStatusBadge";
+import { ClientEmailList } from "@/components/billing/ClientEmailList";
 import { PaymentRow } from "@/components/billing/PaymentRow";
 import { RecordPaymentDialog } from "@/components/billing/RecordPaymentDialog";
 import { SendTaxInvoiceDialog } from "@/components/billing/SendTaxInvoiceDialog";
@@ -32,16 +33,20 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { useBillingDownload } from "@/hooks/useBillingDownload";
 import { useExitableDialog } from "@/hooks/useExitableDialog";
+import { usePermission } from "@/hooks/usePermission";
 import { usePollWhileVisible } from "@/hooks/usePollWhileVisible";
 import { isApiError } from "@/lib/api-error";
 import { periodText } from "@/lib/billing";
 import { shortDay } from "@/lib/engagements";
 import { useGetBillingCycleQuery } from "@/store/api/billingApi";
+import { useListReminderRulesQuery } from "@/store/api/remindersApi";
 import { useCreateProformaMutation } from "@/store/api/proformasApi";
 import type { PaymentView, TaxInvoiceView } from "@/types";
 
 const POLL_MS = 5_000;
 const POLL_LIMIT_MS = 120_000;
+/** The automatic later-period proforma is made within about a minute; look every 10 seconds. */
+const AUTOMATIC_POLL_MS = 10_000;
 
 function Section({
   title,
@@ -83,6 +88,25 @@ function Body({ cycleId }: { cycleId: string }) {
     limitMs: POLL_LIMIT_MS,
     onTick: () => void refetch(),
   });
+
+  // The automatic proforma for this period is on its way: look again until it is done.
+  usePollWhileVisible({
+    active: data?.automaticProforma?.status === "PENDING",
+    intervalMs: AUTOMATIC_POLL_MS,
+    limitMs: POLL_LIMIT_MS,
+    onTick: () => void refetch(),
+  });
+
+  // Only people who may open Reminders can tell whether the client schedule is "every day".
+  const canSeeReminders = usePermission("REMINDERS", "view");
+  const { data: paymentRules } = useListReminderRulesQuery(
+    canSeeReminders ? { subject: "PAYMENT_DUE" } : skipToken,
+  );
+  const everyDay = Boolean(
+    paymentRules?.items.some(
+      (rule) => rule.isClientSchedule && rule.isActive && rule.timing === "DAILY",
+    ),
+  );
 
   const { hide: hideRecord } = record;
   const { hide: hideAttach } = attach;
@@ -136,6 +160,13 @@ function Body({ cycleId }: { cycleId: string }) {
 
   const cycle = data;
   const live = cycle.payments.filter((p) => !p.voided).length > 0;
+  const open = cycle.status === "UNPAID" || cycle.status === "PARTIAL";
+  // A proforma that was never sent (or was cancelled) leaves nothing to remind the client about.
+  const noProforma =
+    open &&
+    (cycle.proforma === null ||
+      cycle.proforma.state === "DRAFT" ||
+      cycle.proforma.state === "CANCELLED");
 
   async function makeProforma() {
     try {
@@ -222,6 +253,16 @@ function Body({ cycleId }: { cycleId: string }) {
         </Detail>
       </dl>
 
+      {cycle.reminderDueDate !== cycle.dueDate ? (
+        <p className="-mt-3 text-xs text-muted-foreground">
+          Reminders count from{" "}
+          <time dateTime={cycle.reminderDueDate}>
+            {shortDay(cycle.reminderDueDate)}
+          </time>
+          , the due date of its proforma.
+        </p>
+      ) : null}
+
       {cycle.actions.recordPayment ||
       cycle.actions.attachTaxInvoice ||
       cycle.actions.createProforma ? (
@@ -294,6 +335,15 @@ function Body({ cycleId }: { cycleId: string }) {
             payments.
           </p>
         ) : null}
+      </Section>
+
+      <Section title="Emails to the client">
+        <ClientEmailList
+          rows={cycle.clientEmails}
+          automatic={cycle.automaticProforma}
+          everyDay={everyDay}
+          noProforma={noProforma}
+        />
       </Section>
 
       <Section title="Payments">

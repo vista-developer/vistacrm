@@ -24,6 +24,7 @@ import {
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -256,6 +257,7 @@ function ProformaHeader({
               {draft ? "Send" : "Send again"}
             </Button>
           ) : null}
+          <ButtonGroup>
           {a.download ? (
             <>
               <Tooltip>
@@ -366,6 +368,7 @@ function ProformaHeader({
               </DropdownMenuContent>
             </DropdownMenu>
           ) : null}
+          </ButtonGroup>
         </div>
       </div>
 

@@ -51,7 +51,7 @@ export function QuotationTable({
       role="region"
       tabIndex={0}
       aria-label="Quotations table"
-      className="min-h-0 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:flex-1 [&_[data-slot=table-container]]:overflow-visible!"
+      className="min-h-0 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:flex-1 [&_[data-slot=table-container]]:overflow-visible! max-md:[&_td]:py-3"
     >
       <Table>
         <TableHeader>

@@ -59,6 +59,8 @@ export type ReminderRuleValues = {
   offsetDays: number | null;
   sendTime: string | null;
   minutesBefore: number | null;
+  /** DAYS_AT_TIME: the days, sorted (plan 23). Empty otherwise. */
+  offsetDaysList: number[];
   channels: string[];
   recipientRoles: string[];
   grouped: boolean;
@@ -726,6 +728,7 @@ const REMINDER_RULE_FIELDS: readonly string[] = [
   'offsetDays',
   'sendTime',
   'minutesBefore',
+  'offsetDaysList',
   'channels',
   'recipientRoles',
   'grouped',
@@ -906,6 +909,10 @@ export const AUDIT_FIELD_ALLOW_LIST: Partial<
     'dueDays',
     'bank',
     'ibanEnd',
+    // Later-period proformas (plan 23, 5.14).
+    'periodProformaAuto',
+    'periodProformaDaysBefore',
+    'periodProformaSendTime',
   ],
   'followup.updated': ['type', 'dueAt', 'allDay'],
   'service.created': SERVICE_FIELDS,

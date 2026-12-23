@@ -82,6 +82,7 @@ function rule(extra: Partial<RuleSpec> = {}): RuleSpec {
     offsetDays: -2,
     sendTime: '08:30',
     minutesBefore: null,
+    offsetDaysList: [],
     channels: ['IN_APP'],
     recipientRoles: ['OWNER'],
     grouped: true,
@@ -223,7 +224,7 @@ describe('planFacts', () => {
       timeZone: ZONE,
       dueAt: at('2026-12-24', '00:00'),
       hasTime: false,
-      recipients: { OWNER: OWNER, REPORTING_MANAGER: BOSS },
+      recipients: { OWNER: [OWNER], REPORTING_MANAGER: [BOSS] },
     });
   });
 
@@ -233,8 +234,8 @@ describe('planFacts', () => {
     expect(facts?.dueAt).toEqual(at('2026-12-19', '10:00'));
     expect(facts?.hasTime).toBe(false);
     expect(facts?.recipients).toEqual({
-      OWNER: OWNER,
-      REPORTING_MANAGER: BOSS,
+      OWNER: [OWNER],
+      REPORTING_MANAGER: [BOSS],
     });
   });
 
@@ -243,7 +244,7 @@ describe('planFacts', () => {
       row({}, { owner: { name: 'Sara', reportingManagerId: null } }),
     );
     expect((await resolver.planFacts(QUOTATION))?.recipients).toEqual({
-      OWNER: OWNER,
+      OWNER: [OWNER],
     });
   });
 

@@ -217,7 +217,7 @@ function WizardBody({
             <AlertDescription role="status">{text}</AlertDescription>
           </Alert>
         </div>
-        <SheetFooter className="flex-row justify-end border-t">
+        <SheetFooter className="flex-row justify-end">
           <Button type="button" variant="secondary" onClick={onRequestClose}>
             Close
           </Button>
@@ -453,7 +453,7 @@ function WizardBody({
           />
         ) : null}
       </div>
-      <SheetFooter className="flex-row justify-end border-t">
+      <SheetFooter className="flex-row justify-end">
         {step === 0 ? (
           <Button
             type="button"

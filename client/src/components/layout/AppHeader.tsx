@@ -26,9 +26,11 @@ export function AppHeader() {
           {title}
         </h1>
       </div>
-      <NotificationBell />
-      <ThemeToggle />
-      <UserMenu />
+      <div className="flex shrink-0 items-center gap-2">
+        <NotificationBell />
+        <ThemeToggle />
+        <UserMenu />
+      </div>
     </header>
   );
 }

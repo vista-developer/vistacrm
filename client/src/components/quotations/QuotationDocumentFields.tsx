@@ -214,7 +214,7 @@ function TextSection({
         />
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <div className="grid gap-3 border-t p-3">
+        <div className="grid gap-3 p-3">
           {message ? (
             <p role="alert" className="text-sm text-destructive">
               {message}

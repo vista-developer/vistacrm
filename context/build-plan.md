@@ -175,7 +175,7 @@ Implementation order: Database schema → Auth → Roles & permissions → Users
 
 ### 23 Payment Reminders
 - `PAYMENT_DUE` / `PAYMENT_OVERDUE` subjects; client + owner + reporting manager + admin recipients
-- [ ] Done
+- [~] In progress
 
 ---
 

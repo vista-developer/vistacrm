@@ -24,7 +24,9 @@ import { LINK_SECRET } from '../sales-documents/online.tokens';
 import { publicHeaders } from '../sales-documents/public-headers.middleware';
 import { SettingsModule } from '../settings/settings.module';
 import { StorageModule } from '../storage/storage.module';
+import { AutoPeriodProformaService } from './auto-period-proforma.service';
 import { AutoProformaService } from './auto-proforma.service';
+import { PeriodDocumentHandlerService } from './period-document.handler';
 import { FirstProformaHandlerService } from './first-proforma.handler';
 import { ProformaLinksService } from './online/proforma-links.service';
 import { ProformaPaymentSubject } from './online/proforma-payment.subject';
@@ -72,6 +74,8 @@ import { ProformasService } from './proformas.service';
     ProformaPaymentSubject,
     PublicProformaService,
     AutoProformaService,
+    AutoPeriodProformaService,
+    PeriodDocumentHandlerService,
     FirstProformaHandlerService,
     PublicThrottlerGuard,
     {

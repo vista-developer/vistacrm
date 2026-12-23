@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -32,15 +31,14 @@ export function UserMenu() {
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
-          <Button
-            variant="ghost"
-            size="icon"
-            className="rounded-full"
+          <button
+            type="button"
+            className="shrink-0 rounded-full outline-none transition-opacity hover:opacity-80 focus-visible:ring-[3px] focus-visible:ring-ring/50"
             aria-label="Account menu"
           />
         }
       >
-        <Avatar size="sm">
+        <Avatar size="lg">
           <AvatarFallback>{initials(me.user.name)}</AvatarFallback>
         </Avatar>
       </DropdownMenuTrigger>

@@ -116,7 +116,7 @@ export function StagesManagement() {
       <Button
         type="button"
         size="sm"
-        className="max-md:h-9"
+        className="max-md:h-11"
         onClick={() => formDialog.show({ stage: null })}
       >
         <HugeiconsIcon icon={Add01Icon} strokeWidth={2} data-icon="inline-start" />

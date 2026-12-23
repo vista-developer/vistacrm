@@ -32,6 +32,7 @@ import { RetryAfterException } from '../common/errors/retry-after.exception';
 import type { AuthUser } from '../common/types/auth-user';
 import {
   PermissionModule,
+  PermissionScope,
   Prisma,
   SystemRole,
 } from '../generated/prisma/client';
@@ -160,6 +161,40 @@ export class UsersService {
         teamScopeUserIds: access.teamScopeUserIds,
       },
     };
+  }
+
+  /**
+   * For the system (plan 23, 5.1): the active users whose role sees all
+   * billing in the company (Billing view with Company scope, Super Admin
+   * included), at most `limit`, ordered by id. No scope: the caller checks
+   * each person again at send time with `recipientFor`.
+   */
+  async billingAdminIds(companyId: string, limit: number): Promise<string[]> {
+    const rows = await this.prisma.user.findMany({
+      where: {
+        companyId,
+        isActive: true,
+        companyRole: {
+          companyId,
+          OR: [
+            { systemRole: SystemRole.SUPER_ADMIN },
+            {
+              permissions: {
+                some: {
+                  module: PermissionModule.BILLING,
+                  canView: true,
+                  scope: PermissionScope.COMPANY,
+                },
+              },
+            },
+          ],
+        },
+      },
+      orderBy: { id: 'asc' },
+      take: limit,
+      select: { id: true },
+    });
+    return rows.map((row) => row.id);
   }
 
   // --- reads ---------------------------------------------------------------

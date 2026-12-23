@@ -1,21 +1,33 @@
 import type {
+  CreateReminderRuleRequest,
   ReminderChannel,
   ReminderRecipientRole,
   ReminderRuleItem,
   ReminderSubject,
+  ReminderSubjectFacts,
   ReminderTiming,
+  UpdateReminderRuleRequest,
 } from "@/types";
 
 export const REMINDER_SUBJECTS: ReminderSubject[] = [
   "FOLLOW_UP_DUE",
   "QUOTATION_EXPIRY",
   "QUOTATION_NO_RESPONSE",
+  "PAYMENT_DUE",
+  "PAYMENT_OVERDUE",
 ];
+
+/** The kinds counted from a payment due date: they use the day picker. */
+export function isPaymentSubject(subject: ReminderSubject): boolean {
+  return subject === "PAYMENT_DUE" || subject === "PAYMENT_OVERDUE";
+}
 
 export const REMINDER_SUBJECT_LABEL: Record<ReminderSubject, string> = {
   FOLLOW_UP_DUE: "Follow-ups",
   QUOTATION_EXPIRY: "Quotations about to expire",
   QUOTATION_NO_RESPONSE: "Quotations with no answer",
+  PAYMENT_DUE: "Payments due",
+  PAYMENT_OVERDUE: "Payments overdue",
 };
 
 export const REMINDER_SUBJECT_HINT: Record<ReminderSubject, string> = {
@@ -23,6 +35,9 @@ export const REMINDER_SUBJECT_HINT: Record<ReminderSubject, string> = {
     "Reminders about follow-ups that are still open. Done or cancelled ones are never reminded.",
   QUOTATION_EXPIRY: "Counted from the valid-until date",
   QUOTATION_NO_RESPONSE: "Counted from the day it was sent",
+  PAYMENT_DUE: "Reminders for your team, counted from the due date.",
+  PAYMENT_OVERDUE:
+    "Reminders for your team after the due date. Stops as soon as the period is paid.",
 };
 
 /**
@@ -43,6 +58,8 @@ export const REMINDER_SUBJECT_FACTS: Record<
     primaryRole: ReminderRecipientRole;
     /** Shown in the empty state: "Nobody is reminded about ...". */
     noun: string;
+    /** Replaces the usual empty-state sentence. */
+    emptyText?: string;
   }
 > = {
   FOLLOW_UP_DUE: {
@@ -66,11 +83,94 @@ export const REMINDER_SUBJECT_FACTS: Record<
     primaryRole: "OWNER",
     noun: "quotations with no answer",
   },
+  PAYMENT_DUE: {
+    hasOwnTime: false,
+    minOffsetDays: null,
+    defaultOffsetDays: 0,
+    primaryRole: "OWNER",
+    noun: "payments due",
+    emptyText: "No reminders. Nobody on your team is reminded about payments due.",
+  },
+  PAYMENT_OVERDUE: {
+    hasOwnTime: false,
+    minOffsetDays: 1,
+    defaultOffsetDays: 3,
+    primaryRole: "OWNER",
+    noun: "overdue payments",
+    emptyText:
+      "No reminders. Nobody on your team is reminded about overdue payments.",
+  },
 };
+
+const PAYMENT_STAFF_ROLES: ReminderRecipientRole[] = [
+  "OWNER",
+  "REPORTING_MANAGER",
+  "ADMINS",
+];
+
+/**
+ * What the server says each kind accepts (`GET /reminder-rules/subjects`), used until it answers
+ * or when it cannot. The server checks the same rules.
+ */
+export const FALLBACK_SUBJECT_FACTS: Record<ReminderSubject, ReminderSubjectFacts> = {
+  FOLLOW_UP_DUE: {
+    subject: "FOLLOW_UP_DUE",
+    timings: ["DAY_AT_TIME", "BEFORE_TIME"],
+    recipientRoles: ["ASSIGNEE", "REPORTING_MANAGER"],
+    hasOwnTime: true,
+    staffDays: { min: -30, max: 30 },
+    clientDays: null,
+  },
+  QUOTATION_EXPIRY: {
+    subject: "QUOTATION_EXPIRY",
+    timings: ["DAY_AT_TIME"],
+    recipientRoles: ["OWNER", "REPORTING_MANAGER"],
+    hasOwnTime: false,
+    staffDays: { min: -30, max: 30 },
+    clientDays: null,
+  },
+  QUOTATION_NO_RESPONSE: {
+    subject: "QUOTATION_NO_RESPONSE",
+    timings: ["DAY_AT_TIME"],
+    recipientRoles: ["OWNER", "REPORTING_MANAGER"],
+    hasOwnTime: false,
+    staffDays: { min: 1, max: 30 },
+    clientDays: null,
+  },
+  PAYMENT_DUE: {
+    subject: "PAYMENT_DUE",
+    timings: ["DAYS_AT_TIME", "DAILY"],
+    recipientRoles: PAYMENT_STAFF_ROLES,
+    hasOwnTime: false,
+    staffDays: { min: -30, max: 0 },
+    clientDays: { min: 0, max: 30 },
+  },
+  PAYMENT_OVERDUE: {
+    subject: "PAYMENT_OVERDUE",
+    timings: ["DAYS_AT_TIME", "DAILY"],
+    recipientRoles: PAYMENT_STAFF_ROLES,
+    hasOwnTime: false,
+    staffDays: { min: 1, max: 30 },
+    clientDays: null,
+  },
+};
+
+/** The server's facts for a kind, or the built-in ones. */
+export function factsFor(
+  subject: ReminderSubject,
+  fromServer: readonly ReminderSubjectFacts[] | undefined,
+): ReminderSubjectFacts {
+  return (
+    fromServer?.find((facts) => facts.subject === subject) ??
+    FALLBACK_SUBJECT_FACTS[subject]
+  );
+}
 
 export const REMINDER_TIMING_LABEL: Record<ReminderTiming, string> = {
   DAY_AT_TIME: "On a set day",
   BEFORE_TIME: "Before its time",
+  DAYS_AT_TIME: "On specific days",
+  DAILY: "Every day",
 };
 
 export const REMINDER_CHANNEL_LABEL: Record<ReminderChannel, string> = {
@@ -82,14 +182,20 @@ export const REMINDER_ROLE_LABEL: Record<ReminderRecipientRole, string> = {
   ASSIGNEE: "The assigned person",
   OWNER: "The person the deal is assigned to",
   REPORTING_MANAGER: "Their manager",
+  ADMINS: "Admins (everyone who sees all billing)",
+  CLIENT_BILLING_CONTACTS: "The client's billing contacts",
 };
 
 /** Mirrors the server's `REMINDER_MINUTES_BEFORE`. */
 export const MINUTES_BEFORE_VALUES = [5, 10, 15, 30, 60, 120] as const;
 export const DEFAULT_MINUTES_BEFORE = 15;
 export const DEFAULT_SEND_TIME = "08:30";
+/** The time a new client reminder starts with. */
+export const DEFAULT_CLIENT_SEND_TIME = "09:00";
 /** The day offsets the dialog offers; a rule with another one shows it as an extra option. */
 export const OFFSET_DAY_VALUES = [-3, -2, -1, 0, 1, 2, 3, 5, 7] as const;
+/** At most this many days in one "On specific days" rule (the server's `REMINDER_DAYS_LIST_MAX`). */
+export const REMINDER_DAYS_LIST_MAX = 10;
 
 function plural(count: number, unit: string): string {
   return `${count} ${unit}${count === 1 ? "" : "s"}`;
@@ -126,38 +232,200 @@ export const MINUTE_OPTIONS = MINUTES_BEFORE_VALUES.map((value) => ({
   label: formatMinutes(value),
 }));
 
-/** "On the day at 8:30 AM", "1 day after, at 8:30 AM", "15 minutes before its time". */
+/* ---- Payment reminders: days counted from the due date ---- */
+
+const BEFORE_DAY_CHOICES = [-7, -3, -2, -1, 0];
+const LATE_DAY_CHOICES = [0, 1, 2, 3, 5, 7, 10, 14, 21, 30];
+
+/** "On the due day", "3 days late", "2 days before". */
+export function describePaymentDay(day: number): string {
+  if (day === 0) return "On the due day";
+  return day > 0 ? `${plural(day, "day")} late` : `${plural(-day, "day")} before`;
+}
+
+/** The short form for a chip: "Due day", "3 days late", "2 days before". */
+export function describePaymentDayShort(day: number): string {
+  return day === 0 ? "Due day" : describePaymentDay(day);
+}
+
+/**
+ * The days a payment rule offers inside the server's `range`. A day the rule already has that is
+ * not in the usual list is added, so an old value is never hidden.
+ */
+export function paymentDayChoices(
+  range: { min: number; max: number },
+  stored: readonly number[] = [],
+): number[] {
+  const usual = range.max <= 0 ? BEFORE_DAY_CHOICES : LATE_DAY_CHOICES;
+  const all = new Set([
+    ...usual.filter((day) => day >= range.min && day <= range.max),
+    ...stored,
+  ]);
+  return [...all].sort((a, b) => a - b);
+}
+
+/** "3", "3 and 7", "1, 2 and 3". */
+function joinNumbers(values: readonly number[]): string {
+  if (values.length <= 1) return values.join("");
+  return `${values.slice(0, -1).join(", ")} and ${values[values.length - 1]}`;
+}
+
+/** "3 and 7 days late", "1 day late", "2 days before". */
+function dayGroup(values: readonly number[], late: boolean): string {
+  const unit = values.length === 1 && Math.abs(values[0]) === 1 ? "day" : "days";
+  const shown = late ? values : values.map((v) => -v);
+  return `${joinNumbers(shown)} ${unit} ${late ? "late" : "before"}`;
+}
+
+/** "On the due day, and 3 and 7 days late", "3 days late", "2 days before". */
+export function describeDays(days: readonly number[]): string {
+  const sorted = [...days].sort((a, b) => a - b);
+  const before = sorted.filter((d) => d < 0).reverse();
+  const late = sorted.filter((d) => d > 0);
+  const groups = [
+    ...(before.length > 0 ? [dayGroup(before, false)] : []),
+    ...(late.length > 0 ? [dayGroup(late, true)] : []),
+  ];
+  const text = groups.join(" and ");
+  if (!sorted.includes(0)) return text;
+  return text ? `On the due day, and ${text}` : "On the due day";
+}
+
+/* ---- The "when" of a payment rule, as the dialogs hold it ---- */
+
+export type PaymentWhen = {
+  timing: "DAYS_AT_TIME" | "DAILY";
+  /** The days of "On specific days". */
+  days: number[];
+  /** The first day of "Every day". */
+  start: number;
+  /** "HH:mm". */
+  time: string;
+};
+
+const sortedDays = (days: readonly number[]) => [...days].sort((a, b) => a - b);
+
+function sameDays(a: readonly number[], b: readonly number[]): boolean {
+  return a.length === b.length && a.every((day) => b.includes(day));
+}
+
+export function whenFromRule(
+  rule: Pick<ReminderRuleItem, "timing" | "offsetDays" | "offsetDaysList" | "sendTime">,
+  fallbackTime: string,
+): PaymentWhen {
+  const daily = rule.timing === "DAILY";
+  const start = rule.offsetDays ?? rule.offsetDaysList[0] ?? 0;
+  return {
+    timing: daily ? "DAILY" : "DAYS_AT_TIME",
+    days: daily ? [start] : sortedDays(rule.offsetDaysList),
+    start,
+    time: rule.sendTime ?? fallbackTime,
+  };
+}
+
+/** The timing fields as the API wants them: a list for specific days, one start day for every day. */
+export function whenFields(
+  when: PaymentWhen,
+): Pick<
+  CreateReminderRuleRequest,
+  "timing" | "offsetDays" | "offsetDaysList" | "sendTime"
+> {
+  return when.timing === "DAYS_AT_TIME"
+    ? {
+        timing: "DAYS_AT_TIME",
+        offsetDaysList: sortedDays(when.days),
+        sendTime: when.time,
+      }
+    : { timing: "DAILY", offsetDays: when.start, sendTime: when.time };
+}
+
+/** Only what differs from `rule`; a changed timing sends all the fields of the new one. */
+export function whenChanges(
+  rule: ReminderRuleItem,
+  when: PaymentWhen,
+): Omit<UpdateReminderRuleRequest, "id" | "version"> {
+  const fields = whenFields(when);
+  if (when.timing !== rule.timing) return fields;
+  const changes: Omit<UpdateReminderRuleRequest, "id" | "version"> = {};
+  if (
+    when.timing === "DAYS_AT_TIME" &&
+    !sameDays(fields.offsetDaysList ?? [], rule.offsetDaysList)
+  ) {
+    changes.offsetDaysList = fields.offsetDaysList;
+  }
+  if (when.timing === "DAILY" && fields.offsetDays !== rule.offsetDays) {
+    changes.offsetDays = fields.offsetDays;
+  }
+  if (fields.sendTime !== rule.sendTime) changes.sendTime = fields.sendTime;
+  return changes;
+}
+
+/**
+ * "On the day at 8:30 AM", "1 day after, at 8:30 AM", "15 minutes before its time",
+ * "On the due day, and 3 and 7 days late, at 9:00 AM",
+ * "Every working day from 3 days late until paid, at 9:00 AM".
+ */
 export function describeRule(
-  rule: Pick<ReminderRuleItem, "timing" | "offsetDays" | "sendTime" | "minutesBefore">,
+  rule: Pick<
+    ReminderRuleItem,
+    | "subject"
+    | "timing"
+    | "offsetDays"
+    | "offsetDaysList"
+    | "sendTime"
+    | "minutesBefore"
+    | "isClientSchedule"
+  >,
 ): string {
   if (rule.timing === "BEFORE_TIME") {
     return `${formatMinutes(rule.minutesBefore ?? 0)} before its time`;
   }
   const time = rule.sendTime ? formatSendTime(rule.sendTime) : "";
+  if (rule.timing === "DAYS_AT_TIME") {
+    return `${describeDays(rule.offsetDaysList)}, at ${time}`;
+  }
   const offset = rule.offsetDays ?? 0;
+  if (rule.timing === "DAILY") {
+    const from = offset === 0 ? "the due day" : describePaymentDay(offset);
+    const to =
+      rule.subject === "PAYMENT_DUE" && !rule.isClientSchedule
+        ? "up to the due day"
+        : "until paid";
+    return `Every working day from ${from} ${to}, at ${time}`;
+  }
   if (offset === 0) return `On the day at ${time}`;
   return `${describeOffset(offset)}, at ${time}`;
 }
 
+const AUDIENCE_NAME: Partial<Record<ReminderRecipientRole, string>> = {
+  ASSIGNEE: "the assigned person",
+  OWNER: "the deal owner",
+  REPORTING_MANAGER: "their manager",
+  ADMINS: "admins",
+};
+
 /** "In the app and by email · to the assigned person · one message per person". */
 export function describeAudience(
-  rule: Pick<ReminderRuleItem, "channels" | "recipientRoles" | "grouped">,
+  rule: Pick<
+    ReminderRuleItem,
+    "channels" | "recipientRoles" | "grouped" | "isClientSchedule"
+  >,
 ): string {
+  if (rule.isClientSchedule) {
+    return "By email · to the client · one email a day at most";
+  }
   const app = rule.channels.includes("IN_APP");
   const email = rule.channels.includes("EMAIL");
   const how =
     app && email ? "In the app and by email" : email ? "By email" : "In the app";
-  const owner = rule.recipientRoles.includes("OWNER");
-  const person = owner || rule.recipientRoles.includes("ASSIGNEE");
-  const manager = rule.recipientRoles.includes("REPORTING_MANAGER");
-  const who = owner ? "the deal owner" : "the assigned person";
-  const to =
-    person && manager
-      ? `to ${who} and their manager`
-      : manager
-        ? "to their manager"
-        : `to ${who}`;
-  return [how, to, rule.grouped ? "one message per person" : null]
+  const names = (["ASSIGNEE", "OWNER", "REPORTING_MANAGER", "ADMINS"] as const)
+    .filter((role) => rule.recipientRoles.includes(role))
+    .map((role) => AUDIENCE_NAME[role] as string);
+  const who =
+    names.length <= 1
+      ? names.join("")
+      : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return [how, who ? `to ${who}` : null, rule.grouped ? "one message per person" : null]
     .filter(Boolean)
     .join(" · ");
 }

@@ -67,7 +67,7 @@ export function CatalogListView<T extends { id: string }>({
 
   const addButton = (
     <PermissionGate module="CATALOG" action="create">
-      <Button type="button" size="sm" className="max-md:h-9" onClick={onAdd}>
+      <Button type="button" size="sm" className="max-md:h-11" onClick={onAdd}>
         <HugeiconsIcon icon={Add01Icon} strokeWidth={2} data-icon="inline-start" />
         {addLabel}
       </Button>

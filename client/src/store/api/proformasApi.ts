@@ -9,11 +9,13 @@ import type {
   ListProformasParams,
   MarkProformaPaidRequest,
   Paginated,
+  PeriodProformaSettings,
   ProformaDetail,
   ProformaListItem,
   ProformaSendOptions,
   ProformaSettings,
   SaveCompanyBankRequest,
+  SavePeriodProformaSettingsRequest,
   SaveProformaSettingsRequest,
   SendProformaRequest,
   UpdateProformaLinkRequest,
@@ -22,6 +24,10 @@ import type {
 
 const LIST = { type: "Proforma", id: "LIST" } as const;
 const PROFORMAS_SETTING = { type: "Setting", id: "PROFORMAS" } as const;
+const PERIOD_PROFORMAS_SETTING = {
+  type: "Setting",
+  id: "PERIOD_PROFORMAS",
+} as const;
 const COMPANY_BANK_SETTING = { type: "Setting", id: "COMPANY_BANK" } as const;
 
 const dealTag = (dealId: string) =>
@@ -367,6 +373,24 @@ export const proformasApi = baseApi.injectEndpoints({
       // Only on success: after a 409 the edits stay on screen until the admin presses Reload.
       invalidatesTags: (_result, error) => (error ? [] : [PROFORMAS_SETTING]),
     }),
+    /** The automatic proformas for later periods. Needs PROFORMAS configure. */
+    getPeriodProformaSettings: builder.query<PeriodProformaSettings, void>({
+      query: () => "/settings/period-proformas",
+      providesTags: [PERIOD_PROFORMAS_SETTING],
+    }),
+    savePeriodProformaSettings: builder.mutation<
+      PeriodProformaSettings,
+      SavePeriodProformaSettingsRequest
+    >({
+      query: (body) => ({
+        url: "/settings/period-proformas",
+        method: "PUT",
+        body,
+      }),
+      // Only on success, as the other settings: after a 409 the edits stay until Reload.
+      invalidatesTags: (_result, error) =>
+        error ? [] : [PERIOD_PROFORMAS_SETTING],
+    }),
     /** Needs SETTINGS configure. */
     getCompanyBank: builder.query<CompanyBank, void>({
       query: () => "/settings/company-bank",
@@ -398,6 +422,8 @@ export const {
   useTurnOffProformaLinkMutation,
   useGetProformaSettingsQuery,
   useSaveProformaSettingsMutation,
+  useGetPeriodProformaSettingsQuery,
+  useSavePeriodProformaSettingsMutation,
   useGetCompanyBankQuery,
   useSaveCompanyBankMutation,
 } = proformasApi;

@@ -103,6 +103,15 @@ export const FULL = {
       leasedUntil: true,
     },
   },
+  // The later-period job (plan 23, 5.8): same shape.
+  autoPeriodProforma: {
+    select: {
+      status: true,
+      reason: true,
+      emailedAt: true,
+      leasedUntil: true,
+    },
+  },
   sentBy: { select: { id: true, name: true } },
   cancelledBy: { select: { id: true, name: true } },
   paidMarkedBy: { select: { id: true, name: true } },
@@ -183,7 +192,9 @@ export function factsOf(
     sending:
       leaseActive(row.sendStartedAt, now) ||
       (row.autoProforma?.status === 'PENDING' &&
-        leaseActive(row.autoProforma.leasedUntil, now)),
+        leaseActive(row.autoProforma.leasedUntil, now)) ||
+      (row.autoPeriodProforma?.status === 'PENDING' &&
+        leaseActive(row.autoPeriodProforma.leasedUntil, now)),
     zeroTotal: row.total.lte(0),
     paidByHand: paidByHandOf(row),
     deal: {
