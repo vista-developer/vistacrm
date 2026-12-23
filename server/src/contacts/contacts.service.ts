@@ -537,6 +537,7 @@ export class ContactsService implements OwnedRecords, RecordAccess {
     name: string;
     email: string | null;
     isBillingContact: boolean;
+    isDocumentsContact: boolean;
     isPrimary: boolean;
     archived: boolean;
   } | null> {
@@ -550,6 +551,7 @@ export class ContactsService implements OwnedRecords, RecordAccess {
           lastName: true,
           email: true,
           isBillingContact: true,
+          isDocumentsContact: true,
           isPrimary: true,
           archivedAt: true,
         },
@@ -561,6 +563,7 @@ export class ContactsService implements OwnedRecords, RecordAccess {
         name: fullName(row.firstName, row.lastName),
         email: row.email,
         isBillingContact: row.isBillingContact,
+        isDocumentsContact: row.isDocumentsContact,
         isPrimary: row.isPrimary,
         archived: row.archivedAt !== null,
       };
@@ -602,6 +605,54 @@ export class ContactsService implements OwnedRecords, RecordAccess {
       return primary === null ? [] : [primary.id];
     } catch (error) {
       throw this.fail('reminderContactIds', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  /**
+   * For the system (plan 25, 5.10): the contacts of an account that a document
+   * request goes to: those marked "Sends documents" with an email address, at
+   * most `limit`; when none is marked, its primary contact if that has an
+   * email. Billing contacts are not used. Not archived. Ordered by id so the
+   * list is stable. No user scope, because the system acts.
+   */
+  async documentContactIds(
+    companyId: string,
+    accountId: string,
+    limit: number,
+  ): Promise<string[]> {
+    return (await this.documentContactsOf(companyId, accountId, limit)).ids;
+  }
+
+  /** As `documentContactIds`, and whether they are the marked ones (false: the primary contact is used). */
+  async documentContactsOf(
+    companyId: string,
+    accountId: string,
+    limit: number,
+  ): Promise<{ ids: string[]; marked: boolean }> {
+    try {
+      const base = {
+        companyId,
+        accountId,
+        archivedAt: null,
+        email: { not: null },
+      } satisfies Prisma.ContactWhereInput;
+      const marked = await this.prisma.contact.findMany({
+        where: { ...base, isDocumentsContact: true },
+        orderBy: { id: 'asc' },
+        take: limit,
+        select: { id: true },
+      });
+      if (marked.length > 0) {
+        return { ids: marked.map((row) => row.id), marked: true };
+      }
+      const primary = await this.prisma.contact.findFirst({
+        where: { ...base, isPrimary: true },
+        orderBy: { id: 'asc' },
+        select: { id: true },
+      });
+      return { ids: primary === null ? [] : [primary.id], marked: false };
+    } catch (error) {
+      throw this.fail('documentContactIds', error, MSG_LOAD_FAILED);
     }
   }
 
@@ -949,7 +1000,11 @@ export class ContactsService implements OwnedRecords, RecordAccess {
     const accountId = dto.accountId ?? null;
     const isPrimary = dto.isPrimary === true;
     const isBillingContact = dto.isBillingContact === true;
-    if ((isPrimary || isBillingContact) && accountId === null) {
+    const isDocumentsContact = dto.isDocumentsContact === true;
+    if (
+      (isPrimary || isBillingContact || isDocumentsContact) &&
+      accountId === null
+    ) {
       throw fieldError('accountId', MSG_NEEDS_ACCOUNT);
     }
 
@@ -985,6 +1040,7 @@ export class ContactsService implements OwnedRecords, RecordAccess {
         normalizedPhone: phone,
         isPrimary,
         isBillingContact,
+        isDocumentsContact,
       },
       select: { id: true },
     });
@@ -1080,6 +1136,7 @@ export class ContactsService implements OwnedRecords, RecordAccess {
             archivedAt: true,
             isPrimary: true,
             isBillingContact: true,
+            isDocumentsContact: true,
           },
         });
         if (!existing) throw new NotFoundException(MSG_NOT_FOUND);
@@ -1120,14 +1177,18 @@ export class ContactsService implements OwnedRecords, RecordAccess {
         const accountChanged = targetAccountId !== existing.accountId;
         const wantsPrimary = dto.isPrimary === true;
         const wantsBilling = dto.isBillingContact === true;
-        if ((wantsPrimary || wantsBilling) && targetAccountId === null) {
+        const wantsDocuments = dto.isDocumentsContact === true;
+        if (
+          (wantsPrimary || wantsBilling || wantsDocuments) &&
+          targetAccountId === null
+        ) {
           throw fieldError('accountId', MSG_NEEDS_ACCOUNT);
         }
 
         let demotedId: string | null = null;
         if (
           targetAccountId !== null &&
-          (accountChanged || wantsPrimary || wantsBilling)
+          (accountChanged || wantsPrimary || wantsBilling || wantsDocuments)
         ) {
           await this.accounts.lockForLink(
             tx,
@@ -1178,6 +1239,16 @@ export class ContactsService implements OwnedRecords, RecordAccess {
           data.isBillingContact = next;
           if (next !== existing.isBillingContact) {
             changes.push('isBillingContact');
+          }
+        }
+        if (accountChanged || dto.isDocumentsContact !== undefined) {
+          const next =
+            targetAccountId === null
+              ? false
+              : (dto.isDocumentsContact ?? false);
+          data.isDocumentsContact = next;
+          if (next !== existing.isDocumentsContact) {
+            changes.push('isDocumentsContact');
           }
         }
 
@@ -1354,9 +1425,13 @@ export class ContactsService implements OwnedRecords, RecordAccess {
         await this.lockForAudit(tx, user, id);
         const before = await tx.contact.findFirstOrThrow({
           where: { id, ...this.scopeWhere(user) },
-          select: { isPrimary: true, isBillingContact: true },
+          select: {
+            isPrimary: true,
+            isBillingContact: true,
+            isDocumentsContact: true,
+          },
         });
-        // Archiving clears both roles in the same write (CHECK constraint).
+        // Archiving clears the roles in the same write (CHECK constraint).
         // Unarchiving never restores them.
         const result = await tx.contact.updateMany({
           where: {
@@ -1369,6 +1444,7 @@ export class ContactsService implements OwnedRecords, RecordAccess {
                 archivedAt: new Date(),
                 isPrimary: false,
                 isBillingContact: false,
+                isDocumentsContact: false,
               }
             : { archivedAt: null },
         });
@@ -1386,6 +1462,7 @@ export class ContactsService implements OwnedRecords, RecordAccess {
           ? diffFields(ROLE_FIELDS, before, {
               isPrimary: false,
               isBillingContact: false,
+              isDocumentsContact: false,
             })
           : null;
         await this.audit.record(tx, user, [
@@ -1578,6 +1655,7 @@ export class ContactsService implements OwnedRecords, RecordAccess {
       accountHidden: resolved.hidden,
       isPrimary: record.isPrimary,
       isBillingContact: record.isBillingContact,
+      isDocumentsContact: record.isDocumentsContact,
       owner: record.owner,
       tags: record.tags.map((row) => toTagRef(row.tag)),
       archivedAt: record.archivedAt?.toISOString() ?? null,

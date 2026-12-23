@@ -34,6 +34,19 @@ export function isServiceSubject(subject: ReminderSubject): boolean {
   return subject === "SERVICE_DUE" || subject === "SERVICE_OVERDUE";
 }
 
+/**
+ * The client-only kind: emails to a client's contacts after someone asks for documents. It has no
+ * staff rules and is not in the staff list (`REMINDER_SUBJECTS`); it has the one documents schedule.
+ */
+export function isDocumentSubject(subject: ReminderSubject): boolean {
+  return subject === "DOCUMENT_REQUEST";
+}
+
+/** The kinds counted in days from a date (the day picker): payments, service work and documents. */
+export function usesDays(subject: ReminderSubject): boolean {
+  return usesDayList(subject) || isDocumentSubject(subject);
+}
+
 export const REMINDER_SUBJECT_LABEL: Record<ReminderSubject, string> = {
   FOLLOW_UP_DUE: "Follow-ups",
   QUOTATION_EXPIRY: "Quotations about to expire",
@@ -42,6 +55,7 @@ export const REMINDER_SUBJECT_LABEL: Record<ReminderSubject, string> = {
   PAYMENT_OVERDUE: "Payments overdue",
   SERVICE_DUE: "Service work due",
   SERVICE_OVERDUE: "Service work overdue",
+  DOCUMENT_REQUEST: "Asking clients for documents",
 };
 
 export const REMINDER_SUBJECT_HINT: Record<ReminderSubject, string> = {
@@ -55,6 +69,8 @@ export const REMINDER_SUBJECT_HINT: Record<ReminderSubject, string> = {
   SERVICE_DUE: "Reminders for the person doing the work, counted from the work's due date.",
   SERVICE_OVERDUE:
     "After the due date, until the work is done or skipped. Add their manager and admins here to escalate.",
+  DOCUMENT_REQUEST:
+    "Emails to the client after someone asks for documents from a piece of work. Never more than 30 days after asking, never on days off, one email a day at most.",
 };
 
 /**
@@ -132,6 +148,14 @@ export const REMINDER_SUBJECT_FACTS: Record<
     primaryRole: "ASSIGNEE",
     noun: "overdue service work",
     emptyText: "No reminders. Nobody is reminded about overdue service work.",
+  },
+  DOCUMENT_REQUEST: {
+    hasOwnTime: false,
+    minOffsetDays: 1,
+    defaultOffsetDays: 3,
+    primaryRole: "ASSIGNEE",
+    noun: "documents",
+    emptyText: "Clients are not reminded about documents.",
   },
 };
 
@@ -228,6 +252,17 @@ export const FALLBACK_SUBJECT_FACTS: Record<ReminderSubject, ReminderSubjectFact
     dailyRoles: ["ASSIGNEE", "REPORTING_MANAGER"],
     clientRole: null,
   },
+  DOCUMENT_REQUEST: {
+    subject: "DOCUMENT_REQUEST",
+    timings: ["DAYS_AT_TIME", "DAILY"],
+    recipientRoles: [],
+    hasOwnTime: false,
+    staffDays: { min: 1, max: 30 },
+    clientDays: { min: 1, max: 30 },
+    serviceFilter: false,
+    dailyRoles: [],
+    clientRole: "CLIENT_DOCUMENT_CONTACTS",
+  },
 };
 
 /** The server's facts for a kind, or the built-in ones. */
@@ -259,6 +294,7 @@ export const REMINDER_ROLE_LABEL: Record<ReminderRecipientRole, string> = {
   REPORTING_MANAGER: "Their manager",
   ADMINS: "Admins (everyone who sees all billing)",
   CLIENT_BILLING_CONTACTS: "The client's billing contacts",
+  CLIENT_DOCUMENT_CONTACTS: "The client's contacts who send documents",
 };
 
 /** The role's words for a kind: service work says "the person doing the work". */
@@ -334,6 +370,13 @@ export const MINUTE_OPTIONS = MINUTES_BEFORE_VALUES.map((value) => ({
 const BEFORE_DAY_CHOICES = [-7, -3, -2, -1, 0];
 const LATE_DAY_CHOICES = [0, 1, 2, 3, 5, 7, 10, 14, 21, 30];
 const SERVICE_BEFORE_DAY_CHOICES = [-30, -14, -7, -3, -2, -1, 0];
+/** Documents: days counted from the day the client was asked. */
+const DOCUMENT_DAY_CHOICES = [1, 2, 3, 5, 7, 10, 14, 21, 30];
+
+/** "3 days after asking". */
+export function describeDocumentDay(day: number): string {
+  return `${plural(day, "day")} after asking`;
+}
 
 /** "On the due day", "3 days late", "2 days before". */
 export function describePaymentDay(day: number): string {
@@ -359,7 +402,12 @@ export function paymentDayChoices(
     subject && isServiceSubject(subject)
       ? SERVICE_BEFORE_DAY_CHOICES
       : BEFORE_DAY_CHOICES;
-  const usual = range.max <= 0 ? before : LATE_DAY_CHOICES;
+  const usual =
+    subject && isDocumentSubject(subject)
+      ? DOCUMENT_DAY_CHOICES
+      : range.max <= 0
+        ? before
+        : LATE_DAY_CHOICES;
   const all = new Set([
     ...usual.filter((day) => day >= range.min && day <= range.max),
     ...stored,
@@ -497,6 +545,13 @@ export function describeRule(
     return `${formatMinutes(rule.minutesBefore ?? 0)} before its time`;
   }
   const time = rule.sendTime ? formatSendTime(rule.sendTime) : "";
+  if (isDocumentSubject(rule.subject)) {
+    if (rule.timing === "DAILY") {
+      return `Every working day from ${describeDocumentDay(rule.offsetDays ?? 1)}, until the work moves on, at ${time}`;
+    }
+    const days = [...rule.offsetDaysList].sort((a, b) => a - b);
+    return `${joinNumbers(days)} ${days.length === 1 && days[0] === 1 ? "day" : "days"} after asking, at ${time}`;
+  }
   if (rule.timing === "DAYS_AT_TIME") {
     const days = isServiceSubject(rule.subject)
       ? describeServiceDays(rule.offsetDaysList)

@@ -48,12 +48,17 @@ function Row({ item }: { item: ServiceWorkHistoryItem }) {
     headline = item.fromAssignee
       ? `gave this work to ${to} (from ${item.fromAssignee.name})`
       : `gave this work to ${to}`;
-  } else {
+  } else if (item.action === "DOCUMENTS_REQUESTED") {
+    headline = "asked the client for documents";
+  } else if (item.action === "DOCUMENTS_STOPPED") {
+    headline = "stopped document reminders";
+  } else if (item.action === "DUE_CHANGED") {
     const from = item.fromDue ? shortDay(item.fromDue) : "none";
     const to = item.toDue ? shortDay(item.toDue) : "none";
     headline = `moved the due date from ${from} to ${to}`;
     if (item.reason) lines.push(`Reason: ${item.reason}`);
   }
+  // Any other (future) action keeps the neutral "changed this work".
 
   return (
     <li className="grid gap-1 py-2.5 text-sm">

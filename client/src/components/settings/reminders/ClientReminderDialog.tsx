@@ -30,9 +30,13 @@ import {
   useListReminderRuleSubjectsQuery,
   useUpdateReminderRuleMutation,
 } from "@/store/api/remindersApi";
-import type { CreateReminderRuleRequest, ReminderRuleItem } from "@/types";
+import type {
+  CreateReminderRuleRequest,
+  ReminderRecipientRole,
+  ReminderRuleItem,
+  ReminderSubject,
+} from "@/types";
 
-const DEFAULT_CLIENT_DAYS = { min: 0, max: 30 };
 const SERVER_FIELD: Record<string, "day" | "time"> = {
   timing: "day",
   offsetDays: "day",
@@ -40,33 +44,83 @@ const SERVER_FIELD: Record<string, "day" | "time"> = {
   sendTime: "time",
 };
 
-function startWhen(rule: ReminderRuleItem | null): PaymentWhen {
+/** The two client schedules: what differs between them. */
+type ClientSubject = Extract<ReminderSubject, "PAYMENT_DUE" | "DOCUMENT_REQUEST">;
+
+const CLIENT_SCHEDULE: Record<
+  ClientSubject,
+  {
+    title: string;
+    description: string;
+    role: ReminderRecipientRole;
+    days: { min: number; max: number };
+    startDays: number[];
+    start: number;
+    note: string;
+    savedText: string;
+    setUpText: string;
+  }
+> = {
+  PAYMENT_DUE: {
+    title: "Reminders to the client",
+    description:
+      "Emails to the company's billing contacts while a payment is unpaid.",
+    role: "CLIENT_BILLING_CONTACTS",
+    days: { min: 0, max: 30 },
+    startDays: [0, 3, 7],
+    start: 0,
+    note: "By email, to the billing contacts (or the main contact when none is marked). One email a day at most. Only for periods whose proforma was already sent. Not on days off.",
+    savedText: "Client reminders saved",
+    setUpText: "Client reminders set up",
+  },
+  DOCUMENT_REQUEST: {
+    title: "Reminders to clients about documents",
+    description:
+      "Emails to the client after someone asks for documents from a piece of work.",
+    role: "CLIENT_DOCUMENT_CONTACTS",
+    days: { min: 1, max: 30 },
+    startDays: [3, 7, 14],
+    start: 1,
+    note: "By email, to the contacts marked Sends documents (or the main contact when none is marked). One email a day at most. Not on days off. Stops when the work moves on.",
+    savedText: "Document reminders saved",
+    setUpText: "Document reminders set up",
+  },
+};
+
+function startWhen(
+  rule: ReminderRuleItem | null,
+  subject: ClientSubject,
+): PaymentWhen {
   if (rule) return whenFromRule(rule, DEFAULT_CLIENT_SEND_TIME);
+  const config = CLIENT_SCHEDULE[subject];
   return {
     timing: "DAYS_AT_TIME",
-    days: [0, 3, 7],
-    start: 0,
+    days: config.startDays,
+    start: config.start,
     time: DEFAULT_CLIENT_SEND_TIME,
   };
 }
 
 function ClientReminderForm({
+  subject,
   rule,
   onClose,
   onReload,
   onBusyChange,
 }: {
+  subject: ClientSubject;
   rule: ReminderRuleItem | null;
   onClose: () => void;
   onReload: () => void;
   onBusyChange: (busy: boolean) => void;
 }) {
   const uid = useId();
+  const config = CLIENT_SCHEDULE[subject];
   const { data: serverFacts } = useListReminderRuleSubjectsQuery();
-  const facts = factsFor("PAYMENT_DUE", serverFacts);
+  const facts = factsFor(subject, serverFacts);
   const [create] = useCreateReminderRuleMutation();
   const [update] = useUpdateReminderRuleMutation();
-  const [when, setWhen] = useState<PaymentWhen>(() => startWhen(rule));
+  const [when, setWhen] = useState<PaymentWhen>(() => startWhen(rule, subject));
   const [errors, setErrors] = useState<{ day?: string; time?: string }>({});
   const [formError, setFormError] = useState<{
     message: string;
@@ -115,17 +169,17 @@ function ClientReminderForm({
           version: rule.version,
           ...whenChanges(rule, when),
         }).unwrap();
-        toast.success("Client reminders saved");
+        toast.success(config.savedText);
       } else {
         const body: CreateReminderRuleRequest = {
-          subject: "PAYMENT_DUE",
+          subject,
           ...whenFields(when),
           channels: ["EMAIL"],
-          recipientRoles: ["CLIENT_BILLING_CONTACTS"],
+          recipientRoles: [config.role],
           grouped: true,
         };
         await create(body).unwrap();
-        toast.success("Client reminders set up");
+        toast.success(config.setUpText);
       }
       onClose();
     } catch (failure) {
@@ -172,8 +226,9 @@ function ClientReminderForm({
         <ReminderDaysField
           id={`${uid}-day`}
           value={when}
-          range={facts.clientDays ?? DEFAULT_CLIENT_DAYS}
+          range={facts.clientDays ?? config.days}
           timings={facts.timings}
+          subject={subject}
           disabled={pending}
           error={errors.day}
           onChange={change}
@@ -198,11 +253,7 @@ function ClientReminderForm({
         ) : null}
       </div>
 
-      <p className="text-sm text-muted-foreground">
-        By email, to the billing contacts (or the main contact when none is
-        marked). One email a day at most. Only for periods whose proforma was
-        already sent. Not on days off.
-      </p>
+      <p className="text-sm text-muted-foreground">{config.note}</p>
 
       <div aria-live="polite">
         {formError ? (
@@ -240,12 +291,15 @@ function ClientReminderForm({
 }
 
 /**
- * "Reminders to the client": the one schedule that emails a company's billing contacts while a
- * payment is unpaid, on specific days or every working day. Stays mounted and is driven by
- * `open`; the form is keyed by `session` so each opening starts fresh. `value.rule` is the
- * existing schedule, or null to set it up. Keep `value` set until `onExited`.
+ * "Reminders to the client": the one schedule per company that emails a client's contacts, on
+ * specific days or every working day. `subject` picks which: `PAYMENT_DUE` (billing contacts while
+ * a payment is unpaid, the default) or `DOCUMENT_REQUEST` (contacts who send documents while the
+ * work waits for them). Stays mounted and is driven by `open`; the form is keyed by `session` so
+ * each opening starts fresh. `value.rule` is the existing schedule, or null to set it up. Keep
+ * `value` set until `onExited`.
  */
 export function ClientReminderDialog({
+  subject = "PAYMENT_DUE",
   open,
   session,
   value,
@@ -253,6 +307,7 @@ export function ClientReminderDialog({
   onExited,
   onReload,
 }: {
+  subject?: ClientSubject;
   open: boolean;
   session: number;
   value: { rule: ReminderRuleItem | null } | null;
@@ -278,14 +333,15 @@ export function ClientReminderDialog({
         }
       >
         <DialogHeader>
-          <DialogTitle>Reminders to the client</DialogTitle>
+          <DialogTitle>{CLIENT_SCHEDULE[subject].title}</DialogTitle>
           <DialogDescription>
-            Emails to the company&apos;s billing contacts while a payment is unpaid.
+            {CLIENT_SCHEDULE[subject].description}
           </DialogDescription>
         </DialogHeader>
         {value ? (
           <ClientReminderForm
             key={session}
+            subject={subject}
             rule={value.rule}
             onClose={onClose}
             onReload={onReload}

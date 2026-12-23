@@ -50,6 +50,7 @@ const LABELS: Record<ReassignEntity, Record<string, string>> = {
     accountId: "Company",
     isPrimary: "Primary contact",
     isBillingContact: "Billing contact",
+    isDocumentsContact: "Sends documents",
     tags: "Tags",
   },
   LEADS: {

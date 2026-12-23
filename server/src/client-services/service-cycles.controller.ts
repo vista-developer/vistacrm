@@ -3,12 +3,14 @@ import {
   Controller,
   Get,
   Headers,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Patch,
   Post,
   Query,
 } from '@nestjs/common';
+import { EmptyBodyDto } from '../auth/dto/empty-body.dto';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { RequirePermission } from '../common/decorators/require-permission.decorator';
 import type { AuthUser } from '../common/types/auth-user';
@@ -21,6 +23,8 @@ import type {
   ServiceWorkHistory,
   ServiceWorkSummary,
 } from './client-services.types';
+import { AskForDocumentsDto } from './dto/ask-for-documents.dto';
+import { DocumentRequestsService } from './document-requests.service';
 import {
   AssignServiceCycleDto,
   ChangeDueDateDto,
@@ -39,7 +43,10 @@ const UUID = new ParseUUIDPipe({ version: '4' });
 /** Routing and validation only; the service owns scope and state. */
 @Controller('service-cycles')
 export class ServiceCyclesController {
-  constructor(private readonly work: ServiceCyclesService) {}
+  constructor(
+    private readonly work: ServiceCyclesService,
+    private readonly requests: DocumentRequestsService,
+  ) {}
 
   @Get()
   @RequirePermission(CS, 'view')
@@ -130,5 +137,41 @@ export class ServiceCyclesController {
     @Headers('if-match') version?: string,
   ): Promise<ServiceWorkDetail> {
     return this.work.changeDueDate(user, id, dto, version);
+  }
+
+  /** Ask the client for documents (plan 25, 4.1). `edit` on the work is checked in the service. */
+  @Post(':id/document-requests')
+  @RequirePermission(CS, 'send')
+  askForDocuments(
+    @CurrentUser() user: AuthUser,
+    @Param('id', UUID) id: string,
+    @Body() dto: AskForDocumentsDto,
+    @Headers('if-match') version?: string,
+  ): Promise<ServiceWorkDetail> {
+    return this.requests.ask(user, id, dto, version);
+  }
+
+  @Post(':id/document-request/send')
+  @HttpCode(200)
+  @RequirePermission(CS, 'send')
+  sendDocumentRequestAgain(
+    @CurrentUser() user: AuthUser,
+    @Param('id', UUID) id: string,
+    @Body() _dto: EmptyBodyDto,
+    @Headers('if-match') version?: string,
+  ): Promise<ServiceWorkDetail> {
+    return this.requests.sendAgain(user, id, version);
+  }
+
+  @Post(':id/document-request/stop')
+  @HttpCode(200)
+  @RequirePermission(CS, 'edit')
+  stopDocumentRequest(
+    @CurrentUser() user: AuthUser,
+    @Param('id', UUID) id: string,
+    @Body() _dto: EmptyBodyDto,
+    @Headers('if-match') version?: string,
+  ): Promise<ServiceWorkDetail> {
+    return this.requests.stop(user, id, version);
   }
 }

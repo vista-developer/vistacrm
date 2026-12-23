@@ -8,6 +8,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import {
   CancelCircleIcon,
   CheckmarkCircle02Icon,
+  Mail01Icon,
 } from "@hugeicons/core-free-icons";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -25,7 +26,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { Detail } from "@/components/common/DetailFields";
 import { RecordFileDrop } from "@/components/files/RecordFileDrop";
 import { RecordFiles } from "@/components/files/RecordFiles";
+import { ClientEmailRows } from "@/components/common/ClientEmailRows";
 import { OptionSelect } from "@/components/common/OptionSelect";
+import { AskForDocumentsDialog } from "@/components/services/AskForDocumentsDialog";
 import { ChangeDueDateDialog } from "@/components/services/ChangeDueDateDialog";
 import { FinishWorkDialog } from "@/components/services/FinishWorkDialog";
 import { ReassignWorkDialog } from "@/components/services/ReassignWorkDialog";
@@ -34,10 +37,12 @@ import { ServiceCycleStatusBadge } from "@/components/services/ServiceCycleStatu
 import { ServiceDueBadge } from "@/components/services/ServiceDueBadge";
 import { ServiceWorkHistory } from "@/components/services/ServiceWorkHistory";
 import { SkipWorkDialog } from "@/components/services/SkipWorkDialog";
+import { WorkDocumentRequest } from "@/components/services/WorkDocumentRequest";
 import { workTitle } from "@/components/services/service-work-text";
 import { useExitableDialog } from "@/hooks/useExitableDialog";
 import { useMoveServiceWork } from "@/hooks/useMoveServiceWork";
 import { usePermission } from "@/hooks/usePermission";
+import { usePollWhileVisible } from "@/hooks/usePollWhileVisible";
 import { useRecordFiles } from "@/hooks/useRecordFiles";
 import { isApiError } from "@/lib/api-error";
 import { BILLING_INTERVAL_LABEL } from "@/lib/deals";
@@ -57,6 +62,8 @@ import {
 } from "@/store/api/clientServicesApi";
 import type { ServiceCycleStatus, ServiceWorkDetail } from "@/types";
 
+const DOCUMENT_POLL_MS = 10_000;
+const DOCUMENT_POLL_LIMIT_MS = 120_000;
 const NOTE_MAX = 2000;
 const REFERENCE_MAX = 100;
 const STATUS_OPTIONS = SERVICE_CYCLE_STATUSES.map((value) => ({
@@ -231,19 +238,35 @@ function Body({ workId, onClose }: { workId: string; onClose: () => void }) {
   const skip = useExitableDialog<true>();
   const reassign = useExitableDialog<true>();
   const due = useExitableDialog<true>();
+  const askDialog = useExitableDialog<true>();
   const { hide: hideFinish } = finish;
   const { hide: hideSkip } = skip;
   const { hide: hideReassign } = reassign;
   const { hide: hideDue } = due;
+  const { hide: hideAsk } = askDialog;
   useEffect(
     () => () => {
       hideFinish();
       hideSkip();
       hideReassign();
       hideDue();
+      hideAsk();
     },
-    [hideFinish, hideSkip, hideReassign, hideDue],
+    [hideFinish, hideSkip, hideReassign, hideDue, hideAsk],
   );
+
+  // Just asked: the planned reminders appear a moment later, so look again for a while.
+  const request = data?.documentRequest ?? null;
+  usePollWhileVisible({
+    active:
+      request !== null &&
+      !request.closedAt &&
+      request.email.state === "SENT" &&
+      request.nextReminderAt === null,
+    intervalMs: DOCUMENT_POLL_MS,
+    limitMs: DOCUMENT_POLL_LIMIT_MS,
+    onTick: () => void refetch(),
+  });
 
   if (isLoading) {
     return (
@@ -293,7 +316,7 @@ function Body({ workId, onClose }: { workId: string; onClose: () => void }) {
     if (!status || status === work.status) return;
     if (status === "DONE") finish.show(true);
     else if (status === "SKIPPED") skip.show(true);
-    else void move(work, { status });
+    else void move(work, { status }, { onAsk: () => askDialog.show(true) });
   }
 
   const changeStatus: ServiceCycleStatus = work.status;
@@ -313,33 +336,52 @@ function Body({ workId, onClose }: { workId: string; onClose: () => void }) {
         ) : null}
       </div>
 
-      {work.actions.move && open ? (
+      {(work.actions.move && open) || work.actions.ask ? (
         <ButtonGroup aria-label="Finish this work">
-          <Button
-            type="button"
-            className="max-md:h-11"
-            onClick={() => finish.show(true)}
-          >
-            <HugeiconsIcon
-              icon={CheckmarkCircle02Icon}
-              strokeWidth={2}
-              data-icon="inline-start"
-            />
-            Mark done
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            className="max-md:h-11"
-            onClick={() => skip.show(true)}
-          >
-            <HugeiconsIcon
-              icon={CancelCircleIcon}
-              strokeWidth={2}
-              data-icon="inline-start"
-            />
-            Skip
-          </Button>
+          {work.actions.move && open ? (
+            <>
+              <Button
+                type="button"
+                className="max-md:h-11"
+                onClick={() => finish.show(true)}
+              >
+                <HugeiconsIcon
+                  icon={CheckmarkCircle02Icon}
+                  strokeWidth={2}
+                  data-icon="inline-start"
+                />
+                Mark done
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="max-md:h-11"
+                onClick={() => skip.show(true)}
+              >
+                <HugeiconsIcon
+                  icon={CancelCircleIcon}
+                  strokeWidth={2}
+                  data-icon="inline-start"
+                />
+                Skip
+              </Button>
+            </>
+          ) : null}
+          {work.actions.ask ? (
+            <Button
+              type="button"
+              variant="outline"
+              className="max-md:h-11"
+              onClick={() => askDialog.show(true)}
+            >
+              <HugeiconsIcon
+                icon={Mail01Icon}
+                strokeWidth={2}
+                data-icon="inline-start"
+              />
+              Ask the client
+            </Button>
+          ) : null}
         </ButtonGroup>
       ) : null}
 
@@ -437,6 +479,19 @@ function Body({ workId, onClose }: { workId: string; onClose: () => void }) {
         </div>
       ) : null}
 
+      {work.documentRequest || work.actions.ask ? (
+        <WorkDocumentRequest work={work} onAsk={() => askDialog.show(true)} />
+      ) : null}
+
+      {work.documentRequest || work.clientEmails.length > 0 ? (
+        <Section title="Emails to the client">
+          <ClientEmailRows
+            rows={work.clientEmails}
+            emptyText="The client has not been emailed about this work."
+          />
+        </Section>
+      ) : null}
+
       <WorkNotes key={work.id} work={work} />
 
       <WorkFiles key={work.id} work={work} />
@@ -472,6 +527,13 @@ function Body({ workId, onClose }: { workId: string; onClose: () => void }) {
         target={reassign.value ? { kind: "work", work } : null}
         onClose={reassign.hide}
         onExited={reassign.clear}
+      />
+      <AskForDocumentsDialog
+        open={askDialog.open}
+        session={askDialog.session}
+        workId={askDialog.value ? work.id : null}
+        onClose={askDialog.hide}
+        onExited={askDialog.clear}
       />
     </div>
   );

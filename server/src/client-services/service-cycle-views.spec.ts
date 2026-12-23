@@ -1,4 +1,5 @@
 import {
+  canSendAgain,
   clientServiceActions,
   toCard,
   toDetail,
@@ -27,6 +28,8 @@ function row(change: Partial<WorkRow> = {}): WorkRow {
     assignee: { id: 'u1', name: 'Asha', isActive: true },
     completedBy: null,
     clientService: { frequency: 'MONTHLY', status: 'ACTIVE' },
+    account: { status: 'ACTIVE', archivedAt: null },
+    documentRequests: [],
     _count: { attachments: 0 },
     ...change,
   };
@@ -37,6 +40,8 @@ const ctx = (change: Partial<WorkViewContext> = {}): WorkViewContext => ({
   clientNames: new Map([['a1', 'Acme Trading']]),
   canMove: true,
   canAssign: true,
+  canSend: true,
+  timeZone: 'Asia/Dubai',
   ...change,
 });
 
@@ -65,10 +70,11 @@ describe('toCard', () => {
       move: true,
       assign: true,
       changeDue: true,
+      ask: true,
     });
     expect(
       toCard(row(), ctx({ canMove: true, canAssign: false })).actions,
-    ).toEqual({ move: true, assign: false, changeDue: false });
+    ).toEqual({ move: true, assign: false, changeDue: false, ask: true });
     expect(toCard(row({ status: 'SKIPPED' }), ctx()).actions.changeDue).toBe(
       false,
     );
@@ -137,5 +143,34 @@ describe('clientServiceActions', () => {
       clientServiceActions({ status: 'ENDED', frequency: 'MONTHLY' }, all)
         .assign,
     ).toBe(false);
+  });
+});
+
+describe('canSendAgain (B2)', () => {
+  const waiting = (change: Partial<WorkRow> = {}): WorkRow =>
+    row({ status: 'WAITING_DOCUMENTS', ...change });
+
+  it('is offered only for waiting work of an active service and client', () => {
+    expect(canSendAgain(waiting(), ctx())).toBe(true);
+    expect(canSendAgain(row(), ctx())).toBe(false);
+    expect(
+      canSendAgain(
+        waiting({ clientService: { frequency: 'MONTHLY', status: 'PAUSED' } }),
+        ctx(),
+      ),
+    ).toBe(false);
+    expect(
+      canSendAgain(
+        waiting({ account: { status: 'CHURNED', archivedAt: null } }),
+        ctx(),
+      ),
+    ).toBe(false);
+    expect(
+      canSendAgain(
+        waiting({ account: { status: 'ACTIVE', archivedAt: new Date() } }),
+        ctx(),
+      ),
+    ).toBe(false);
+    expect(canSendAgain(waiting(), ctx({ canSend: false }))).toBe(false);
   });
 });

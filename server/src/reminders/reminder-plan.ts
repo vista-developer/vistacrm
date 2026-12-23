@@ -35,7 +35,11 @@ export function subjectLink(
   id: string,
 ): Pick<
   Prisma.ReminderEventUncheckedCreateInput,
-  'followUpId' | 'quotationId' | 'billingCycleId' | 'serviceCycleId'
+  | 'followUpId'
+  | 'quotationId'
+  | 'billingCycleId'
+  | 'serviceCycleId'
+  | 'documentRequestId'
 > {
   switch (subject) {
     case 'FOLLOW_UP_DUE':
@@ -49,6 +53,8 @@ export function subjectLink(
     case 'SERVICE_DUE':
     case 'SERVICE_OVERDUE':
       return { serviceCycleId: id };
+    case 'DOCUMENT_REQUEST':
+      return { documentRequestId: id };
     default: {
       const unreachable: never = subject;
       return unreachable;
@@ -72,6 +78,8 @@ export function subjectWhere(
     case 'SERVICE_DUE':
     case 'SERVICE_OVERDUE':
       return { subject, serviceCycleId: id };
+    case 'DOCUMENT_REQUEST':
+      return { subject, documentRequestId: id };
     default: {
       const unreachable: never = subject;
       return unreachable;
@@ -87,6 +95,7 @@ export function subjectIdOf(
     quotationId: string | null;
     billingCycleId?: string | null;
     serviceCycleId?: string | null;
+    documentRequestId?: string | null;
   },
 ): string | null {
   switch (subject) {
@@ -101,6 +110,8 @@ export function subjectIdOf(
     case 'SERVICE_DUE':
     case 'SERVICE_OVERDUE':
       return row.serviceCycleId ?? null;
+    case 'DOCUMENT_REQUEST':
+      return row.documentRequestId ?? null;
     default: {
       const unreachable: never = subject;
       return unreachable;
@@ -126,6 +137,8 @@ export function notificationKindFor(
       return 'SERVICE_DUE';
     case 'SERVICE_OVERDUE':
       return 'SERVICE_OVERDUE';
+    case 'DOCUMENT_REQUEST':
+      return 'DOCUMENT_REQUEST';
     default: {
       const unreachable: never = subject;
       return unreachable;
@@ -193,6 +206,7 @@ export function roleKindOf(rule: Pick<RuleSpec, 'recipientRoles'>): RoleKind {
 /** The roles that name client contacts (plan 23, 5.9). */
 export const CLIENT_RECIPIENT_ROLES: readonly string[] = [
   'CLIENT_BILLING_CONTACTS',
+  'CLIENT_DOCUMENT_CONTACTS',
 ];
 
 export function isClientRole(role: string): boolean {

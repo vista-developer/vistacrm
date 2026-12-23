@@ -51,6 +51,17 @@ export const MSG_DAILY_ROLES =
   'Every day can go to the person doing the work and their manager. Choose specific days for admins';
 export const MSG_CLIENT_SECOND =
   'The client already has a reminder schedule. Change that one instead';
+export const MSG_CLIENT_SECOND_DOCUMENTS =
+  'The client already has a documents reminder schedule. Change that one instead';
+export const MSG_DOCUMENTS_ELSEWHERE =
+  "Set the client's document reminders under Asking clients for documents";
+
+/** The words for "this subject already has its one client schedule". */
+export function clientSecondMessage(subject: ReminderSubject): string {
+  return subject === 'DOCUMENT_REQUEST'
+    ? MSG_CLIENT_SECOND_DOCUMENTS
+    : MSG_CLIENT_SECOND;
+}
 
 export type RuleFields = {
   timing: ReminderTiming;
@@ -85,6 +96,7 @@ const ROLE_ORDER: readonly ReminderRecipientRole[] = [
   'REPORTING_MANAGER',
   'ADMINS',
   'CLIENT_BILLING_CONTACTS',
+  'CLIENT_DOCUMENT_CONTACTS',
 ];
 
 /** A stable order, so the same set is always stored and compared the same way. */
@@ -115,6 +127,8 @@ export type RuleSupports = {
   serviceFilter?: boolean | undefined;
   /** The roles allowed with DAILY. Absent: all. */
   dailyRoles?: readonly ReminderRecipientRole[] | undefined;
+  /** The one client role of the subject. Absent: the billing one when it has client days. */
+  clientRole?: ReminderRecipientRole | null | undefined;
   /** The subject's own words for a day out of range. */
   dayMessage?: ((kind: 'STAFF' | 'CLIENT') => string) | undefined;
 };
@@ -131,6 +145,7 @@ export function subjectFactsOf(
     | 'dayRange'
     | 'serviceFilter'
     | 'dailyRoles'
+    | 'clientRole'
   >,
 ): ReminderSubjectFacts {
   const timings: ReminderTiming[] = [
@@ -152,8 +167,7 @@ export function subjectFactsOf(
     clientDays,
     serviceFilter: resolver.serviceFilter ?? false,
     dailyRoles: [...(resolver.dailyRoles ?? resolver.recipientRoles)],
-    // Only the payment schedule exists for clients so far (plan 25 Part B adds the documents one).
-    clientRole: clientDays === null ? null : 'CLIENT_BILLING_CONTACTS',
+    clientRole: clientDays === null ? null : (resolver.clientRole ?? null),
   };
 }
 
@@ -305,6 +319,15 @@ export function assertRuleFields(
   }
 
   const staffRoles = rule.recipientRoles.filter((role) => !isClientRole(role));
+  // A subject with only a client schedule has no staff reminders (plan 25, 4.2).
+  if (
+    supports.recipientRoles.length === 0 &&
+    supports.clientRole !== undefined &&
+    supports.clientRole !== null &&
+    staffRoles.length > 0
+  ) {
+    throw fieldError('recipientRoles', MSG_DOCUMENTS_ELSEWHERE);
+  }
   if (clientRule) {
     if (supports.clientDays === undefined || supports.clientDays === null) {
       throw fieldError(
@@ -313,6 +336,13 @@ export function assertRuleFields(
           ? MSG_CLIENT_ELSEWHERE
           : MSG_ROLE_UNSUPPORTED,
       );
+    }
+    // The client role of another subject ("Sends documents" on a payment reminder).
+    const ownRole = supports.clientRole ?? 'CLIENT_BILLING_CONTACTS';
+    if (
+      rule.recipientRoles.some((role) => isClientRole(role) && role !== ownRole)
+    ) {
+      throw fieldError('recipientRoles', MSG_ROLE_UNSUPPORTED);
     }
     if (staffRoles.length > 0) {
       throw fieldError('recipientRoles', MSG_CLIENT_ONLY_ROLE);

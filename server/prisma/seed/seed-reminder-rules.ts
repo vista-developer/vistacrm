@@ -136,6 +136,18 @@ export const DEFAULT_SERVICE_REMINDER_RULES = [
 ] as const;
 
 /**
+ * The default documents schedule (plan 25, 3.4). Same row migration 20261227090300 inserts for existing
+ * companies: the client's reminders 3, 7 and 14 days after asking, by email at 09:00.
+ */
+export const DEFAULT_DOCUMENT_SCHEDULE = {
+  subject: 'DOCUMENT_REQUEST',
+  offsetDaysList: [3, 7, 14],
+  sendTime: '09:00',
+  channels: ['EMAIL'],
+  recipientRoles: ['CLIENT_DOCUMENT_CONTACTS'],
+} as const;
+
+/**
  * Runs inside the caller transaction, for a company the seed has just created only. An existing
  * company already got these from the migrations, and a default an admin deleted must stay deleted.
  * Each subject is seeded only when it has no rule yet.
@@ -232,6 +244,28 @@ export async function seedReminderRules(
       })),
     });
     created += result.count;
+  }
+  const documents = await tx.reminderRule.count({
+    where: { companyId, subject: 'DOCUMENT_REQUEST' },
+  });
+  if (documents === 0) {
+    const d = DEFAULT_DOCUMENT_SCHEDULE;
+    await tx.reminderRule.create({
+      data: {
+        companyId,
+        subject: d.subject,
+        timing: 'DAYS_AT_TIME',
+        offsetDays: null,
+        offsetDaysList: [...d.offsetDaysList],
+        sendTime: d.sendTime,
+        minutesBefore: null,
+        channels: [...d.channels],
+        recipientRoles: [...d.recipientRoles],
+        grouped: true,
+        isActive: true,
+      },
+    });
+    created += 1;
   }
   return { created };
 }

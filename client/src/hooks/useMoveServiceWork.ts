@@ -41,6 +41,8 @@ export type ServiceMoveResult =
  *   between the save and the refetch.
  * - The write carries the version the screen showed (`If-Match`). A 412 comes back as an error.
  * - `quiet`: no toast on failure; the caller shows the error next to its fields (a dialog).
+ * - `onAsk`: when the move lands in Waiting for documents and the person may ask the client, the
+ *   success toast gains an "Ask the client" button that calls it. Nothing is sent by the move.
  */
 export function useMoveServiceWork() {
   const dispatch = useAppDispatch();
@@ -50,7 +52,11 @@ export function useMoveServiceWork() {
     async (
       subject: ServiceWorkSubject,
       body: MoveServiceCycleRequest,
-      options: { quiet?: boolean } = {},
+      options: {
+        quiet?: boolean;
+        /** Called from the toast's "Ask the client" button after a move into Waiting for documents. */
+        onAsk?: (work: ServiceWorkDetail) => void;
+      } = {},
     ): Promise<ServiceMoveResult> => {
       const toastId = `service-work-${subject.id}`;
       try {
@@ -97,10 +103,28 @@ export function useMoveServiceWork() {
             );
           }
         });
-        toast.success(
-          `${subject.service.name} is now ${SERVICE_CYCLE_STATUS_LABEL[saved.status].toLowerCase()}`,
-          { id: toastId },
-        );
+        const message = `${subject.service.name} is now ${SERVICE_CYCLE_STATUS_LABEL[saved.status].toLowerCase()}`;
+        // Moving to Waiting for documents sends nothing; offer to ask the client, once, if possible.
+        if (
+          options.onAsk &&
+          saved.status === "WAITING_DOCUMENTS" &&
+          subject.status !== "WAITING_DOCUMENTS" &&
+          saved.actions.ask &&
+          !saved.documentRequest
+        ) {
+          const onAsk = options.onAsk;
+          toast.success(message, {
+            id: toastId,
+            duration: 10000,
+            action: {
+              label: "Ask the client",
+              onClick: () => onAsk(saved),
+            },
+            classNames: { actionButton: "max-md:h-11!" },
+          });
+        } else {
+          toast.success(message, { id: toastId });
+        }
         return { ok: true, work: saved, savedAt };
       } catch (error) {
         if (!options.quiet) {

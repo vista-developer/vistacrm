@@ -174,6 +174,7 @@ describe('isTouched', () => {
     referenceNumber: null,
     dueSetByHand: false,
     hasFiles: false,
+    hasDocumentRequests: false,
   };
   it('is false for work nobody has used', () => {
     expect(isTouched(clean)).toBe(false);
@@ -184,6 +185,7 @@ describe('isTouched', () => {
     { referenceNumber: 'r' },
     { dueSetByHand: true },
     { hasFiles: true },
+    { hasDocumentRequests: true },
   ])('is true after %j', (change) => {
     expect(isTouched({ ...clean, ...change })).toBe(true);
   });

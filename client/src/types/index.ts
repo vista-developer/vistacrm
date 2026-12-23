@@ -431,6 +431,7 @@ export type ContactSummary = {
   accountHidden: boolean;
   isPrimary: boolean;
   isBillingContact: boolean;
+  isDocumentsContact: boolean;
   owner: UserRef;
   tags: TagRef[];
   archivedAt: string | null;
@@ -506,6 +507,7 @@ export type ContactFields = {
   accountId: string | null;
   isPrimary: boolean;
   isBillingContact: boolean;
+  isDocumentsContact: boolean;
   /** Existing tags and new names together are the complete list; both absent leaves tags unchanged. */
   tagIds: string[];
   tagNames: string[];
@@ -1219,7 +1221,8 @@ export type ReminderSubject =
   | "PAYMENT_DUE"
   | "PAYMENT_OVERDUE"
   | "SERVICE_DUE"
-  | "SERVICE_OVERDUE";
+  | "SERVICE_OVERDUE"
+  | "DOCUMENT_REQUEST";
 export type ReminderTiming =
   | "DAY_AT_TIME"
   | "BEFORE_TIME"
@@ -1231,7 +1234,8 @@ export type ReminderRecipientRole =
   | "OWNER"
   | "REPORTING_MANAGER"
   | "ADMINS"
-  | "CLIENT_BILLING_CONTACTS";
+  | "CLIENT_BILLING_CONTACTS"
+  | "CLIENT_DOCUMENT_CONTACTS";
 export type NotificationKind =
   | "FOLLOW_UP_DUE"
   | "QUOTATION_EXPIRY"
@@ -1241,7 +1245,8 @@ export type NotificationKind =
   | "PAYMENT_DUE"
   | "PAYMENT_OVERDUE"
   | "SERVICE_DUE"
-  | "SERVICE_OVERDUE";
+  | "SERVICE_OVERDUE"
+  | "DOCUMENT_REQUEST";
 
 export type ReminderRuleItem = {
   id: string;
@@ -1342,7 +1347,12 @@ export type SavePeriodProformaSettingsRequest = {
 };
 
 export type ClientEmailRow = {
-  kind: "PROFORMA" | "DUE" | "OVERDUE";
+  kind:
+    | "PROFORMA"
+    | "DUE"
+    | "OVERDUE"
+    | "DOCUMENT_REQUEST"
+    | "DOCUMENT_REMINDER";
   state: "PLANNED" | "SENT" | "SKIPPED" | "NOT_DELIVERED";
   /** The time it was or will be sent. */
   at: string;
@@ -2856,9 +2866,17 @@ export type ServiceWorkCard = {
   hasNote: boolean;
   fileCount: number;
   serviceStatus: ClientServiceStatus;
+  /** YYYY-MM-DD: the company date of the open document request, if any. */
+  documentsAskedOn: string | null;
   /** The If-Match version. */
   updatedAt: string;
-  actions: { move: boolean; assign: boolean; changeDue: boolean };
+  actions: {
+    move: boolean;
+    assign: boolean;
+    changeDue: boolean;
+    /** The person may ask the client for documents about this work now. */
+    ask: boolean;
+  };
 };
 
 export type ServiceBoardColumnData = {
@@ -2869,7 +2887,54 @@ export type ServiceBoardColumnData = {
 
 export type ServiceBoard = { columns: ServiceBoardColumnData[] };
 
+/** The first email of a document request. NOT_SENT may be sent again. */
+export type DocumentRequestEmailState =
+  | "SENT"
+  | "NOT_SENT"
+  | "MAIL_OFF"
+  | "NOT_DELIVERED"
+  | "MAY_NOT_HAVE_ARRIVED";
+
+export type DocumentRequestView = {
+  id: string;
+  message: string;
+  /** YYYY-MM-DD. */
+  sendBy: string | null;
+  requestedAt: string;
+  requestedBy: UserRef;
+  email: {
+    state: DocumentRequestEmailState;
+    at: string | null;
+    contacts: number;
+  };
+  /** The next planned client email, if any. */
+  nextReminderAt: string | null;
+  /** Null while the request is open. */
+  closedAt: string | null;
+  closeReason: "WORK_MOVED" | "STOPPED" | "REPLACED" | null;
+  actions: { askAgain: boolean; sendAgain: boolean; stop: boolean };
+};
+
+/** Who would be asked for documents now. Null when the reader lacks Send. */
+export type DocumentAskTo = {
+  count: number;
+  /** Only the names the reader may see; otherwise empty. */
+  names: string[];
+  /** False: the main contact is used because nobody is marked. */
+  documentsContacts: boolean;
+};
+
+export type AskForDocumentsRequest = {
+  message: string;
+  /** YYYY-MM-DD. */
+  sendBy?: string | null;
+};
+
 export type ServiceWorkDetail = ServiceWorkCard & {
+  documentRequest: DocumentRequestView | null;
+  /** Newest first. */
+  clientEmails: ClientEmailRow[];
+  askTo: DocumentAskTo | null;
   clientServiceId: string;
   completedOn: string | null;
   completedBy: { id: string; name: string } | null;
@@ -2891,7 +2956,9 @@ export type ServiceWorkHistoryAction =
   | "STATUS_CHANGED"
   | "UPDATED"
   | "ASSIGNED"
-  | "DUE_CHANGED";
+  | "DUE_CHANGED"
+  | "DOCUMENTS_REQUESTED"
+  | "DOCUMENTS_STOPPED";
 
 /** One step in a piece of work's history. Never the note's text. */
 export type ServiceWorkHistoryItem = {

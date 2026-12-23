@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import {
   REMINDER_DAYS_LIST_MAX,
   REMINDER_TIMING_LABEL,
+  describeDocumentDay,
   describePaymentDay,
   describePaymentDayShort,
   paymentDayChoices,
@@ -62,7 +63,10 @@ export function ReminderDaysField({
   const choices = paymentDayChoices(range, [...value.days, value.start], subject);
   const errorId = `${id}-error`;
   const toDueDay = endsOnDueDay || subject === "SERVICE_DUE";
-  const hint = toDueDay
+  const documents = subject === "DOCUMENT_REQUEST";
+  const hint = documents
+    ? `Every working day until the work moves on, at most ${range.max} days after asking`
+    : toDueDay
     ? "Every working day up to the due day"
     : subject === "SERVICE_OVERDUE"
       ? `Every working day until the work is done or skipped, at most ${range.max} days late`
@@ -113,7 +117,9 @@ export function ReminderDaysField({
             value={String(value.start)}
             options={choices.map((day) => ({
               value: String(day),
-              label: describePaymentDay(day),
+              label: documents
+                ? describeDocumentDay(day)
+                : describePaymentDay(day),
             }))}
             disabled={disabled}
             invalid={Boolean(error)}
@@ -151,7 +157,9 @@ export function ReminderDaysField({
                   )}
                   onClick={() => toggle(day)}
                 >
-                  {describePaymentDayShort(day)}
+                  {documents
+                    ? `${day} ${day === 1 ? "day" : "days"}`
+                    : describePaymentDayShort(day)}
                 </Button>
               );
             })}

@@ -95,7 +95,7 @@ const ADMIN: Record<PermissionModule, PermissionDefault> = {
   QUOTATIONS: p('COMPANY', 'V C E D Ex As Se Cf'),
   PROFORMAS: p('COMPANY', 'V C E D Ex As Se Cf'),
   BILLING: p('COMPANY', 'V C E D Ex As Se Cf'),
-  CLIENT_SERVICES: p('COMPANY', 'V C E D Ex As Cf'),
+  CLIENT_SERVICES: p('COMPANY', 'V C E D Ex As Se Cf'),
   CATALOG: p('COMPANY', 'V C E D Cf'),
   REMINDERS: p('COMPANY', 'V C E D Cf'),
   ACTIVITIES: p('COMPANY', 'V C E D Ex As'),
@@ -115,7 +115,7 @@ const MANAGER: Record<PermissionModule, PermissionDefault> = {
   QUOTATIONS: p('TEAM', 'V C E Se'),
   PROFORMAS: p('TEAM', 'V C E Se'),
   BILLING: p('TEAM', 'V'),
-  CLIENT_SERVICES: p('TEAM', 'V E As'),
+  CLIENT_SERVICES: p('TEAM', 'V E As Se'),
   CATALOG: p('COMPANY', 'V'),
   REMINDERS: p('COMPANY', 'V'),
   ACTIVITIES: p('TEAM', 'V C E As'),
@@ -137,7 +137,7 @@ const SALES: Record<PermissionModule, PermissionDefault> = {
   BILLING: p('OWN', 'V'),
   // Salespeople also do the accounting and tax work (developer decision, 2026-12-23):
   // they may work on services assigned to them, not reassign, add, pause or end.
-  CLIENT_SERVICES: p('OWN', 'V E'),
+  CLIENT_SERVICES: p('OWN', 'V E Se'),
   CATALOG: p('COMPANY', 'V'),
   REMINDERS: NONE,
   ACTIVITIES: p('OWN', 'V C E'),
@@ -158,7 +158,7 @@ const SERVICE_STAFF: Record<PermissionModule, PermissionDefault> = {
   PROFORMAS: NONE,
   BILLING: NONE,
   // OWN on CLIENT_SERVICES means assigned services (assigneeId = user.id).
-  CLIENT_SERVICES: p('OWN', 'V E'),
+  CLIENT_SERVICES: p('OWN', 'V E Se'),
   CATALOG: NONE,
   REMINDERS: NONE,
   ACTIVITIES: p('OWN', 'V C'),

@@ -38,6 +38,7 @@ describe('removeUntouchedWithin', () => {
     ].join(' ');
     expect(text).toContain('"Attachment"');
     expect(text).toContain('"serviceCycleId" = "ServiceCycle"."id"');
+    expect(text).toContain('"DocumentRequest"');
     expect(tx.serviceCycle.deleteMany).not.toHaveBeenCalled();
   });
 });

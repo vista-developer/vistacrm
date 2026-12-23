@@ -62,7 +62,15 @@ export type ServiceWorkCard = {
   /** Shows "Service paused" / "Service ended" on the card. */
   serviceStatus: ClientServiceStatus;
   updatedAt: string;
-  actions: { move: boolean; assign: boolean; changeDue: boolean };
+  /** Company date of the open document request (plan 25, Part B), or null. */
+  documentsAskedOn: string | null;
+  actions: {
+    move: boolean;
+    assign: boolean;
+    changeDue: boolean;
+    /** CLIENT_SERVICES send and edit, work open, service ACTIVE, client ACTIVE. */
+    ask: boolean;
+  };
 };
 
 export type ServiceBoardColumn = {
@@ -74,6 +82,35 @@ export type ServiceBoardColumn = {
 /** DONE holds work completed in the last SERVICE_BOARD_DONE_DAYS days only. */
 export type ServiceBoard = { columns: ServiceBoardColumn[] };
 
+/** The first email of a document request, as the sheet shows it (plan 25, 4.3). */
+export type DocumentEmailState =
+  'SENT' | 'NOT_SENT' | 'MAIL_OFF' | 'NOT_DELIVERED' | 'MAY_NOT_HAVE_ARRIVED';
+
+export type DocumentRequestView = {
+  id: string;
+  message: string;
+  /** YYYY-MM-DD */
+  sendBy: string | null;
+  requestedAt: string;
+  requestedBy: PersonRef;
+  email: { state: DocumentEmailState; at: string | null; contacts: number };
+  /** The next PLANNED client email, if any. */
+  nextReminderAt: string | null;
+  /** Null while the request is open. */
+  closedAt: string | null;
+  closeReason: 'WORK_MOVED' | 'STOPPED' | 'REPLACED' | null;
+  actions: { askAgain: boolean; sendAgain: boolean; stop: boolean };
+};
+
+export type WorkClientEmailRow = {
+  kind: 'DOCUMENT_REQUEST' | 'DOCUMENT_REMINDER';
+  state: 'PLANNED' | 'SENT' | 'SKIPPED' | 'NOT_DELIVERED';
+  at: string;
+  /** Names are never listed. */
+  contacts: number;
+  note: string | null;
+};
+
 export type ServiceWorkDetail = ServiceWorkCard & {
   clientServiceId: string;
   completedOn: string | null;
@@ -82,6 +119,16 @@ export type ServiceWorkDetail = ServiceWorkCard & {
   note: string | null;
   statusChangedAt: string;
   createdAt: string;
+  /** The open request, else the latest closed one within 30 days, else null. */
+  documentRequest: DocumentRequestView | null;
+  /** Newest first, at most CLIENT_EMAIL_HISTORY_MAX. */
+  clientEmails: WorkClientEmailRow[];
+  /** Who would be asked now; null when the reader lacks send. */
+  askTo: {
+    count: number;
+    names: string[];
+    documentsContacts: boolean;
+  } | null;
 };
 
 export type ServiceWorkSummary = {
@@ -93,7 +140,12 @@ export type ServiceWorkSummary = {
 };
 
 export type ServiceWorkHistoryAction =
-  'STATUS_CHANGED' | 'UPDATED' | 'ASSIGNED' | 'DUE_CHANGED';
+  | 'STATUS_CHANGED'
+  | 'UPDATED'
+  | 'ASSIGNED'
+  | 'DUE_CHANGED'
+  | 'DOCUMENTS_REQUESTED'
+  | 'DOCUMENTS_STOPPED';
 
 /** One step in a piece of work's history. Never the note's text. */
 export type ServiceWorkHistoryEntry = {

@@ -158,6 +158,7 @@ const contact: ContactRecipient = {
   name: 'Lee',
   email: 'lee@client.test',
   isBillingContact: true,
+  isDocumentsContact: false,
   isPrimary: false,
   archived: false,
 };

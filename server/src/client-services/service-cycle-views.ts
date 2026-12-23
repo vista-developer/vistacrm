@@ -4,13 +4,21 @@
  * caller passes those names in `clientNames`, so a hidden company is `null` and
  * never leaks through a join.
  */
+import { companyDay } from '../common/company-time';
 import type { Prisma, ServiceCycleStatus } from '../generated/prisma/client';
 import { dateOnly } from '../sales-documents/dates';
 import type {
   ClientServiceItem,
   ServiceWorkCard,
   ServiceWorkDetail,
+  WorkClientEmailRow,
 } from './client-services.types';
+import {
+  DOCUMENT_REQUEST_SELECT,
+  documentRequestView,
+  isOpenRequest,
+  shownRequest,
+} from './document-request-views';
 import { isOpenStatus, isOverdue } from './service-cycle-rules';
 
 export const PERSON_SELECT = { id: true, name: true, isActive: true } as const;
@@ -35,6 +43,13 @@ export const WORK_SELECT = {
   assignee: { select: PERSON_SELECT },
   completedBy: { select: { id: true, name: true } },
   clientService: { select: { frequency: true, status: true } },
+  account: { select: { status: true, archivedAt: true } },
+  // The newest request is the open one when there is one (plan 25, 5.8).
+  documentRequests: {
+    orderBy: [{ requestedAt: 'desc' }, { id: 'asc' }],
+    take: 1,
+    select: DOCUMENT_REQUEST_SELECT,
+  },
   _count: { select: { attachments: true } },
 } satisfies Prisma.ServiceCycleSelect;
 
@@ -79,7 +94,34 @@ export type WorkViewContext = {
   canMove: boolean;
   /** `CLIENT_SERVICES.assign` */
   canAssign: boolean;
+  /** `CLIENT_SERVICES.send` */
+  canSend: boolean;
+  /** The company time zone, for dates of document requests. */
+  timeZone: string;
 };
+
+/** Who may ask the client for documents about this work now (plan 25, 4.3). */
+export function canAsk(row: WorkRow, ctx: WorkViewContext): boolean {
+  return (
+    ctx.canSend &&
+    ctx.canMove &&
+    isOpenStatus(row.status) &&
+    row.clientService.status === 'ACTIVE' &&
+    row.account.status === 'ACTIVE' &&
+    row.account.archivedAt === null
+  );
+}
+
+/** Who may send the first email of an open request again: same conditions as the server's. */
+export function canSendAgain(row: WorkRow, ctx: WorkViewContext): boolean {
+  return (
+    ctx.canSend &&
+    row.status === 'WAITING_DOCUMENTS' &&
+    row.clientService.status === 'ACTIVE' &&
+    row.account.status === 'ACTIVE' &&
+    row.account.archivedAt === null
+  );
+}
 
 export function toCard(row: WorkRow, ctx: WorkViewContext): ServiceWorkCard {
   const due = dateOnly(row.dueDate);
@@ -107,18 +149,42 @@ export function toCard(row: WorkRow, ctx: WorkViewContext): ServiceWorkCard {
     fileCount: row._count.attachments,
     serviceStatus: row.clientService.status,
     updatedAt: row.updatedAt.toISOString(),
+    documentsAskedOn: openRequestDay(row, ctx),
     actions: {
       move: ctx.canMove,
       assign: ctx.canAssign,
       changeDue: ctx.canAssign && isOpenStatus(row.status),
+      ask: canAsk(row, ctx),
     },
   };
 }
 
+function openRequestDay(row: WorkRow, ctx: WorkViewContext): string | null {
+  const latest = row.documentRequests[0];
+  return latest !== undefined && isOpenRequest(latest)
+    ? companyDay(latest.requestedAt, ctx.timeZone)
+    : null;
+}
+
+/** What the detail adds to a card; the services load it (plan 25, 4.3). */
+export type WorkDetailExtras = {
+  clientEmails: WorkClientEmailRow[];
+  askTo: ServiceWorkDetail['askTo'];
+  nextReminderAt: Date | null;
+};
+
+export const NO_DETAIL_EXTRAS: WorkDetailExtras = {
+  clientEmails: [],
+  askTo: null,
+  nextReminderAt: null,
+};
+
 export function toDetail(
   row: WorkRow,
   ctx: WorkViewContext,
+  extras: WorkDetailExtras = NO_DETAIL_EXTRAS,
 ): ServiceWorkDetail {
+  const shown = shownRequest(row.documentRequests[0], ctx);
   return {
     ...toCard(row, ctx),
     clientServiceId: row.clientServiceId,
@@ -131,6 +197,22 @@ export function toDetail(
     note: row.note,
     statusChangedAt: row.statusChangedAt.toISOString(),
     createdAt: row.createdAt.toISOString(),
+    documentRequest:
+      shown === null
+        ? null
+        : documentRequestView(
+            shown,
+            {
+              today: ctx.today,
+              timeZone: ctx.timeZone,
+              canAsk: canAsk(row, ctx),
+              canSendAgain: canSendAgain(row, ctx),
+              canEdit: ctx.canMove,
+            },
+            extras.nextReminderAt,
+          ),
+    clientEmails: extras.clientEmails,
+    askTo: extras.askTo,
   };
 }
 

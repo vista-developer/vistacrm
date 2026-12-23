@@ -13,8 +13,8 @@ import { Prisma, type ReminderChannel } from '../generated/prisma/client';
 import type {
   CheckedItem,
   ClientCheckedItem,
-  ClientReminderBlock,
-  ClientReminderMessage,
+  PaymentClientBlock,
+  PaymentClientMessage,
   ReminderMessage,
 } from '../reminders/reminder.types';
 
@@ -158,8 +158,8 @@ export function clientBlock(input: {
   currency: string;
   link: string;
   canPay: boolean;
-  bank: ClientReminderBlock['bank'];
-}): ClientReminderBlock {
+  bank: PaymentClientBlock['bank'];
+}): PaymentClientBlock {
   const part = new Prisma.Decimal(input.paidAmount).gt(0);
   return {
     kind: input.phase === 'OVERDUE' ? 'OVERDUE' : 'DUE',
@@ -181,15 +181,16 @@ export function clientBlock(input: {
  */
 export function renderClientMessage(
   items: readonly ClientCheckedItem[],
-): ClientReminderMessage {
-  const sorted = [...items].sort(
-    (a, b) => a.sortKey - b.sortKey || (a.eventId < b.eventId ? -1 : 1),
-  );
+): PaymentClientMessage {
+  const sorted = items
+    .flatMap((item) => (item.template === 'PAYMENT_REMINDER' ? [item] : []))
+    .sort((a, b) => a.sortKey - b.sortKey || (a.eventId < b.eventId ? -1 : 1));
   const first = sorted[0];
   const owners = new Set(sorted.map((item) => item.owner?.id ?? null));
   const sharedOwner =
     owners.size === 1 && first !== undefined ? first.owner : null;
   return {
+    template: 'PAYMENT_REMINDER',
     company: first?.company ?? '',
     replyTo: sharedOwner?.email ?? first?.companyEmail ?? null,
     blocks: sorted.map((item) => item.block),

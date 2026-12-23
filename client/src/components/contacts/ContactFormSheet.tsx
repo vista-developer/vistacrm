@@ -134,6 +134,7 @@ const contactSchema = z.object({
   account: z.custom<AccountOption | null>(),
   isPrimary: z.boolean(),
   isBillingContact: z.boolean(),
+  isDocumentsContact: z.boolean(),
   tags: z
     .array(z.custom<TagPickerValue>())
     .max(CONTACT_TAGS_MAX, `Up to ${CONTACT_TAGS_MAX} tags`),
@@ -152,6 +153,7 @@ const EMPTY: ContactFormValues = {
   account: null,
   isPrimary: false,
   isBillingContact: false,
+  isDocumentsContact: false,
   tags: [],
 };
 
@@ -164,6 +166,7 @@ const API_FIELDS = [
   "accountId",
   "isPrimary",
   "isBillingContact",
+  "isDocumentsContact",
   "tagIds",
   "tagNames",
 ] as const;
@@ -180,6 +183,7 @@ function toFormValues(contact: ContactDetail): ContactFormValues {
       : null,
     isPrimary: contact.isPrimary,
     isBillingContact: contact.isBillingContact,
+    isDocumentsContact: contact.isDocumentsContact,
     tags: contact.tags.map((t) => ({ id: t.id, name: t.name, color: t.color })),
   };
 }
@@ -203,6 +207,7 @@ function toCreateRequest(v: ContactFormValues): CreateContactRequest {
     request.accountId = v.account.id;
     if (v.isPrimary) request.isPrimary = true;
     if (v.isBillingContact) request.isBillingContact = true;
+    if (v.isDocumentsContact) request.isDocumentsContact = true;
   }
   if (v.tags.length > 0) Object.assign(request, toTagRequest(v.tags));
   return request;
@@ -237,10 +242,13 @@ function toUpdateRequest(
     request.accountId = v.account?.id ?? null;
     request.isPrimary = v.account ? v.isPrimary : false;
     request.isBillingContact = v.account ? v.isBillingContact : false;
+    request.isDocumentsContact = v.account ? v.isDocumentsContact : false;
   } else {
     if (v.isPrimary !== base.isPrimary) request.isPrimary = v.isPrimary;
     if (v.isBillingContact !== base.isBillingContact)
       request.isBillingContact = v.isBillingContact;
+    if (v.isDocumentsContact !== base.isDocumentsContact)
+      request.isDocumentsContact = v.isDocumentsContact;
   }
   if (!sameTagValues(v.tags, base.tags))
     Object.assign(request, toTagRequest(v.tags));
@@ -381,6 +389,7 @@ function ContactForm({
   const account = useWatch({ control, name: "account" });
   const isPrimary = useWatch({ control, name: "isPrimary" });
   const isBillingContact = useWatch({ control, name: "isBillingContact" });
+  const isDocumentsContact = useWatch({ control, name: "isDocumentsContact" });
   const tags = useWatch({ control, name: "tags" });
   const firstName = useWatch({ control, name: "firstName" });
   const lastName = useWatch({ control, name: "lastName" });
@@ -442,9 +451,10 @@ function ContactForm({
   const rolesCleared =
     editing &&
     !sameAsOpened &&
-    (base.isPrimary || base.isBillingContact) &&
+    (base.isPrimary || base.isBillingContact || base.isDocumentsContact) &&
     !isPrimary &&
-    !isBillingContact;
+    !isBillingContact &&
+    !isDocumentsContact;
 
   function close() {
     if (isLoading) return;
@@ -453,11 +463,19 @@ function ContactForm({
 
   function onAccountChange(next: AccountOption | null) {
     setValue("account", next, { shouldDirty: true });
-    clearErrors(["account", "isPrimary", "isBillingContact"]);
+    clearErrors([
+      "account",
+      "isPrimary",
+      "isBillingContact",
+      "isDocumentsContact",
+    ]);
     // Changing the company unticks both roles; going back to the opened company restores them.
     const back = (next?.id ?? null) === (base.account?.id ?? null);
     setValue("isPrimary", back ? base.isPrimary : false, { shouldDirty: true });
     setValue("isBillingContact", back ? base.isBillingContact : false, {
+      shouldDirty: true,
+    });
+    setValue("isDocumentsContact", back ? base.isDocumentsContact : false, {
       shouldDirty: true,
     });
   }
@@ -583,7 +601,8 @@ function ContactForm({
       : companyArchived
         ? "This company is archived, so roles can only be removed."
         : null;
-  const roleError = errors.isPrimary ?? errors.isBillingContact;
+  const roleError =
+    errors.isPrimary ?? errors.isBillingContact ?? errors.isDocumentsContact;
   const roleHintId = roleHint ? "contact-roles-hint" : undefined;
   const roleErrorId = roleError ? "contact-roles-error" : undefined;
   const roleDescribedBy =
@@ -720,6 +739,23 @@ function ContactForm({
                     clearErrors(["isBillingContact", "account"]);
                   }}
                 />
+                <RoleCheckbox
+                  id="contact-isDocumentsContact"
+                  label="Sends documents"
+                  checked={isDocumentsContact}
+                  disabled={
+                    rolesLocked ||
+                    (removeOnly &&
+                      !isDocumentsContact &&
+                      !base.isDocumentsContact)
+                  }
+                  describedBy={roleDescribedBy}
+                  invalid={Boolean(errors.isDocumentsContact)}
+                  onChange={(next) => {
+                    setValue("isDocumentsContact", next, { shouldDirty: true });
+                    clearErrors(["isDocumentsContact", "account"]);
+                  }}
+                />
               </div>
               {roleHint ? (
                 <p
@@ -744,6 +780,13 @@ function ContactForm({
                 <p role="status" className="text-xs text-muted-foreground">
                   Without an email, this person won&apos;t get payment
                   reminders.
+                </p>
+              ) : null}
+              {isDocumentsContact ? (
+                <p role="status" className="text-xs text-muted-foreground">
+                  Asked for documents for service work.
+                  {email.trim() === "" ? " Without an email, this person can't be asked." : ""}{" "}
+                  When nobody is marked, the main contact is asked.
                 </p>
               ) : null}
               {roleError ? (

@@ -243,6 +243,11 @@ export const PAYMENT_REMINDER_LAST_DAY = REMINDER_LAST_DAY;
 export const REMINDER_SERVICE_FILTER_MAX = 20;
 /** Service work reminded: due date within this many days of today (plan 25, 5.2). */
 export const SERVICE_REMINDER_WINDOW_DAYS = 31;
+/** Document requests to clients (plan 25, 5.18). */
+export const DOCUMENT_REQUEST_MESSAGE_MAX = 1000;
+export const DOCUMENT_REQUEST_SEND_BY_MAX_DAYS = 365;
+/** A request older than this is no longer planned (its schedule ends at day 30). */
+export const DOCUMENT_REQUEST_OPEN_DAYS = 31;
 export const REMINDER_DAYS_LIST_MAX = 10;
 export const REMINDER_CLIENT_CONTACTS_MAX = 10;
 export const REMINDER_ADMINS_MAX = 50;

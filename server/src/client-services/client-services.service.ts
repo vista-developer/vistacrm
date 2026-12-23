@@ -71,6 +71,9 @@ const UNTOUCHED = Prisma.sql`"status" = 'NOT_STARTED' AND "note" IS NULL
   AND "referenceNumber" IS NULL AND NOT "dueSetByHand"
   AND NOT EXISTS (
     SELECT 1 FROM "Attachment" f WHERE f."serviceCycleId" = "ServiceCycle"."id"
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM "DocumentRequest" d WHERE d."serviceCycleId" = "ServiceCycle"."id"
   )`;
 
 /**
@@ -403,6 +406,7 @@ export class ClientServicesService implements OnModuleInit {
         id: { in: rows.map((row) => row.id) },
         // A file added while this waited for the row lock: the row is kept.
         attachments: { none: {} },
+        documentRequests: { none: {} },
       },
     });
     return removed.count;

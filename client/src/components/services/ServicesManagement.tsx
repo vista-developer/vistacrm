@@ -13,6 +13,7 @@ import {
 } from "@/components/common/ListPagination";
 import { ListToolbar } from "@/components/common/ListToolbar";
 import { ListPageLayout } from "@/components/layout/ListPageLayout";
+import { AskForDocumentsDialog } from "@/components/services/AskForDocumentsDialog";
 import { ChangeDueDateDialog } from "@/components/services/ChangeDueDateDialog";
 import { FinishWorkDialog } from "@/components/services/FinishWorkDialog";
 import {
@@ -180,10 +181,13 @@ export function ServicesManagement() {
   const skipDialog = useExitableDialog<ServiceWorkCard>();
   const reassignDialog = useExitableDialog<ReassignTarget>();
   const dueDialog = useExitableDialog<ServiceWorkCard>();
+  // The id of the work to ask the client about (read again by the dialog).
+  const askDialog = useExitableDialog<string>();
   const { hide: hideFinish } = finishDialog;
   const { hide: hideSkip } = skipDialog;
   const { hide: hideReassign } = reassignDialog;
   const { hide: hideDue } = dueDialog;
+  const { hide: hideAsk } = askDialog;
   // The board move waiting for the Done dialog.
   const finishMove = useRef<number | null>(null);
   // The work whose card menu started that move: focus returns to its button afterwards.
@@ -197,10 +201,11 @@ export function ServicesManagement() {
       hideSkip();
       hideReassign();
       hideDue();
+      hideAsk();
       finishMove.current = null;
       menuFocusId.current = null;
     },
-    [hideFinish, hideSkip, hideReassign, hideDue],
+    [hideFinish, hideSkip, hideReassign, hideDue, hideAsk],
   );
 
   // Sync the box from the URL on Back/Forward (not while the user is typing).
@@ -304,7 +309,12 @@ export function ServicesManagement() {
     }
     // The card's menu button was remounted in the new column: focus it again.
     if (fromMenu && isBoard) restoreActionsFocus(work.id);
-    const result = await move(work, { status: to });
+    const result = await move(
+      work,
+      { status: to },
+      // A move into Waiting for documents sends nothing; the toast offers to ask the client.
+      { onAsk: (saved) => askDialog.show(saved.id) },
+    );
     if (token === null) return;
     // Acts only on this move; a newer move of the same card is not touched.
     if (result.ok) board.saved(token, result.work.updatedAt, result.savedAt);
@@ -321,6 +331,7 @@ export function ServicesManagement() {
     onMove: (work, to) => void changeStatus(work, to, { fromMenu: true }),
     onReassign: (work) => reassignDialog.show({ kind: "work", work }),
     onChangeDue: (work) => dueDialog.show(work),
+    onAsk: (work) => askDialog.show(work.id),
   };
 
   const toolbar = (
@@ -562,6 +573,13 @@ export function ServicesManagement() {
         work={dueDialog.value}
         onClose={dueDialog.hide}
         onExited={dueDialog.clear}
+      />
+      <AskForDocumentsDialog
+        open={askDialog.open}
+        session={askDialog.session}
+        workId={askDialog.value}
+        onClose={askDialog.hide}
+        onExited={askDialog.clear}
       />
     </>
   );

@@ -283,6 +283,7 @@ export function ContactDetailView({ id }: { id: string }) {
                 <ContactRoleBadges
                   isPrimary={contact.isPrimary}
                   isBillingContact={contact.isBillingContact}
+                  isDocumentsContact={contact.isDocumentsContact}
                 />
                 {contact.archivedAt ? (
                   <Badge variant="outline">Archived</Badge>

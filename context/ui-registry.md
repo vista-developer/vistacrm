@@ -4170,7 +4170,7 @@ Last updated: 2026-12-23
 ### ClientReminderDialog
 
 Files: `client/src/components/settings/reminders/ClientReminderDialog.tsx`
-Last updated: 2026-12-22
+Last updated: 2026-12-23
 
 | Property | Class / primitive |
 | --- | --- |
@@ -4182,7 +4182,7 @@ Last updated: 2026-12-22
 | Feedback | The server refuses a second client schedule (409) and a client reminder before the due date (400) |
 | Accent | None |
 
-**Pattern notes:** Edits the one client reminder schedule, opened from the client schedule row in Settings > Reminders. Only one such schedule exists per company.
+**Pattern notes:** Edits one client reminder schedule, opened from a client schedule row in Settings > Reminders. Takes a `subject` prop (added 2026-12-23). `RemindersManagement` mounts two instances: one for the payment schedule and one for "Asking clients for documents". Each subject has one client schedule per company.
 
 ### PeriodProformaSettingsForm
 
@@ -4204,7 +4204,7 @@ Last updated: 2026-12-22
 ### ClientEmailList
 
 Files: `client/src/components/billing/ClientEmailList.tsx`
-Last updated: 2026-12-22
+Last updated: 2026-12-23
 
 | Property | Class / primitive |
 | --- | --- |
@@ -4216,7 +4216,7 @@ Last updated: 2026-12-22
 | Feedback | Not recorded (check the file) |
 | Accent | None |
 
-**Pattern notes:** Shows the `clientEmails` of a billing period (from the period detail) in `BillingCycleSheet`. Built from the feature 23 record; check the file before copying its classes.
+**Pattern notes:** Shows the `clientEmails` of a billing period (from the period detail) in `BillingCycleSheet`. Its rows are built on `ClientEmailRows`. Built from the feature 23 record; check the file before copying its classes.
 
 ### ServiceDialogShell, useDialogSubmit and DialogFailure
 
@@ -4336,6 +4336,74 @@ Last updated: 2026-12-23
 | Accent | Column dot per status (`SERVICE_COLUMN_DOT`) |
 
 **Pattern notes:** Follows the deals board. The page owns the data (`useServiceBoard`), the dialogs and what a move does (`onMove`, which must start synchronously); the board only draws and drags. Keep the phone width of the columns; it leaves the next column partly visible as a cue.
+
+### ClientEmailRows
+
+Files: `client/src/components/common/ClientEmailRows.tsx`
+Last updated: 2026-12-23
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Not recorded for this entry (check the file) |
+| Primary text | Not recorded for this entry (check the file) |
+| Secondary text | Not recorded for this entry (check the file) |
+| Spacing | Not recorded for this entry (check the file) |
+| Interactive states | Not recorded for this entry (check the file) |
+| Feedback | Not recorded for this entry (check the file) |
+| Accent | None |
+
+**Pattern notes:** The shared rows of emails sent to a client. `ClientEmailList` ("Emails to the client" in the billing period sheet) is built on it. Reuse it for any other list of emails sent to a client rather than copying the rows. Classes were not re-read for this entry.
+
+### AskForDocumentsDialog
+
+Files: `client/src/components/services/AskForDocumentsDialog.tsx`
+Last updated: 2026-12-23
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Frame from `ServiceDialogShell` (see its entry) |
+| Primary text | Dialog title, set by the dialog |
+| Secondary text | Character counter under the message textarea; read-only "To:" line |
+| Spacing | Set by the dialog (classes not re-read for this entry) |
+| Interactive states | Message textarea with counter; send-by date through `DatePicker`; recipient shown read-only, not chosen here |
+| Feedback | Save state and field errors from `ServiceDialogShell` and `useDialogSubmit`. The server refuses an empty message or a past send-by date (400) and a request with nobody to ask (409) |
+| Accent | None |
+
+**Pattern notes:** Asks the client for documents on one piece of work. The dialog takes the work id and loads the work itself. The "To:" line shows the server's choice: the contact marked "Sends documents", else the main contact (the server skips a marked contact who has no email). Do not add a recipient picker here without a plan change.
+
+### WorkDocumentRequest
+
+Files: `client/src/components/services/WorkDocumentRequest.tsx`
+Last updated: 2026-12-23
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Section in the work sheet (`ServiceWorkSheet`); classes not re-read |
+| Primary text | Section title and request state; classes not re-read |
+| Secondary text | Not recorded for this entry (check the file) |
+| Spacing | Not recorded for this entry (check the file) |
+| Interactive states | `ButtonGroup` for the request actions; stopping a request asks for confirmation in an `AlertDialog` |
+| Feedback | Not recorded for this entry (check the file) |
+| Accent | None |
+
+**Pattern notes:** The document-request section of the work side sheet. It shows the open request, else the latest closed one within 30 days, as the server's detail does. Use `ButtonGroup` with an `AlertDialog` confirm for any stop-type action on a piece of work.
+
+### Move toast action (Ask for documents)
+
+Files: `client/src/hooks/useMoveServiceWork.ts`
+Last updated: 2026-12-23
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Toast; classes not recorded for this entry |
+| Primary text | Toast message; not recorded for this entry |
+| Secondary text | Not recorded for this entry |
+| Spacing | Not recorded for this entry |
+| Interactive states | Toast action button "Ask for documents", offered only after a move to Waiting for documents; it opens the ask dialog through `onAsk` |
+| Feedback | A move to Waiting for documents sends nothing; the action only opens the ask dialog |
+| Accent | None |
+
+**Pattern notes:** `useMoveServiceWork({ onAsk })` lets a page offer the ask right after a card moves to Waiting for documents. The hook does not send anything itself; the ask dialog does.
 
 ## Planned patterns (register when built)
 

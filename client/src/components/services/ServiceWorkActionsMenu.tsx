@@ -40,16 +40,24 @@ export type ServiceWorkHandlers = {
   onMove: (work: ServiceWorkCard, to: ServiceCycleStatus) => void;
   onReassign: (work: ServiceWorkCard) => void;
   onChangeDue: (work: ServiceWorkCard) => void;
+  /** Opens "Ask the client for documents" for this work. */
+  onAsk: (work: ServiceWorkCard) => void;
 };
 
 /** False when the person may do nothing to the work, so no menu is drawn. */
 export function hasServiceWorkAction(work: ServiceWorkCard): boolean {
-  return work.actions.move || work.actions.assign || work.actions.changeDue;
+  return (
+    work.actions.move ||
+    work.actions.assign ||
+    work.actions.changeDue ||
+    work.actions.ask
+  );
 }
 
 /**
  * "Actions for <service>" on a card: Open details, Move to (the keyboard and screen reader path
- * for dragging), Reassign and Change due date, each only as `actions` allows.
+ * for dragging), Reassign, Change due date and Ask the client for documents, each only as
+ * `actions` allows (the server works out `actions.ask`).
  */
 export function ServiceWorkActionsMenu({
   work,
@@ -57,6 +65,7 @@ export function ServiceWorkActionsMenu({
   onMove,
   onReassign,
   onChangeDue,
+  onAsk,
 }: { work: ServiceWorkCard } & ServiceWorkHandlers) {
   const { actions } = work;
   return (
@@ -135,6 +144,14 @@ export function ServiceWorkActionsMenu({
               onClick={() => onChangeDue(work)}
             >
               Change due date
+            </DropdownMenuItem>
+          ) : null}
+          {actions.ask ? (
+            <DropdownMenuItem
+              className="max-md:min-h-11"
+              onClick={() => onAsk(work)}
+            >
+              Ask the client for documents…
             </DropdownMenuItem>
           ) : null}
         </DropdownMenuGroup>

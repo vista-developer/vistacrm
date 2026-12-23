@@ -1,5 +1,6 @@
 import type {
   NotificationKind,
+  Prisma,
   ReminderChannel,
   ReminderRecipientRole,
   ReminderSkipReason,
@@ -117,12 +118,14 @@ export type ContactRecipient = {
   name: string;
   email: string | null;
   isBillingContact: boolean;
+  /** Asked for documents for service work (plan 25). */
+  isDocumentsContact: boolean;
   isPrimary: boolean;
   archived: boolean;
 };
 
-/** One period in a client email (plan 23, 5.6). Money is already formatted. */
-export type ClientReminderBlock = {
+/** One period in a payment email (plan 23, 5.6). Money is already formatted. */
+export type PaymentClientBlock = {
   /** The kind comes from the due date and today (the client is never written to before the due day). */
   kind: 'DUE' | 'OVERDUE';
   proformaNumber: string;
@@ -144,24 +147,62 @@ export type ClientReminderBlock = {
   } | null;
 };
 
-/** What one client email says. The template turns it into a subject, text and HTML. */
-export type ClientReminderMessage = {
-  company: string;
-  replyTo: string | null;
-  blocks: ClientReminderBlock[];
+/**
+ * One piece of work in a document reminder email (plan 25, 5.14). Already in
+ * words; never the work's own due date.
+ */
+export type DocumentRequestBlock = {
+  service: string;
+  /** "Jan-Mar 2027", or "One-time". */
+  period: string;
+  /** What the staff member asked for, as written. */
+  message: string;
+  /** "20 Feb 2027" when the staff member set a date. */
+  sendBy: string | null;
+  /** "3 Feb 2027". */
+  askedOn: string;
 };
 
-/** One checked client item, worded at send time (plan 23, 5.6). */
-export type ClientCheckedItem = {
+/** What one client email says. The template turns it into a subject, text and HTML. */
+export type PaymentClientMessage = {
+  template: 'PAYMENT_REMINDER';
+  company: string;
+  replyTo: string | null;
+  blocks: PaymentClientBlock[];
+};
+
+export type DocumentClientMessage = {
+  template: 'DOCUMENT_REQUEST';
+  company: string;
+  replyTo: string | null;
+  blocks: DocumentRequestBlock[];
+};
+
+export type ClientReminderMessage =
+  PaymentClientMessage | DocumentClientMessage;
+
+type ClientItemBase = {
   eventId: string;
   sortKey: number;
-  block: ClientReminderBlock;
-  /** The deal owner when active, for reply-to. */
+  /** The deal owner or the person doing the work, when active, for reply-to. */
   owner: { id: string; email: string } | null;
   company: string;
   /** The company profile email, for reply-to when the owners differ. */
   companyEmail: string | null;
 };
+
+/** One checked client item, worded at send time (plan 23, 5.6; plan 25, 5.9). */
+export type PaymentCheckedItem = ClientItemBase & {
+  template: 'PAYMENT_REMINDER';
+  block: PaymentClientBlock;
+};
+
+export type DocumentCheckedItem = ClientItemBase & {
+  template: 'DOCUMENT_REQUEST';
+  block: DocumentRequestBlock;
+};
+
+export type ClientCheckedItem = PaymentCheckedItem | DocumentCheckedItem;
 
 export type ClientCheckResult =
   | { ok: true; item: ClientCheckedItem }
@@ -200,8 +241,19 @@ export interface ReminderResolver {
   readonly groupFamily?: string;
   /** The subject's rules can be limited to some services (plan 25, 5.9). */
   readonly serviceFilter?: boolean;
+  /** The one client role of the subject, when it has a client schedule (plan 25, 5.9). */
+  readonly clientRole?: ReminderRecipientRole;
   /** The roles allowed with "Every day". Default: all of `recipientRoles`. */
   readonly dailyRoles?: readonly ReminderRecipientRole[];
+  /**
+   * Called inside the send-start transaction: false when the subject closed
+   * meanwhile (the event is then stale). Optional; payments do not need it.
+   */
+  stillOpen?(
+    tx: Prisma.TransactionClient,
+    subjectId: string,
+    companyId: string,
+  ): Promise<boolean>;
   /** The words for a day outside the range, per kind. Default: the payment words. */
   dayMessage?(kind: RoleKind): string;
   /** Which of these catalog service ids exist for the company (a rule's "Only for" check). */

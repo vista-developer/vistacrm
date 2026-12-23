@@ -11,6 +11,8 @@ import {
   hasServiceWorkAction,
   type ServiceWorkHandlers,
 } from "@/components/services/ServiceWorkActionsMenu";
+import { useCompanyToday } from "@/hooks/useCompanyToday";
+import { shortDay } from "@/lib/company-time";
 import {
   NO_CLIENT_ACCESS,
   servicePeriodLabel,
@@ -32,6 +34,7 @@ function CardBody({
   link: ReactNode;
 }) {
   const clientName = work.client.name ?? NO_CLIENT_ACCESS;
+  const today = useCompanyToday();
   return (
     <>
       <div className="flex items-start gap-1">
@@ -76,6 +79,13 @@ function CardBody({
       {work.serviceStatus === "PAUSED" || work.serviceStatus === "ENDED" ? (
         <div className="mt-1.5 text-xs text-muted-foreground">
           {work.serviceStatus === "PAUSED" ? "Service paused" : "Service ended"}
+        </div>
+      ) : null}
+      {work.status === "WAITING_DOCUMENTS" ? (
+        <div className="mt-1.5 text-xs text-muted-foreground">
+          {work.documentsAskedOn
+            ? `Asked ${shortDay(work.documentsAskedOn, today)}`
+            : "Not asked yet"}
         </div>
       ) : null}
     </>

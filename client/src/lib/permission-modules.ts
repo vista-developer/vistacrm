@@ -49,7 +49,8 @@ export const PERMISSION_MODULE_META: Record<PermissionModule, ModuleMeta> = {
   },
   CLIENT_SERVICES: {
     label: "Client services",
-    description: "Services delivered to clients; Own means assigned to you",
+    description:
+      "Services delivered to clients; Own means assigned to you. Send asks clients for documents by email",
     group: "Delivery",
   },
   CATALOG: {

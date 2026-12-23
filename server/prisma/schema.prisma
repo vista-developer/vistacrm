@@ -74,6 +74,7 @@ model Company {
   settings             Setting[]
   reminderRules        ReminderRule[]
   reminderEvents       ReminderEvent[]
+  documentRequests     DocumentRequest[]
   notifications        Notification[]
   services             Service[]
   servicePrices        ServicePrice[]
@@ -192,6 +193,8 @@ model User {
   closedFollowUps              FollowUp[]            @relation("FollowUpCloser")
   createdReminderRules         ReminderRule[]        @relation("ReminderRuleCreator")
   reminderEvents               ReminderEvent[]       @relation("ReminderRecipient")
+  requestedDocumentRequests    DocumentRequest[]     @relation("DocumentRequestRequester")
+  closedDocumentRequests       DocumentRequest[]     @relation("DocumentRequestCloser")
   notifications                Notification[]        @relation("NotificationUser")
   createdServices              Service[]             @relation("ServiceCreator")
   createdServicePackages       ServicePackage[]      @relation("ServicePackageCreator")
@@ -321,21 +324,22 @@ model Account {
   createdAt          DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime      @updatedAt @db.Timestamptz(3)
 
-  company        Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  owner          User            @relation("AccountOwner", fields: [ownerId], references: [id], onDelete: Restrict)
-  createdBy      User            @relation("AccountCreator", fields: [createdById], references: [id], onDelete: Restrict)
-  parent         Account?        @relation("AccountParent", fields: [parentAccountId], references: [id], onDelete: Restrict)
-  children       Account[]       @relation("AccountParent")
-  contacts       Contact[]
-  tags           EntityTag[]
-  convertedLeads Lead[]          @relation("ConvertedAccount")
-  activities     Activity[]
-  followUps      FollowUp[]
-  attachments    Attachment[]
-  deals          Deal[]
-  engagements    Engagement[]
-  clientServices ClientService[]
-  serviceCycles  ServiceCycle[]
+  company          Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  owner            User              @relation("AccountOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  createdBy        User              @relation("AccountCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  parent           Account?          @relation("AccountParent", fields: [parentAccountId], references: [id], onDelete: Restrict)
+  children         Account[]         @relation("AccountParent")
+  contacts         Contact[]
+  tags             EntityTag[]
+  convertedLeads   Lead[]            @relation("ConvertedAccount")
+  activities       Activity[]
+  followUps        FollowUp[]
+  attachments      Attachment[]
+  deals            Deal[]
+  engagements      Engagement[]
+  clientServices   ClientService[]
+  serviceCycles    ServiceCycle[]
+  documentRequests DocumentRequest[]
 
   // Postgres treats NULLs as distinct, so no partial index is needed.
   @@unique([companyId, normalizedDomain])
@@ -396,28 +400,30 @@ model EntityTag {
 }
 
 model Contact {
-  reminderEvents   ReminderEvent[]
-  id               String          @id @default(uuid()) @db.Uuid
-  companyId        String          @db.Uuid
-  ownerId          String          @db.Uuid
-  createdById      String          @db.Uuid
+  reminderEvents     ReminderEvent[]
+  id                 String          @id @default(uuid()) @db.Uuid
+  companyId          String          @db.Uuid
+  ownerId            String          @db.Uuid
+  createdById        String          @db.Uuid
   // The outside company this person works for.
-  accountId        String?         @db.Uuid
-  firstName        String
-  lastName         String?
-  jobTitle         String?
+  accountId          String?         @db.Uuid
+  firstName          String
+  lastName           String?
+  jobTitle           String?
   // As entered, trimmed.
-  email            String?
+  email              String?
   // Lowercase of email.
-  normalizedEmail  String?
+  normalizedEmail    String?
   // E.164, same value as normalizedPhone for contacts.
-  phone            String?
-  normalizedPhone  String?
-  isPrimary        Boolean         @default(false)
-  isBillingContact Boolean         @default(false)
-  archivedAt       DateTime?       @db.Timestamptz(3)
-  createdAt        DateTime        @default(now()) @db.Timestamptz(3)
-  updatedAt        DateTime        @updatedAt @db.Timestamptz(3)
+  phone              String?
+  normalizedPhone    String?
+  isPrimary          Boolean         @default(false)
+  isBillingContact   Boolean         @default(false)
+  // Asked for documents for service work (plan 25). None marked on a company = its primary contact is asked.
+  isDocumentsContact Boolean         @default(false)
+  archivedAt         DateTime?       @db.Timestamptz(3)
+  createdAt          DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime        @updatedAt @db.Timestamptz(3)
 
   company        Company      @relation(fields: [companyId], references: [id], onDelete: Restrict)
   owner          User         @relation("ContactOwner", fields: [ownerId], references: [id], onDelete: Restrict)
@@ -970,6 +976,7 @@ enum ReminderSubject {
   PAYMENT_OVERDUE
   SERVICE_DUE
   SERVICE_OVERDUE
+  DOCUMENT_REQUEST
 }
 
 enum ReminderTiming {
@@ -995,6 +1002,8 @@ enum ReminderRecipientRole {
   ADMINS
   // Billing contacts, else the primary contact.
   CLIENT_BILLING_CONTACTS
+  // Contacts marked "Sends documents", else the primary contact.
+  CLIENT_DOCUMENT_CONTACTS
 }
 
 enum ReminderEventStatus {
@@ -1029,6 +1038,8 @@ enum NotificationKind {
   PAYMENT_OVERDUE
   SERVICE_DUE
   SERVICE_OVERDUE
+  // Client-only subject; never sent in the app. Here for exhaustive switches.
+  DOCUMENT_REQUEST
 }
 
 // CHECK constraints (timing fields, non-empty lists, versions) are raw SQL in the migration.
@@ -1072,53 +1083,59 @@ model ReminderRule {
 // CHECK constraints (exactly one subject link, status vs skipReason/sentAt) and the partial
 // "due" index are raw SQL in the migration.
 model ReminderEvent {
-  id             String              @id @default(uuid()) @db.Uuid
-  companyId      String              @db.Uuid
+  id                String              @id @default(uuid()) @db.Uuid
+  companyId         String              @db.Uuid
   // Null after the rule was deleted.
-  ruleId         String?             @db.Uuid
-  ruleVersion    Int
-  subject        ReminderSubject
+  ruleId            String?             @db.Uuid
+  ruleVersion       Int
+  subject           ReminderSubject
   // Typed subject links, exactly one (CHECK).
-  followUpId     String?             @db.Uuid
-  quotationId    String?             @db.Uuid
+  followUpId        String?             @db.Uuid
+  quotationId       String?             @db.Uuid
   // Null for an event to a client contact (CHECK: exactly one of recipientId, contactId).
-  recipientId    String?             @db.Uuid
+  recipientId       String?             @db.Uuid
   // A client contact (CLIENT_BILLING_CONTACTS). Email only (CHECK).
-  contactId      String?             @db.Uuid
-  billingCycleId String?             @db.Uuid
+  contactId         String?             @db.Uuid
+  billingCycleId    String?             @db.Uuid
   // Fourth typed subject link (SERVICE_DUE, SERVICE_OVERDUE).
-  serviceCycleId String?             @db.Uuid
+  serviceCycleId    String?             @db.Uuid
+  // Fifth typed subject link (DOCUMENT_REQUEST).
+  documentRequestId String?             @db.Uuid
   // Client emails only: set with the event still PENDING means the outcome is unknown.
-  sendStartedAt  DateTime?           @db.Timestamptz(3)
-  channel        ReminderChannel
-  fireAt         DateTime            @db.Timestamptz(3)
-  status         ReminderEventStatus @default(PENDING)
-  attempts       Int                 @default(0)
+  sendStartedAt     DateTime?           @db.Timestamptz(3)
+  channel           ReminderChannel
+  fireAt            DateTime            @db.Timestamptz(3)
+  status            ReminderEventStatus @default(PENDING)
+  attempts          Int                 @default(0)
   // When the dispatcher may take it next: fireAt at first, then lease and back-off.
-  nextAttemptAt  DateTime            @db.Timestamptz(3)
+  nextAttemptAt     DateTime            @db.Timestamptz(3)
   // Grouped rules: recipient + channel + subject + fireAt. Null for single reminders.
-  groupKey       String?
-  dedupeKey      String              @unique
-  skipReason     ReminderSkipReason?
+  groupKey          String?
+  dedupeKey         String              @unique
+  skipReason        ReminderSkipReason?
   // A short code or described error, never an address or name.
-  lastError      String?
-  sentAt         DateTime?           @db.Timestamptz(3)
-  createdAt      DateTime            @default(now()) @db.Timestamptz(3)
-  updatedAt      DateTime            @updatedAt @db.Timestamptz(3)
+  lastError         String?
+  sentAt            DateTime?           @db.Timestamptz(3)
+  createdAt         DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime            @updatedAt @db.Timestamptz(3)
 
-  company      Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  rule         ReminderRule? @relation(fields: [ruleId], references: [id], onDelete: SetNull)
-  followUp     FollowUp?     @relation(fields: [followUpId], references: [id], onDelete: Cascade)
+  company         Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  rule            ReminderRule?    @relation(fields: [ruleId], references: [id], onDelete: SetNull)
+  followUp        FollowUp?        @relation(fields: [followUpId], references: [id], onDelete: Cascade)
   // Only drafts are ever deleted, and a draft has no reminders; Cascade is a safety net.
-  quotation    Quotation?    @relation(fields: [quotationId], references: [id], onDelete: Cascade)
-  recipient    User?         @relation("ReminderRecipient", fields: [recipientId], references: [id], onDelete: Restrict)
-  contact      Contact?      @relation(fields: [contactId], references: [id], onDelete: Cascade)
-  billingCycle BillingCycle? @relation(fields: [billingCycleId], references: [id], onDelete: Cascade)
+  quotation       Quotation?       @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  recipient       User?            @relation("ReminderRecipient", fields: [recipientId], references: [id], onDelete: Restrict)
+  contact         Contact?         @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  billingCycle    BillingCycle?    @relation(fields: [billingCycleId], references: [id], onDelete: Cascade)
   // Cascade: work is only deleted while untouched (plan 24 5.3), and its reminders go with it.
-  serviceCycle ServiceCycle? @relation(fields: [serviceCycleId], references: [id], onDelete: Cascade)
+  serviceCycle    ServiceCycle?    @relation(fields: [serviceCycleId], references: [id], onDelete: Cascade)
+  // Cascade is a safety net: requests are never deleted.
+  documentRequest DocumentRequest? @relation(fields: [documentRequestId], references: [id], onDelete: Cascade)
 
   @@index([billingCycleId, status])
   @@index([serviceCycleId, status])
+  @@index([documentRequestId, status])
+  @@index([contactId, documentRequestId])
   @@index([contactId, billingCycleId])
   @@index([followUpId, status])
   @@index([quotationId, status])
@@ -2127,15 +2144,16 @@ model ServiceCycle {
   createdAt       DateTime           @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime           @updatedAt @db.Timestamptz(3)
 
-  company        Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  company          Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
   // Restrict: a service with work is never deleted.
-  clientService  ClientService   @relation(fields: [clientServiceId], references: [id], onDelete: Restrict)
-  account        Account         @relation(fields: [accountId], references: [id], onDelete: Restrict)
-  service        Service         @relation(fields: [serviceId], references: [id], onDelete: Restrict)
-  assignee       User            @relation("ServiceCycleAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
-  completedBy    User?           @relation("ServiceCycleCompleter", fields: [completedById], references: [id], onDelete: Restrict)
-  attachments    Attachment[]
-  reminderEvents ReminderEvent[]
+  clientService    ClientService     @relation(fields: [clientServiceId], references: [id], onDelete: Restrict)
+  account          Account           @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  service          Service           @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  assignee         User              @relation("ServiceCycleAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+  completedBy      User?             @relation("ServiceCycleCompleter", fields: [completedById], references: [id], onDelete: Restrict)
+  attachments      Attachment[]
+  reminderEvents   ReminderEvent[]
+  documentRequests DocumentRequest[]
 
   @@unique([clientServiceId, periodStart])
   @@unique([clientServiceId, sequence])
@@ -2274,4 +2292,55 @@ enum PaymentSource {
 enum TaxInvoiceSource {
   // Uploaded by hand; a Tally adapter can add a value later.
   MANUAL_TALLY
+}
+
+enum DocumentRequestCloseReason {
+  // The work left Waiting for documents (any move, Done and Skipped included).
+  WORK_MOVED
+  // Someone pressed Stop reminders.
+  STOPPED
+  // Someone asked again with a new message.
+  REPLACED
+}
+
+// One request for documents on one piece of work (client-services module only).
+// At most one open request per piece of work (partial unique index, raw SQL). CHECKs are raw SQL too.
+model DocumentRequest {
+  id             String                      @id @default(uuid()) @db.Uuid
+  companyId      String                      @db.Uuid
+  serviceCycleId String                      @db.Uuid
+  // Copy of the work's accountId, for the change feed and the contact lookup.
+  accountId      String                      @db.Uuid
+  // What the firm needs, in the staff member's words. 1 to 1000 characters. Never logged or audited.
+  message        String
+  // Optional "Please send by" date, printed in the emails.
+  sendBy         DateTime?                   @db.Date
+  requestedById  String                      @db.Uuid
+  requestedAt    DateTime                    @default(now()) @db.Timestamptz(3)
+  // The first email (sent by the action). How many contacts it was addressed to.
+  contactCount   Int
+  // Committed just before the mail server is spoken to; set with emailedAt null = outcome unknown, never resent.
+  emailStartedAt DateTime?                   @db.Timestamptz(3)
+  emailedAt      DateTime?                   @db.Timestamptz(3)
+  // 'MAIL_OFF', 'NOT_SENT', 'NO_CONTACTS', 'REFUSED' or 'MAIL_UNKNOWN'; never an address. Null after a send.
+  emailError     String?
+  closedAt       DateTime?                   @db.Timestamptz(3)
+  closedById     String?                     @db.Uuid
+  closeReason    DocumentRequestCloseReason?
+  createdAt      DateTime                    @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime                    @updatedAt @db.Timestamptz(3)
+
+  company        Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  // Restrict: work with a request is touched, so it is never deleted.
+  serviceCycle   ServiceCycle    @relation(fields: [serviceCycleId], references: [id], onDelete: Restrict)
+  account        Account         @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  requestedBy    User            @relation("DocumentRequestRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+  closedBy       User?           @relation("DocumentRequestCloser", fields: [closedById], references: [id], onDelete: Restrict)
+  reminderEvents ReminderEvent[]
+
+  @@index([serviceCycleId, requestedAt])
+  @@index([companyId, updatedAt])
+  @@index([accountId])
+  @@index([requestedById])
+  @@index([closedById])
 }

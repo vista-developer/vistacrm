@@ -76,6 +76,10 @@ export class CreateContactDto {
   isBillingContact?: boolean;
 
   @IsOptional()
+  @IsBoolean()
+  isDocumentsContact?: boolean;
+
+  @IsOptional()
   @Transform(collapseEach)
   @IsArray()
   @ArrayMaxSize(CONTACT_TAGS_MAX)
@@ -140,6 +144,10 @@ export class UpdateContactDto {
   @ValidateIf((_o, value) => value !== undefined)
   @IsBoolean()
   isBillingContact?: boolean;
+
+  @ValidateIf((_o, value) => value !== undefined)
+  @IsBoolean()
+  isDocumentsContact?: boolean;
 
   @ValidateIf((_o, value) => value !== undefined)
   @Transform(collapseEach)

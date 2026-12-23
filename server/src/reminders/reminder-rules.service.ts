@@ -25,7 +25,11 @@ import { describeError } from '../common/errors/describe-error';
 import { fieldError } from '../common/errors/field-error';
 import type { AuthUser } from '../common/types/auth-user';
 import type { Paginated } from '../common/types/paginated';
-import { PermissionModule, Prisma } from '../generated/prisma/client';
+import {
+  PermissionModule,
+  Prisma,
+  type ReminderSubject,
+} from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type {
   CreateReminderRuleDto,
@@ -36,8 +40,8 @@ import type {
 import {
   assertRuleFields,
   isClientSchedule,
+  clientSecondMessage,
   isSameReminder,
-  MSG_CLIENT_SECOND,
   MSG_SUBJECT_UNAVAILABLE,
   subjectFactsOf,
   supportsOf,
@@ -242,7 +246,7 @@ export class ReminderRulesService {
           isClientSchedule(fields) &&
           same.some((other) => isClientSchedule(other))
         ) {
-          throw new ConflictException(MSG_CLIENT_SECOND);
+          throw new ConflictException(clientSecondMessage(dto.subject));
         }
         const created = await tx.reminderRule.create({
           data: {
@@ -265,7 +269,7 @@ export class ReminderRulesService {
       this.logger.log(`[reminders:createRule] actor=${user.id} rule=${row.id}`);
       return this.toItem(user, row);
     } catch (error) {
-      throw this.fail('createRule', error, MSG_SAVE_FAILED);
+      throw this.fail('createRule', error, MSG_SAVE_FAILED, dto.subject);
     }
   }
 
@@ -289,6 +293,7 @@ export class ReminderRulesService {
     if (sent.every((value) => value === undefined)) {
       throw new BadRequestException(MSG_EMPTY_UPDATE);
     }
+    let subject: ReminderSubject | undefined;
     try {
       // Checked before the transaction: the catalog read uses its own connection, and a rule's
       // subject never changes. A rule that is not found is refused inside, as before.
@@ -310,6 +315,7 @@ export class ReminderRulesService {
       const result = await this.write(user, async (tx) => {
         await lockCompany(tx, `${user.companyId}:reminder-rules`);
         const existing = await this.lockRule(tx, user, id, 'edit');
+        subject = existing.subject;
         if (existing.version !== dto.version) {
           throw new ConflictException(MSG_RULE_CHANGED);
         }
@@ -376,7 +382,7 @@ export class ReminderRulesService {
           isClientSchedule(merged) &&
           others.some((other) => isClientSchedule(other))
         ) {
-          throw new ConflictException(MSG_CLIENT_SECOND);
+          throw new ConflictException(clientSecondMessage(existing.subject));
         }
 
         const row = await tx.reminderRule.update({
@@ -395,7 +401,7 @@ export class ReminderRulesService {
       }
       return this.toItem(user, result.row);
     } catch (error) {
-      throw this.fail('updateRule', error, MSG_SAVE_FAILED);
+      throw this.fail('updateRule', error, MSG_SAVE_FAILED, subject);
     }
   }
 
@@ -576,6 +582,7 @@ export class ReminderRulesService {
     method: string,
     error: unknown,
     fallbackMessage: string,
+    subject?: ReminderSubject,
   ): HttpException {
     if (error instanceof HttpException) return error;
     if (hasCode(error, 'P2002')) {
@@ -583,7 +590,9 @@ export class ReminderRulesService {
       this.logger.warn(
         `[reminders:${method}] conflict ${p2002Targets(error).join(',')}`,
       );
-      return new ConflictException(MSG_CLIENT_SECOND);
+      return new ConflictException(
+        clientSecondMessage(subject ?? 'PAYMENT_DUE'),
+      );
     }
     if (isForeignKeyViolation(error) || isDeadlock(error)) {
       this.logger.warn(`[reminders:${method}] conflict`);

@@ -524,6 +524,7 @@ export type AuditPayloads = FileAuditPayloads & {
       completedOn?: string | null;
       referenceNumber?: string | null;
       skipReason?: string | null;
+      documentsRequestClosed?: boolean;
     };
   };
   'servicecycle.updated': {
@@ -538,6 +539,16 @@ export type AuditPayloads = FileAuditPayloads & {
     before: { dueDate: string };
     after: { dueDate: string; reason: string };
   };
+  /** Document requests (plan 25, 5.17): ids, a date and counts. Never the message or a contact. */
+  'servicecycle.documents_requested': {
+    after: {
+      requestId: string;
+      sendBy: string | null;
+      contacts: number;
+      replaced: boolean;
+    };
+  };
+  'servicecycle.documents_stopped': { after: { requestId: string } };
   /** Quotation templates and brand images (plan 19a, 5.14). */
   'quotationtemplate.created': {
     after: Omit<QuotationTemplateValues, 'changedSections'>;
@@ -728,6 +739,8 @@ export const ACTION_ENTITY: Record<AuditAction, AuditEntity> = {
   'servicecycle.updated': AuditEntity.SERVICE_CYCLE,
   'servicecycle.assigned': AuditEntity.SERVICE_CYCLE,
   'servicecycle.due_changed': AuditEntity.SERVICE_CYCLE,
+  'servicecycle.documents_requested': AuditEntity.SERVICE_CYCLE,
+  'servicecycle.documents_stopped': AuditEntity.SERVICE_CYCLE,
   'taxinvoice.created': AuditEntity.TAX_INVOICE,
   'taxinvoice.sent': AuditEntity.TAX_INVOICE,
   'taxinvoice.opened': AuditEntity.TAX_INVOICE,
@@ -925,6 +938,7 @@ export const AUDIT_FIELD_ALLOW_LIST: Partial<
     'accountId',
     'isPrimary',
     'isBillingContact',
+    'isDocumentsContact',
     'tags',
   ],
   'lead.updated': [
@@ -1079,10 +1093,18 @@ export const AUDIT_FIELD_ALLOW_LIST: Partial<
     'completedOn',
     'referenceNumber',
     'skipReason',
+    'documentsRequestClosed',
   ],
   'servicecycle.updated': ['referenceNumber', 'noteChanged'],
   'servicecycle.assigned': ['assigneeId'],
   'servicecycle.due_changed': ['dueDate', 'reason'],
+  'servicecycle.documents_requested': [
+    'requestId',
+    'sendBy',
+    'contacts',
+    'replaced',
+  ],
+  'servicecycle.documents_stopped': ['requestId'],
   'taxinvoice.created': [
     'billingCycleId',
     'invoiceNumber',
@@ -1102,8 +1124,8 @@ export const AUDIT_FIELD_ALLOW_LIST: Partial<
   'reminderrule.created': REMINDER_RULE_FIELDS,
   'reminderrule.updated': REMINDER_RULE_FIELDS,
   'reminderrule.deleted': REMINDER_RULE_FIELDS,
-  'contact.archived': ['isPrimary', 'isBillingContact'],
-  'contact.unarchived': ['isPrimary', 'isBillingContact'],
+  'contact.archived': ['isPrimary', 'isBillingContact', 'isDocumentsContact'],
+  'contact.unarchived': ['isPrimary', 'isBillingContact', 'isDocumentsContact'],
   'account.archived': [],
   'account.unarchived': [],
   'user.updated': ['name', 'email'],

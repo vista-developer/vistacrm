@@ -460,6 +460,7 @@ export abstract class PaymentReminderResolver implements ReminderResolver {
       ? { id: deal.ownerId, email: deal.owner.email }
       : null;
     const item: ClientCheckedItem = {
+      template: 'PAYMENT_REMINDER',
       eventId: event.id,
       sortKey: dueAt.getTime(),
       company: profile.legalName,
@@ -520,6 +521,7 @@ export class PaymentDueResolver
   implements OnModuleInit
 {
   readonly subject = 'PAYMENT_DUE' as const;
+  readonly clientRole = 'CLIENT_BILLING_CONTACTS' as const;
 
   constructor(
     prisma: PrismaService,

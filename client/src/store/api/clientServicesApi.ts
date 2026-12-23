@@ -1,6 +1,7 @@
 import { baseApi } from "@/store/api/baseApi";
 import type {
   AddClientServiceRequest,
+  AskForDocumentsRequest,
   AssigneeOption,
   AssignClientServiceRequest,
   ChangeServiceDueRequest,
@@ -287,6 +288,46 @@ export const clientServicesApi = baseApi.injectEndpoints({
       invalidatesTags: (result, _error, { id }) =>
         afterWorkChange(id, result?.clientServiceId),
     }),
+    /** Asks the client for documents: moves the work to Waiting for documents and emails the client. */
+    askForDocuments: builder.mutation<
+      ServiceWorkDetail,
+      { id: string; version: string; body: AskForDocumentsRequest }
+    >({
+      query: ({ id, version, body }) => ({
+        url: `/service-cycles/${id}/document-requests`,
+        method: "POST",
+        headers: ifMatch(version),
+        body,
+      }),
+      invalidatesTags: (result, _error, { id }) =>
+        afterWorkChange(id, result?.clientServiceId),
+    }),
+    sendDocumentRequestAgain: builder.mutation<
+      ServiceWorkDetail,
+      { id: string; version: string }
+    >({
+      query: ({ id, version }) => ({
+        url: `/service-cycles/${id}/document-request/send`,
+        method: "POST",
+        headers: ifMatch(version),
+        body: {},
+      }),
+      invalidatesTags: (result, _error, { id }) =>
+        afterWorkChange(id, result?.clientServiceId),
+    }),
+    stopDocumentRequest: builder.mutation<
+      ServiceWorkDetail,
+      { id: string; version: string }
+    >({
+      query: ({ id, version }) => ({
+        url: `/service-cycles/${id}/document-request/stop`,
+        method: "POST",
+        headers: ifMatch(version),
+        body: {},
+      }),
+      invalidatesTags: (result, _error, { id }) =>
+        afterWorkChange(id, result?.clientServiceId),
+    }),
   }),
 });
 
@@ -309,4 +350,7 @@ export const {
   useUpdateServiceCycleMutation,
   useAssignServiceCycleMutation,
   useChangeServiceCycleDueMutation,
+  useAskForDocumentsMutation,
+  useSendDocumentRequestAgainMutation,
+  useStopDocumentRequestMutation,
 } = clientServicesApi;

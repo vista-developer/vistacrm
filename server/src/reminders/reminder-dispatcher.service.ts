@@ -28,7 +28,7 @@ import {
   type Settlement,
   type TakenEvent,
 } from './reminder-dispatch';
-import { subjectIdOf } from './reminder-plan';
+import { subjectIdOf, subjectLink } from './reminder-plan';
 import { ReminderPlannerService } from './reminder-planner.service';
 import { ReminderRegistry } from './reminder.registry';
 import {
@@ -248,6 +248,7 @@ export class ReminderDispatcherService
           quotationId: true,
           billingCycleId: true,
           serviceCycleId: true,
+          documentRequestId: true,
           recipientId: true,
           contactId: true,
           channel: true,
@@ -264,6 +265,7 @@ export class ReminderDispatcherService
           quotationId,
           billingCycleId,
           serviceCycleId,
+          documentRequestId,
           ...row
         }): TakenEvent => ({
           ...row,
@@ -272,6 +274,7 @@ export class ReminderDispatcherService
             quotationId,
             billingCycleId,
             serviceCycleId,
+            documentRequestId,
           }),
         }),
       );
@@ -321,8 +324,9 @@ export class ReminderDispatcherService
   }
 
   /**
-   * Plan 23, 5.4 step 7 and 5.9: under a lock for the contact and period,
-   * nobody else sent or started an email about this period to this contact on
+   * Plan 23, 5.4 step 7 and 5.9: under a lock for the contact and subject,
+   * nobody else sent or started an email about this subject (a period, a
+   * document request: the link the event was planned with) to this contact on
    * the same company day, then `sendStartedAt` is set while this take still
    * owns the event. No mail is sent inside this transaction.
    */
@@ -334,6 +338,8 @@ export class ReminderDispatcherService
     const day = companyDay(event.fireAt, zone);
     const from = startOfDay(day, zone);
     const to = startOfDay(addLocalDays(day, 1), zone);
+    // The same subject link the event was planned with: a period, a document request.
+    const link = subjectLink(event.subject, subjectId);
     const lockKey = `client-reminder:${contactId}:${subjectId}`;
     return this.prisma.$transaction(async (tx): Promise<SendStart> => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}::text))`;
@@ -341,7 +347,7 @@ export class ReminderDispatcherService
         where: {
           companyId: event.companyId,
           contactId,
-          billingCycleId: subjectId,
+          ...link,
           id: { not: event.id },
           fireAt: { gte: from, lt: to },
           OR: [{ status: 'SENT' }, { sendStartedAt: { not: null } }],
@@ -349,6 +355,13 @@ export class ReminderDispatcherService
         select: { id: true },
       });
       if (other !== null) return 'ALREADY_TODAY';
+      const resolver = this.registry.find(event.subject);
+      if (
+        resolver?.stillOpen !== undefined &&
+        !(await resolver.stillOpen(tx, subjectId, event.companyId))
+      ) {
+        return 'STALE';
+      }
       const marked = await tx.reminderEvent.updateMany({
         where: {
           id: event.id,

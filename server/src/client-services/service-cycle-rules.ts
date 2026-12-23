@@ -252,6 +252,8 @@ export type TouchFacts = {
   dueSetByHand: boolean;
   /** At least one file is attached (plan 24, Part B). */
   hasFiles: boolean;
+  /** At least one document request was made (plan 25, 5.12). */
+  hasDocumentRequests: boolean;
 };
 
 /**
@@ -264,7 +266,8 @@ export function isTouched(work: TouchFacts): boolean {
     work.note !== null ||
     work.referenceNumber !== null ||
     work.dueSetByHand ||
-    work.hasFiles
+    work.hasFiles ||
+    work.hasDocumentRequests
   );
 }
 

@@ -38,6 +38,7 @@ const CONTACT: ContactRecipient = {
   name: 'Lee',
   email: 'lee@client.test',
   isBillingContact: true,
+  isDocumentsContact: false,
   isPrimary: false,
   archived: false,
 };
@@ -67,6 +68,7 @@ function clientItem(
   kind: 'DUE' | 'OVERDUE',
 ): ClientCheckedItem {
   return {
+    template: 'PAYMENT_REMINDER',
     eventId,
     sortKey: 0,
     company: 'Firm',
@@ -114,9 +116,12 @@ function setup(o: Setup = {}) {
         item: clientItem(ref.id, o.kinds?.[ref.id] ?? 'DUE'),
       }),
     renderForContact: (items) => ({
+      template: 'PAYMENT_REMINDER',
       company: 'Firm',
       replyTo: null,
-      blocks: items.map((i) => i.block),
+      blocks: items.flatMap((i) =>
+        i.template === 'PAYMENT_REMINDER' ? [i.block] : [],
+      ),
     }),
   };
   const ports: DispatchPorts = {
@@ -164,10 +169,12 @@ describe('processEvents for client contacts', () => {
     const h = setup({ kinds: { e1: 'DUE', e2: 'OVERDUE' } });
     await processEvents([event('e1'), event('e2')], h.ports);
     expect(h.messages).toHaveLength(1);
-    expect(h.messages[0]?.blocks.map((b) => b.kind).sort()).toEqual([
-      'DUE',
-      'OVERDUE',
-    ]);
+    const first = h.messages[0];
+    expect(
+      first?.template === 'PAYMENT_REMINDER'
+        ? first.blocks.map((b) => b.kind).sort()
+        : [],
+    ).toEqual(['DUE', 'OVERDUE']);
   });
 
   it('never resends an event that was marked before a crash', async () => {

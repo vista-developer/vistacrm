@@ -254,10 +254,13 @@ export function ContactTable({
                 ) : null}
                 {isVisible("roles") ? (
                   <TableCell className="py-0">
-                    {contact.isPrimary || contact.isBillingContact ? (
+                    {contact.isPrimary ||
+                    contact.isBillingContact ||
+                    contact.isDocumentsContact ? (
                       <ContactRoleBadges
                         isPrimary={contact.isPrimary}
                         isBillingContact={contact.isBillingContact}
+                        isDocumentsContact={contact.isDocumentsContact}
                       />
                     ) : (
                       <span className="text-muted-foreground">None</span>

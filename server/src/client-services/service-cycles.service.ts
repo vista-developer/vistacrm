@@ -27,6 +27,8 @@ import {
   type ServiceCycleStatus,
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { DocumentRequestDetailService } from './document-request-detail.service';
+import { closeOpenRequest } from './document-request-close';
 import { dateOnly, toDate } from '../sales-documents/dates';
 import { sameVersion } from '../sales-documents/if-match';
 import { UsersService } from '../users/users.service';
@@ -107,6 +109,7 @@ export class ServiceCyclesService {
     private readonly audit: AuditService,
     private readonly users: UsersService,
     private readonly accounts: AccountsService,
+    private readonly requests: DocumentRequestDetailService,
   ) {}
 
   // --- reads -------------------------------------------------------------------
@@ -244,7 +247,7 @@ export class ServiceCyclesService {
       });
       if (row === null) throw new NotFoundException(MSG_NOT_FOUND);
       const ctx = await this.contextOf(user, today, [row]);
-      return toDetail(row, ctx);
+      return toDetail(row, ctx, await this.requests.load(user, row, ctx));
     } catch (error) {
       throw this.fail('get', error, MSG_LOAD_FAILED);
     }
@@ -331,6 +334,17 @@ export class ServiceCyclesService {
             updatedAt: bump(row.updatedAt),
           },
         });
+        // Leaving Waiting for documents ends the open request (plan 25, 5.8), same lock.
+        const closedRequest =
+          row.status === 'WAITING_DOCUMENTS' &&
+          patch.status !== 'WAITING_DOCUMENTS'
+            ? await closeOpenRequest(tx, {
+                companyId: user.companyId,
+                workId: id,
+                userId: user.id,
+                reason: 'WORK_MOVED',
+              })
+            : null;
         await this.audit.record(tx, user, [
           {
             action: 'servicecycle.status_changed',
@@ -338,6 +352,9 @@ export class ServiceCyclesService {
             before: { status: row.status },
             after: {
               status: patch.status,
+              ...(closedRequest === null
+                ? {}
+                : { documentsRequestClosed: true }),
               ...(patch.status === 'DONE'
                 ? {
                     completedOn: patch.completedOn,
@@ -626,6 +643,8 @@ export class ServiceCyclesService {
       clientNames: names,
       canMove: hasPermission(user, CS, 'edit'),
       canAssign: hasPermission(user, CS, 'assign'),
+      canSend: hasPermission(user, CS, 'send'),
+      timeZone: user.company.timezone,
     };
   }
 
@@ -692,12 +711,16 @@ export class ServiceCyclesService {
           toDue: str(after.dueDate),
           reason: str(after.reason),
         };
+      case 'servicecycle.documents_requested':
+        return { ...base, action: 'DOCUMENTS_REQUESTED' };
+      case 'servicecycle.documents_stopped':
+        return { ...base, action: 'DOCUMENTS_STOPPED' };
       default:
         return null;
     }
   }
 
-  private requireVersion(ifMatch: string | undefined): string {
+  requireVersion(ifMatch: string | undefined): string {
     if (ifMatch === undefined) {
       throw new HttpException(
         MSG_VERSION_REQUIRED,
@@ -711,7 +734,7 @@ export class ServiceCyclesService {
    * The work row locked `FOR UPDATE`, read again in the reader's scope (404
    * when out of scope), with the `If-Match` check (412). Only this row is locked.
    */
-  private async lockWork(
+  async lockWork(
     tx: Db,
     user: AuthUser,
     id: string,
@@ -737,7 +760,7 @@ export class ServiceCyclesService {
     return row;
   }
 
-  private async write<T>(operation: (tx: Db) => Promise<T>): Promise<T> {
+  async write<T>(operation: (tx: Db) => Promise<T>): Promise<T> {
     try {
       return await this.prisma.$transaction(operation, DEFAULT_TX_OPTIONS);
     } catch (error) {

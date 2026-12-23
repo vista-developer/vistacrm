@@ -359,6 +359,7 @@ describe('assertRuleFields for service subjects', () => {
       recipientRoles: ['OWNER', 'ADMINS'],
       hasOwnTime: false,
       timings: ['DAYS_AT_TIME', 'DAILY'],
+      clientRole: 'CLIENT_BILLING_CONTACTS',
       dayRange: (kind) =>
         kind === 'STAFF' ? { min: -30, max: 0 } : { min: 0, max: 30 },
     });

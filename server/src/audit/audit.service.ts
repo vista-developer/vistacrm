@@ -58,6 +58,8 @@ const WORK_HISTORY_ACTIONS = [
   'servicecycle.updated',
   'servicecycle.assigned',
   'servicecycle.due_changed',
+  'servicecycle.documents_requested',
+  'servicecycle.documents_stopped',
 ] as const;
 
 function idOf(payload: unknown, key: string): string | null {

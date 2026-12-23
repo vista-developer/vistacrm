@@ -43,6 +43,8 @@ export type ContactSummary = {
   accountHidden: boolean;
   isPrimary: boolean;
   isBillingContact: boolean;
+  /** Asked for documents for service work (plan 25). */
+  isDocumentsContact: boolean;
   owner: UserRef;
   tags: TagRef[];
   archivedAt: string | null;

@@ -37,6 +37,9 @@ describe('route permissions of feature 24', () => {
     ['update', 'edit'],
     ['assign', 'assign'],
     ['changeDueDate', 'assign'],
+    ['askForDocuments', 'send'],
+    ['sendDocumentRequestAgain', 'send'],
+    ['stopDocumentRequest', 'edit'],
   ])('service-cycles %s needs CLIENT_SERVICES %s', (method, action) => {
     expect(requirement(ServiceCyclesController.prototype, method)).toEqual({
       module: PermissionModule.CLIENT_SERVICES,
@@ -49,6 +52,6 @@ describe('route permissions of feature 24', () => {
       Object.getOwnPropertyNames(controller).filter((n) => n !== 'constructor')
         .length;
     expect(count(ClientServicesController.prototype)).toBe(9);
-    expect(count(ServiceCyclesController.prototype)).toBe(9);
+    expect(count(ServiceCyclesController.prototype)).toBe(12);
   });
 });
