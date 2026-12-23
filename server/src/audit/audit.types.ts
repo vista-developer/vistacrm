@@ -65,6 +65,8 @@ export type ReminderRuleValues = {
   recipientRoles: string[];
   grouped: boolean;
   isActive: boolean;
+  /** Service subjects: catalog service ids (plan 25). Ids only. */
+  serviceIds?: string[];
 };
 
 /** A catalog price as stored in a payload (plan 18, 5.7). */
@@ -805,6 +807,7 @@ const REMINDER_RULE_FIELDS: readonly string[] = [
   'recipientRoles',
   'grouped',
   'isActive',
+  'serviceIds',
 ];
 
 const QUOTATION_FIELDS: readonly string[] = [

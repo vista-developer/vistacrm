@@ -498,8 +498,8 @@ export function ServiceWorkSheet({
         if (!next) onClose();
       }}
     >
-      <SheetContent className="w-full sm:max-w-lg">
-        <SheetHeader>
+      <SheetContent className="w-full data-[side=right]:w-full data-[side=right]:sm:max-w-2xl motion-reduce:transition-none motion-reduce:duration-0">
+        <SheetHeader className="pe-12">
           <SheetTitle>{data ? workTitle(data) : "Service work"}</SheetTitle>
           <SheetDescription>
             {data

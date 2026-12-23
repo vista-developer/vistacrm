@@ -10,6 +10,7 @@ import {
   IsIn,
   IsInt,
   IsOptional,
+  IsUUID,
   Matches,
   Max,
   Min,
@@ -19,6 +20,7 @@ import {
   PAYMENT_REMINDER_LAST_DAY,
   REMINDER_DAYS_LIST_MAX,
   REMINDER_MINUTES_BEFORE,
+  REMINDER_SERVICE_FILTER_MAX,
 } from '../../common/constants';
 import {
   ReminderChannel,
@@ -120,6 +122,14 @@ export class CreateReminderRuleDto {
   @IsOptional()
   @IsBoolean()
   isActive: boolean = true;
+
+  /** Service subjects only: the catalog services the rule is for. Empty or absent = every service. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(REMINDER_SERVICE_FILTER_MAX)
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  serviceIds?: string[];
 }
 
 /** The subject never changes. At least one field besides `version` (checked in the service). */
@@ -174,6 +184,13 @@ export class UpdateReminderRuleDto {
   @ValidateIf(DEFINED)
   @IsBoolean()
   isActive?: boolean;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(REMINDER_SERVICE_FILTER_MAX)
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  serviceIds?: string[];
 
   /** The version last read. */
   @Type(() => Number)

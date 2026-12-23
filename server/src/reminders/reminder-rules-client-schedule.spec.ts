@@ -31,6 +31,7 @@ const existingClient = {
   recipientRoles: ['CLIENT_BILLING_CONTACTS'],
   grouped: true,
   isActive: true,
+  serviceIds: [],
 };
 
 function dto(

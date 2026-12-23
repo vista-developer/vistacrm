@@ -4,7 +4,7 @@
  * Nothing here reads the database or the clock.
  */
 import {
-  PAYMENT_REMINDER_LAST_DAY,
+  REMINDER_LAST_DAY,
   REMINDER_LAST_ERROR_MAX_LENGTH,
   REMINDER_MAX_ATTEMPTS,
   REMINDER_PLAN_GRACE_MS,
@@ -35,7 +35,7 @@ export function subjectLink(
   id: string,
 ): Pick<
   Prisma.ReminderEventUncheckedCreateInput,
-  'followUpId' | 'quotationId' | 'billingCycleId'
+  'followUpId' | 'quotationId' | 'billingCycleId' | 'serviceCycleId'
 > {
   switch (subject) {
     case 'FOLLOW_UP_DUE':
@@ -46,6 +46,9 @@ export function subjectLink(
     case 'PAYMENT_DUE':
     case 'PAYMENT_OVERDUE':
       return { billingCycleId: id };
+    case 'SERVICE_DUE':
+    case 'SERVICE_OVERDUE':
+      return { serviceCycleId: id };
     default: {
       const unreachable: never = subject;
       return unreachable;
@@ -66,6 +69,9 @@ export function subjectWhere(
     case 'PAYMENT_DUE':
     case 'PAYMENT_OVERDUE':
       return { subject, billingCycleId: id };
+    case 'SERVICE_DUE':
+    case 'SERVICE_OVERDUE':
+      return { subject, serviceCycleId: id };
     default: {
       const unreachable: never = subject;
       return unreachable;
@@ -80,6 +86,7 @@ export function subjectIdOf(
     followUpId: string | null;
     quotationId: string | null;
     billingCycleId?: string | null;
+    serviceCycleId?: string | null;
   },
 ): string | null {
   switch (subject) {
@@ -91,6 +98,9 @@ export function subjectIdOf(
     case 'PAYMENT_DUE':
     case 'PAYMENT_OVERDUE':
       return row.billingCycleId ?? null;
+    case 'SERVICE_DUE':
+    case 'SERVICE_OVERDUE':
+      return row.serviceCycleId ?? null;
     default: {
       const unreachable: never = subject;
       return unreachable;
@@ -112,6 +122,10 @@ export function notificationKindFor(
       return 'PAYMENT_DUE';
     case 'PAYMENT_OVERDUE':
       return 'PAYMENT_OVERDUE';
+    case 'SERVICE_DUE':
+      return 'SERVICE_DUE';
+    case 'SERVICE_OVERDUE':
+      return 'SERVICE_OVERDUE';
     default: {
       const unreachable: never = subject;
       return unreachable;
@@ -214,7 +228,7 @@ export function fireTimes(
       for (const offset of list) {
         let day = addLocalDays(base, offset);
         if (kind === 'CLIENT' || offset > 0) day = skipDaysOff(day, daysOff);
-        if (dayOffset(base, day) > PAYMENT_REMINDER_LAST_DAY) continue;
+        if (dayOffset(base, day) > REMINDER_LAST_DAY) continue;
         const at = zonedToInstant(day, rule.sendTime, facts.timeZone);
         if (at !== null) days.set(day, at);
       }
@@ -229,7 +243,7 @@ export function fireTimes(
         return [];
       }
       const base = companyDay(facts.dueAt, facts.timeZone);
-      const last = Math.min(range.max, PAYMENT_REMINDER_LAST_DAY);
+      const last = Math.min(range.max, REMINDER_LAST_DAY);
       const out: Date[] = [];
       for (let offset = rule.offsetDays; offset <= last; offset += 1) {
         const day = addLocalDays(base, offset);
@@ -324,6 +338,14 @@ export function desiredEvents(input: {
   const byKey = new Map<string, DesiredEvent>();
   for (const rule of input.rules) {
     if (!rule.isActive) continue;
+    // "Only for these services": an empty list is every service (plan 25, 5.9).
+    const only = rule.serviceIds ?? [];
+    if (
+      only.length > 0 &&
+      (facts.serviceId === undefined || !only.includes(facts.serviceId))
+    ) {
+      continue;
+    }
     const kind = roleKindOf(rule);
     const times = fireTimes(
       rule,

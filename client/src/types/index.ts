@@ -1217,7 +1217,9 @@ export type ReminderSubject =
   | "QUOTATION_EXPIRY"
   | "QUOTATION_NO_RESPONSE"
   | "PAYMENT_DUE"
-  | "PAYMENT_OVERDUE";
+  | "PAYMENT_OVERDUE"
+  | "SERVICE_DUE"
+  | "SERVICE_OVERDUE";
 export type ReminderTiming =
   | "DAY_AT_TIME"
   | "BEFORE_TIME"
@@ -1237,7 +1239,9 @@ export type NotificationKind =
   | "QUOTATION_ACCEPTED"
   | "PAYMENT_RECEIVED"
   | "PAYMENT_DUE"
-  | "PAYMENT_OVERDUE";
+  | "PAYMENT_OVERDUE"
+  | "SERVICE_DUE"
+  | "SERVICE_OVERDUE";
 
 export type ReminderRuleItem = {
   id: string;
@@ -1253,6 +1257,8 @@ export type ReminderRuleItem = {
   channels: ReminderChannel[];
   recipientRoles: ReminderRecipientRole[];
   grouped: boolean;
+  /** Service subjects only: the catalog services the rule is for. Empty means every service. */
+  serviceIds: string[];
   isActive: boolean;
   isDefault: boolean;
   /** The one rule that reminds the client's billing contacts. */
@@ -1279,6 +1285,8 @@ export type CreateReminderRuleRequest = {
   channels: ReminderChannel[];
   recipientRoles: ReminderRecipientRole[];
   grouped: boolean;
+  /** Service subjects only; at most 20. */
+  serviceIds?: string[];
   isActive?: boolean;
 };
 
@@ -1294,6 +1302,7 @@ export type UpdateReminderRuleRequest = {
   channels?: ReminderChannel[];
   recipientRoles?: ReminderRecipientRole[];
   grouped?: boolean;
+  serviceIds?: string[];
   isActive?: boolean;
 };
 
@@ -1309,6 +1318,12 @@ export type ReminderSubjectFacts = {
   staffDays: { min: number; max: number };
   /** Null: this kind has no client schedule. */
   clientDays: { min: number; max: number } | null;
+  /** This kind can be limited to some catalog services (service subjects). */
+  serviceFilter: boolean;
+  /** The roles allowed with "Every day". */
+  dailyRoles: ReminderRecipientRole[];
+  /** The client role of this kind's client schedule, if it has one. */
+  clientRole: ReminderRecipientRole | null;
 };
 
 export type PeriodProformaSettings = {

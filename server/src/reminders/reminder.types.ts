@@ -24,6 +24,8 @@ export type RuleSpec = {
   recipientRoles: ReminderRecipientRole[];
   grouped: boolean;
   isActive: boolean;
+  /** Service subjects: the catalog services the rule is for. Empty or absent = every service (plan 25). */
+  serviceIds?: readonly string[];
 };
 
 /** Who a rule is for: staff (a user) or the client's contacts (plan 23, 5.9). */
@@ -39,6 +41,8 @@ export type PlanFacts = {
   dueAt: Date;
   /** FOLLOW_UP_DUE: not all day. */
   hasTime: boolean;
+  /** Service subjects: the catalog service of the work, for a rule's "Only for" filter (plan 25). */
+  serviceId?: string;
   /**
    * Who each role resolves to: user ids, except for the client roles, which
    * give contact ids (plan 23, 5.2).
@@ -86,6 +90,10 @@ export type CheckedItem = {
   link: string | null;
   /** Payment subjects: where the due date is against today (plan 23, 5.6). */
   phase?: 'BEFORE' | 'TODAY' | 'OVERDUE';
+  /** Service subjects: whole days before (phase BEFORE) or after (phase OVERDUE) the due day (plan 25, 5.6). */
+  days?: number;
+  /** Service subjects: the title this item has when it is the only one in its message. */
+  title?: string;
 };
 
 export type CheckResult =
@@ -167,6 +175,12 @@ export type ReminderSubjectFacts = {
   hasOwnTime: boolean;
   staffDays: DayRange;
   clientDays: DayRange | null;
+  /** Rules of this subject may be limited to some services (plan 25). */
+  serviceFilter: boolean;
+  /** The roles a rule may send to with "Every day". */
+  dailyRoles: ReminderRecipientRole[];
+  /** The one client role of the subject, or null when it has no client schedule. */
+  clientRole: ReminderRecipientRole | null;
 };
 
 /** One resolver per subject; it owns every read of the subject's tables. */
@@ -184,6 +198,17 @@ export interface ReminderResolver {
    * groups by this instead of the subject (plan 23, 5.9).
    */
   readonly groupFamily?: string;
+  /** The subject's rules can be limited to some services (plan 25, 5.9). */
+  readonly serviceFilter?: boolean;
+  /** The roles allowed with "Every day". Default: all of `recipientRoles`. */
+  readonly dailyRoles?: readonly ReminderRecipientRole[];
+  /** The words for a day outside the range, per kind. Default: the payment words. */
+  dayMessage?(kind: RoleKind): string;
+  /** Which of these catalog service ids exist for the company (a rule's "Only for" check). */
+  knownServiceIds?(
+    companyId: string,
+    ids: readonly string[],
+  ): Promise<string[]>;
   /** The days a rule may use, per kind. Absent: `minOffsetDays` to 30 for staff, no client rules. */
   dayRange?(kind: RoleKind): DayRange | null;
   /** Ids changed at or after `since`, ordered by id, for the change feed. */

@@ -40,12 +40,14 @@ import {
   MSG_CLIENT_SECOND,
   MSG_SUBJECT_UNAVAILABLE,
   subjectFactsOf,
+  supportsOf,
+  MSG_SERVICE_UNKNOWN,
   orderedChannels,
   orderedRoles,
   type RuleFields,
 } from './reminder-rule-checks';
 import { ReminderRegistry } from './reminder.registry';
-import type { ReminderSubjectFacts } from './reminder.types';
+import type { ReminderResolver, ReminderSubjectFacts } from './reminder.types';
 import type { ReminderRuleItem } from './reminders.types';
 
 export const MSG_RULE_NOT_FOUND = 'Reminder not found';
@@ -69,6 +71,7 @@ const SELECT = {
   recipientRoles: true,
   grouped: true,
   isActive: true,
+  serviceIds: true,
   version: true,
   createdById: true,
   updatedAt: true,
@@ -87,11 +90,16 @@ const AUDITED_FIELDS = [
   'recipientRoles',
   'grouped',
   'isActive',
+  'serviceIds',
 ] as const;
 type AuditedField = (typeof AUDITED_FIELDS)[number];
 
 function sortedDays(days: readonly number[]): number[] {
   return [...days].sort((a, b) => a - b);
+}
+
+function sortedIds(ids: readonly string[]): string[] {
+  return [...ids].sort();
 }
 
 function fieldsOf(row: Row): RuleFields {
@@ -105,6 +113,7 @@ function fieldsOf(row: Row): RuleFields {
     recipientRoles: orderedRoles(row.recipientRoles),
     grouped: row.grouped,
     isActive: row.isActive,
+    serviceIds: sortedIds(row.serviceIds),
   };
 }
 
@@ -207,9 +216,15 @@ export class ReminderRulesService {
       recipientRoles: orderedRoles(dto.recipientRoles),
       grouped: dto.grouped,
       isActive: dto.isActive,
+      serviceIds: sortedIds(dto.serviceIds ?? []),
     };
-    assertRuleFields(fields, dto, subjectFactsOf(resolver));
+    assertRuleFields(fields, dto, supportsOf(resolver));
     try {
+      await this.assertKnownServices(
+        resolver,
+        user.companyId,
+        fields.serviceIds ?? [],
+      );
       const row = await this.write(user, async (tx) => {
         await lockCompany(tx, `${user.companyId}:reminder-rules`);
         const same = await tx.reminderRule.findMany({
@@ -269,11 +284,29 @@ export class ReminderRulesService {
       dto.recipientRoles,
       dto.grouped,
       dto.isActive,
+      dto.serviceIds,
     ];
     if (sent.every((value) => value === undefined)) {
       throw new BadRequestException(MSG_EMPTY_UPDATE);
     }
     try {
+      // Checked before the transaction: the catalog read uses its own connection, and a rule's
+      // subject never changes. A rule that is not found is refused inside, as before.
+      if (dto.serviceIds !== undefined && dto.serviceIds.length > 0) {
+        const found = await this.prisma.reminderRule.findFirst({
+          where: { id, companyId: user.companyId },
+          select: { subject: true },
+        });
+        const known = found === null ? null : this.registry.find(found.subject);
+        // A subject without a service filter is refused by the field checks inside.
+        if (known !== null && known.knownServiceIds !== undefined) {
+          await this.assertKnownServices(
+            known,
+            user.companyId,
+            sortedIds(dto.serviceIds),
+          );
+        }
+      }
       const result = await this.write(user, async (tx) => {
         await lockCompany(tx, `${user.companyId}:reminder-rules`);
         const existing = await this.lockRule(tx, user, id, 'edit');
@@ -313,8 +346,9 @@ export class ReminderRulesService {
           grouped:
             dto.grouped ?? (timing === 'BEFORE_TIME' ? false : stored.grouped),
           isActive: dto.isActive ?? stored.isActive,
+          serviceIds: sortedIds(dto.serviceIds ?? stored.serviceIds ?? []),
         };
-        assertRuleFields(merged, dto, subjectFactsOf(resolver));
+        assertRuleFields(merged, dto, supportsOf(resolver));
 
         const before: Partial<ReminderRuleValues> = {};
         const after: Partial<ReminderRuleValues> = {};
@@ -396,6 +430,22 @@ export class ReminderRulesService {
 
   // --- helpers ---------------------------------------------------------------
 
+  /** 400 on `serviceIds` when the subject's module does not know one of the ids for this company. */
+  private async assertKnownServices(
+    resolver: ReminderResolver,
+    companyId: string,
+    ids: readonly string[],
+  ): Promise<void> {
+    if (ids.length === 0) return;
+    if (resolver.knownServiceIds === undefined) {
+      throw fieldError('serviceIds', MSG_SERVICE_UNKNOWN);
+    }
+    const known = await resolver.knownServiceIds(companyId, ids);
+    if (ids.some((id) => !known.includes(id))) {
+      throw fieldError('serviceIds', MSG_SERVICE_UNKNOWN);
+    }
+  }
+
   private copyField(
     target: Partial<ReminderRuleValues>,
     source: RuleFields,
@@ -428,6 +478,9 @@ export class ReminderRulesService {
         break;
       case 'isActive':
         target.isActive = source.isActive;
+        break;
+      case 'serviceIds':
+        target.serviceIds = [...(source.serviceIds ?? [])];
         break;
       default: {
         const unreachable: never = field;
@@ -510,6 +563,7 @@ export class ReminderRulesService {
       recipientRoles: orderedRoles(row.recipientRoles),
       grouped: row.grouped,
       isActive: row.isActive,
+      serviceIds: sortedIds(row.serviceIds),
       isClientSchedule: isClientSchedule(row),
       isDefault: row.createdById === null,
       version: row.version,

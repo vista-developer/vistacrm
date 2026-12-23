@@ -968,6 +968,8 @@ enum ReminderSubject {
   QUOTATION_NO_RESPONSE
   PAYMENT_DUE
   PAYMENT_OVERDUE
+  SERVICE_DUE
+  SERVICE_OVERDUE
 }
 
 enum ReminderTiming {
@@ -1025,6 +1027,8 @@ enum NotificationKind {
   PROFORMA_ATTENTION
   PAYMENT_DUE
   PAYMENT_OVERDUE
+  SERVICE_DUE
+  SERVICE_OVERDUE
 }
 
 // CHECK constraints (timing fields, non-empty lists, versions) are raw SQL in the migration.
@@ -1041,6 +1045,9 @@ model ReminderRule {
   minutesBefore  Int?
   // DAYS_AT_TIME only: the days relative to the due date, 1 to 10 distinct, sorted. offsetDays is null then.
   offsetDaysList Int[]                   @default([])
+  // Service subjects only: the catalog services the rule is for. Empty = every service.
+  // No foreign key (an array); ids are checked against the catalog when the rule is saved.
+  serviceIds     String[]                @default([]) @db.Uuid
   channels       ReminderChannel[]
   recipientRoles ReminderRecipientRole[]
   // DAY_AT_TIME only: one message per person for everything that fires at the same moment.
@@ -1079,6 +1086,8 @@ model ReminderEvent {
   // A client contact (CLIENT_BILLING_CONTACTS). Email only (CHECK).
   contactId      String?             @db.Uuid
   billingCycleId String?             @db.Uuid
+  // Fourth typed subject link (SERVICE_DUE, SERVICE_OVERDUE).
+  serviceCycleId String?             @db.Uuid
   // Client emails only: set with the event still PENDING means the outcome is unknown.
   sendStartedAt  DateTime?           @db.Timestamptz(3)
   channel        ReminderChannel
@@ -1105,8 +1114,11 @@ model ReminderEvent {
   recipient    User?         @relation("ReminderRecipient", fields: [recipientId], references: [id], onDelete: Restrict)
   contact      Contact?      @relation(fields: [contactId], references: [id], onDelete: Cascade)
   billingCycle BillingCycle? @relation(fields: [billingCycleId], references: [id], onDelete: Cascade)
+  // Cascade: work is only deleted while untouched (plan 24 5.3), and its reminders go with it.
+  serviceCycle ServiceCycle? @relation(fields: [serviceCycleId], references: [id], onDelete: Cascade)
 
   @@index([billingCycleId, status])
+  @@index([serviceCycleId, status])
   @@index([contactId, billingCycleId])
   @@index([followUpId, status])
   @@index([quotationId, status])
@@ -2115,14 +2127,15 @@ model ServiceCycle {
   createdAt       DateTime           @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime           @updatedAt @db.Timestamptz(3)
 
-  company       Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  company        Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
   // Restrict: a service with work is never deleted.
-  clientService ClientService @relation(fields: [clientServiceId], references: [id], onDelete: Restrict)
-  account       Account       @relation(fields: [accountId], references: [id], onDelete: Restrict)
-  service       Service       @relation(fields: [serviceId], references: [id], onDelete: Restrict)
-  assignee      User          @relation("ServiceCycleAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
-  completedBy   User?         @relation("ServiceCycleCompleter", fields: [completedById], references: [id], onDelete: Restrict)
-  attachments   Attachment[]
+  clientService  ClientService   @relation(fields: [clientServiceId], references: [id], onDelete: Restrict)
+  account        Account         @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  service        Service         @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  assignee       User            @relation("ServiceCycleAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+  completedBy    User?           @relation("ServiceCycleCompleter", fields: [completedById], references: [id], onDelete: Restrict)
+  attachments    Attachment[]
+  reminderEvents ReminderEvent[]
 
   @@unique([clientServiceId, periodStart])
   @@unique([clientServiceId, sequence])

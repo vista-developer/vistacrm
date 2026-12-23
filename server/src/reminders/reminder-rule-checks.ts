@@ -4,8 +4,9 @@
  * stored rule with the changes applied.
  */
 import {
-  PAYMENT_REMINDER_LAST_DAY,
   REMINDER_DAYS_LIST_MAX,
+  REMINDER_LAST_DAY,
+  REMINDER_SERVICE_FILTER_MAX,
 } from '../common/constants';
 import { fieldError } from '../common/errors/field-error';
 import type {
@@ -32,19 +33,22 @@ export const MSG_OFFSET_TOO_SMALL = (min: number): string =>
 
 export const MSG_TIMING_UNAVAILABLE = "This reminder can't use that timing";
 export const MSG_USE_SPECIFIC_DAYS =
-  'Choose "On specific days" or "Every day" for payment reminders';
+  'Choose "On specific days" or "Every day" for this reminder';
 export const MSG_DAYS_TOO_MANY = `Choose up to ${REMINDER_DAYS_LIST_MAX} days`;
 export const MSG_DAYS_DUPLICATE = 'Choose each day once';
 export const MSG_DAYS_OUT_DUE =
   'Choose the due day or earlier. Use Payments overdue for later days';
-export const MSG_DAYS_OUT_OVERDUE = `Choose 1 to ${PAYMENT_REMINDER_LAST_DAY} days after the due day`;
-export const MSG_DAYS_OUT_CLIENT = `Choose the due day up to ${PAYMENT_REMINDER_LAST_DAY} days late`;
+export const MSG_DAYS_OUT_OVERDUE = `Choose 1 to ${REMINDER_LAST_DAY} days after the due day`;
+export const MSG_DAYS_OUT_CLIENT = `Choose the due day up to ${REMINDER_LAST_DAY} days late`;
 export const MSG_CLIENT_ONLY_ROLE =
   'The client gets its own reminder. Add a second one for your team';
 export const MSG_CLIENT_EMAIL_ONLY = 'Clients are reminded by email only';
 export const MSG_CLIENT_ELSEWHERE =
   "Set the client's reminders under Reminders to the client";
 export const MSG_CLIENT_GROUPED = 'Clients always get one email per day';
+export const MSG_SERVICE_UNKNOWN = 'Choose services from the catalog';
+export const MSG_DAILY_ROLES =
+  'Every day can go to the person doing the work and their manager. Choose specific days for admins';
 export const MSG_CLIENT_SECOND =
   'The client already has a reminder schedule. Change that one instead';
 
@@ -59,6 +63,8 @@ export type RuleFields = {
   recipientRoles: ReminderRecipientRole[];
   grouped: boolean;
   isActive: boolean;
+  /** Service subjects only; absent = every service (plan 25). */
+  serviceIds?: string[];
 };
 
 /** Which fields a request carried: only the keys that were sent. */
@@ -69,6 +75,7 @@ export type SentFields = Partial<{
   minutesBefore: unknown;
   offsetDaysList: unknown;
   grouped: unknown;
+  serviceIds: unknown;
 }>;
 
 const CHANNEL_ORDER: readonly ReminderChannel[] = ['IN_APP', 'EMAIL'];
@@ -104,6 +111,12 @@ export type RuleSupports = {
   timings?: readonly ReminderTiming[] | undefined;
   staffDays?: DayRange | undefined;
   clientDays?: DayRange | null | undefined;
+  /** The subject's rules may be limited to some services. */
+  serviceFilter?: boolean | undefined;
+  /** The roles allowed with DAILY. Absent: all. */
+  dailyRoles?: readonly ReminderRecipientRole[] | undefined;
+  /** The subject's own words for a day out of range. */
+  dayMessage?: ((kind: 'STAFF' | 'CLIENT') => string) | undefined;
 };
 
 /** The facts of a subject, from its resolver (plan 23, 4.3). */
@@ -116,6 +129,8 @@ export function subjectFactsOf(
     | 'minOffsetDays'
     | 'timings'
     | 'dayRange'
+    | 'serviceFilter'
+    | 'dailyRoles'
   >,
 ): ReminderSubjectFacts {
   const timings: ReminderTiming[] = [
@@ -124,16 +139,33 @@ export function subjectFactsOf(
         ? (['DAY_AT_TIME', 'BEFORE_TIME'] as const)
         : (['DAY_AT_TIME'] as const))),
   ];
+  const clientDays = resolver.dayRange?.('CLIENT') ?? null;
   return {
     subject: resolver.subject,
     timings,
     recipientRoles: [...resolver.recipientRoles],
     hasOwnTime: resolver.hasOwnTime,
     staffDays: resolver.dayRange?.('STAFF') ?? {
-      min: resolver.minOffsetDays ?? -PAYMENT_REMINDER_LAST_DAY,
-      max: PAYMENT_REMINDER_LAST_DAY,
+      min: resolver.minOffsetDays ?? -REMINDER_LAST_DAY,
+      max: REMINDER_LAST_DAY,
     },
-    clientDays: resolver.dayRange?.('CLIENT') ?? null,
+    clientDays,
+    serviceFilter: resolver.serviceFilter ?? false,
+    dailyRoles: [...(resolver.dailyRoles ?? resolver.recipientRoles)],
+    // Only the payment schedule exists for clients so far (plan 25 Part B adds the documents one).
+    clientRole: clientDays === null ? null : 'CLIENT_BILLING_CONTACTS',
+  };
+}
+
+/** What `assertRuleFields` needs from a resolver: its facts and its own day words. */
+export function supportsOf(
+  resolver: Parameters<typeof subjectFactsOf>[0] &
+    Pick<ReminderResolver, 'dayMessage'>,
+): RuleSupports {
+  const own = resolver.dayMessage?.bind(resolver);
+  return {
+    ...subjectFactsOf(resolver),
+    dayMessage: own,
   };
 }
 
@@ -141,10 +173,9 @@ function isPaymentTimings(timings: readonly ReminderTiming[]): boolean {
   return timings.includes('DAYS_AT_TIME') || timings.includes('DAILY');
 }
 
-function dayMessage(
-  kind: 'STAFF' | 'CLIENT',
-  subject: ReminderSubject | undefined,
-): string {
+function dayMessage(kind: 'STAFF' | 'CLIENT', supports: RuleSupports): string {
+  if (supports.dayMessage !== undefined) return supports.dayMessage(kind);
+  const subject = supports.subject;
   if (kind === 'CLIENT') return MSG_DAYS_OUT_CLIENT;
   return subject === 'PAYMENT_OVERDUE'
     ? MSG_DAYS_OUT_OVERDUE
@@ -192,7 +223,7 @@ export function assertRuleFields(
   ): void => {
     if (range === null) return;
     if (day < range.min || day > range.max) {
-      throw fieldError(field, dayMessage(kind, supports.subject));
+      throw fieldError(field, dayMessage(kind, supports));
     }
   };
 
@@ -278,7 +309,9 @@ export function assertRuleFields(
     if (supports.clientDays === undefined || supports.clientDays === null) {
       throw fieldError(
         'recipientRoles',
-        payment ? MSG_CLIENT_ELSEWHERE : MSG_ROLE_UNSUPPORTED,
+        payment && supports.serviceFilter !== true
+          ? MSG_CLIENT_ELSEWHERE
+          : MSG_ROLE_UNSUPPORTED,
       );
     }
     if (staffRoles.length > 0) {
@@ -292,6 +325,25 @@ export function assertRuleFields(
   }
   if (staffRoles.some((role) => !supports.recipientRoles.includes(role))) {
     throw fieldError('recipientRoles', MSG_ROLE_UNSUPPORTED);
+  }
+  // "Every day" is only for the roles the subject allows it for (plan 25, Q7).
+  if (
+    rule.timing === 'DAILY' &&
+    supports.dailyRoles !== undefined &&
+    staffRoles.some((role) => !supports.dailyRoles?.includes(role))
+  ) {
+    throw fieldError('recipientRoles', MSG_DAILY_ROLES);
+  }
+  // "Only for these services" belongs to the service subjects.
+  const only = rule.serviceIds ?? [];
+  if (only.length > 0 && supports.serviceFilter !== true) {
+    throw fieldError('serviceIds', MSG_NOT_USED);
+  }
+  if (
+    only.length > REMINDER_SERVICE_FILTER_MAX ||
+    new Set(only).size !== only.length
+  ) {
+    throw fieldError('serviceIds', MSG_SERVICE_UNKNOWN);
   }
 }
 
@@ -318,7 +370,7 @@ export function isSameReminder(
     | 'offsetDaysList'
     | 'channels'
     | 'recipientRoles'
-  >,
+  > & { serviceIds?: readonly string[] | undefined },
   b: typeof a,
 ): boolean {
   return (
@@ -328,6 +380,7 @@ export function isSameReminder(
     a.minutesBefore === b.minutesBefore &&
     sameSet(a.offsetDaysList, b.offsetDaysList) &&
     sameSet(a.channels, b.channels) &&
-    sameSet(a.recipientRoles, b.recipientRoles)
+    sameSet(a.recipientRoles, b.recipientRoles) &&
+    sameSet(a.serviceIds ?? [], b.serviceIds ?? [])
   );
 }

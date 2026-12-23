@@ -6,6 +6,7 @@ import { ChoiceButtons } from "@/components/common/ChoiceButtons";
 import { OptionSelect } from "@/components/common/OptionSelect";
 import { ScrollDialogContent } from "@/components/common/ScrollDialogContent";
 import { ReminderDaysField } from "@/components/settings/reminders/ReminderDaysField";
+import { ServiceFilterField } from "@/components/settings/reminders/ServiceFilterField";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -26,14 +27,16 @@ import {
   DEFAULT_MINUTES_BEFORE,
   DEFAULT_SEND_TIME,
   MINUTE_OPTIONS,
+  dailyAllowedFor,
   factsFor,
-  isPaymentSubject,
+  isServiceSubject,
+  reminderRoleLabel,
+  usesDayList,
   whenChanges,
   whenFields,
   whenFromRule,
   type PaymentWhen,
   REMINDER_CHANNEL_LABEL,
-  REMINDER_ROLE_LABEL,
   REMINDER_SUBJECT_FACTS,
   REMINDER_SUBJECT_LABEL,
   REMINDER_TIMING_LABEL,
@@ -71,11 +74,20 @@ type Values = {
   inApp: boolean;
   email: boolean;
   grouped: boolean;
-  /** Payment reminders only: specific days or every day. Its time is `time`. */
+  /** Payment and service reminders: specific days or every day. Its time is `time`. */
   when: PaymentWhen;
+  /** Service reminders only: the services it is limited to (empty: all). */
+  serviceIds: string[];
 };
 
-type FieldKey = "day" | "time" | "minutes" | "to" | "how" | "grouped";
+type FieldKey =
+  | "day"
+  | "time"
+  | "minutes"
+  | "services"
+  | "to"
+  | "how"
+  | "grouped";
 type Errors = Partial<Record<FieldKey, string>>;
 
 /** The roles a reminder can go to, in display order. */
@@ -83,7 +95,7 @@ function roleOptions(
   subject: ReminderSubject,
   facts: ReminderSubjectFacts,
 ): ReminderRecipientRole[] {
-  if (isPaymentSubject(subject)) {
+  if (usesDayList(subject)) {
     return facts.recipientRoles.filter((role) => role !== "CLIENT_BILLING_CONTACTS");
   }
   return [REMINDER_SUBJECT_FACTS[subject].primaryRole, "REPORTING_MANAGER"];
@@ -95,9 +107,10 @@ function startValues(
 ): Values {
   const local = REMINDER_SUBJECT_FACTS[subject];
   if (!rule) {
-    const due = subject === "PAYMENT_DUE";
+    const service = isServiceSubject(subject);
+    const due = subject === "PAYMENT_DUE" || subject === "SERVICE_DUE";
     return {
-      timing: isPaymentSubject(subject) ? "DAYS_AT_TIME" : "DAY_AT_TIME",
+      timing: usesDayList(subject) ? "DAYS_AT_TIME" : "DAY_AT_TIME",
       offset: String(local.defaultOffsetDays),
       time: DEFAULT_SEND_TIME,
       minutes: String(DEFAULT_MINUTES_BEFORE),
@@ -107,10 +120,11 @@ function startValues(
       grouped: true,
       when: {
         timing: "DAYS_AT_TIME",
-        days: [due ? 0 : 3],
+        days: [due ? 0 : service ? 1 : 3],
         start: due ? -3 : 1,
         time: DEFAULT_SEND_TIME,
       },
+      serviceIds: [],
     };
   }
   const when = whenFromRule(rule, DEFAULT_SEND_TIME);
@@ -124,6 +138,7 @@ function startValues(
     email: rule.channels.includes("EMAIL"),
     grouped: rule.grouped,
     when,
+    serviceIds: rule.serviceIds,
   };
 }
 
@@ -174,7 +189,10 @@ function changesFor(
   options: readonly ReminderRecipientRole[],
 ) {
   const changes: Omit<UpdateReminderRuleRequest, "id" | "version"> = {};
-  if (isPaymentSubject(rule.subject)) {
+  if (isServiceSubject(rule.subject) && !sameSet(values.serviceIds, rule.serviceIds)) {
+    changes.serviceIds = values.serviceIds;
+  }
+  if (usesDayList(rule.subject)) {
     Object.assign(changes, whenChanges(rule, whenOf(values)));
     if (values.grouped !== rule.grouped) changes.grouped = values.grouped;
   } else {
@@ -219,6 +237,7 @@ const SERVER_FIELD: Record<string, FieldKey> = {
   sendTime: "time",
   minutesBefore: "minutes",
   recipientRoles: "to",
+  serviceIds: "services",
   channels: "how",
   grouped: "grouped",
 };
@@ -238,10 +257,11 @@ function ReminderForm({
 }) {
   const uid = useId();
   const facts = REMINDER_SUBJECT_FACTS[subject];
-  const payment = isPaymentSubject(subject);
+  const payment = usesDayList(subject);
   const { data: serverFacts } = useListReminderRuleSubjectsQuery();
   const subjectFacts = factsFor(subject, serverFacts);
   const options = roleOptions(subject, subjectFacts);
+  const withServiceFilter = subjectFacts.serviceFilter;
   const [create] = useCreateReminderRuleMutation();
   const [update] = useUpdateReminderRuleMutation();
   const [values, setValues] = useState<Values>(() => startValues(rule, subject));
@@ -279,7 +299,7 @@ function ReminderForm({
   }
 
   function focusFirst(found: Errors) {
-    const first = (["day", "time", "minutes", "to", "how"] as const).find(
+    const first = (["day", "time", "minutes", "services", "to", "how"] as const).find(
       (key) => found[key],
     );
     if (first)
@@ -316,6 +336,7 @@ function ReminderForm({
           ...timingFields(values, payment),
           channels: channelsOf(values),
           recipientRoles: rolesOf(values, options),
+          ...(withServiceFilter ? { serviceIds: values.serviceIds } : {}),
         };
         await create(body).unwrap();
         toast.success("Reminder added");
@@ -380,6 +401,11 @@ function ReminderForm({
               disabled={pending}
               error={errors.day}
               endsOnDueDay={subject === "PAYMENT_DUE"}
+              subject={subject}
+              dailyAllowed={dailyAllowedFor(
+                subjectFacts,
+                rolesOf(values, options),
+              )}
               onChange={changeWhen}
             />
           </FieldSet>
@@ -395,6 +421,15 @@ function ReminderForm({
             />
             {errorText("time")}
           </div>
+          {withServiceFilter ? (
+            <ServiceFilterField
+              id={`${uid}-services`}
+              value={values.serviceIds}
+              disabled={pending}
+              error={errors.services}
+              onChange={(serviceIds) => change({ serviceIds }, ["services"])}
+            />
+          ) : null}
         </div>
       ) : null}
 
@@ -475,19 +510,28 @@ function ReminderForm({
                 checked={values.roles.includes(role)}
                 disabled={pending}
                 {...invalid("to")}
-                onCheckedChange={(on) =>
-                  change(
-                    {
-                      roles: on
-                        ? [...values.roles, role]
-                        : values.roles.filter((r) => r !== role),
-                    },
-                    ["to"],
-                  )
-                }
+                onCheckedChange={(on) => {
+                  const roles = on
+                    ? [...values.roles, role]
+                    : values.roles.filter((r) => r !== role);
+                  // "Every day" is not offered to every person: fall back to specific days.
+                  const fallback =
+                    payment &&
+                    values.when.timing === "DAILY" &&
+                    !dailyAllowedFor(subjectFacts, rolesOf({ ...values, roles }, options))
+                      ? {
+                          when: {
+                            ...values.when,
+                            timing: "DAYS_AT_TIME" as const,
+                            days: [values.when.start],
+                          },
+                        }
+                      : {};
+                  change({ roles, ...fallback }, ["to", "day"]);
+                }}
               />
               <Label htmlFor={index === 0 ? `${uid}-to` : `${uid}-to-${role}`}>
-                {REMINDER_ROLE_LABEL[role]}
+                {reminderRoleLabel(subject, role)}
               </Label>
             </div>
           ))}

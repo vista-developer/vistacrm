@@ -236,7 +236,13 @@ export const REMINDER_DIGEST_LINES = 5;
 export const REMINDER_EMAIL_LINES = 20;
 export const REMINDER_LAST_ERROR_MAX_LENGTH = 200;
 /** Payment reminders and automatic later-period proformas (plan 23, 5.15). */
-export const PAYMENT_REMINDER_LAST_DAY = 30;
+export const REMINDER_LAST_DAY = 30;
+/** Alias kept so payment code does not move (plan 25, 5.18). */
+export const PAYMENT_REMINDER_LAST_DAY = REMINDER_LAST_DAY;
+/** "Only for these services" on a rule (plan 25, 5.18). */
+export const REMINDER_SERVICE_FILTER_MAX = 20;
+/** Service work reminded: due date within this many days of today (plan 25, 5.2). */
+export const SERVICE_REMINDER_WINDOW_DAYS = 31;
 export const REMINDER_DAYS_LIST_MAX = 10;
 export const REMINDER_CLIENT_CONTACTS_MAX = 10;
 export const REMINDER_ADMINS_MAX = 50;

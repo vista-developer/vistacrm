@@ -200,6 +200,7 @@ function stored(id: string, fields: RuleFields, version = 1): StoredRule {
     createdById: null,
     updatedAt: new Date('2026-12-18T00:00:00.000Z'),
     ...fields,
+    serviceIds: fields.serviceIds ?? [],
   };
 }
 

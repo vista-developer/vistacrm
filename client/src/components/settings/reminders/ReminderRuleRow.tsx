@@ -2,6 +2,7 @@
 
 import { HugeiconsIcon } from "@hugeicons/react";
 import { MoreHorizontalIcon } from "@hugeicons/core-free-icons";
+import { skipToken } from "@reduxjs/toolkit/query";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -11,8 +12,10 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Switch } from "@/components/ui/switch";
+import { usePermission } from "@/hooks/usePermission";
 import { describeAudience, describeRule } from "@/lib/reminders";
 import { cn } from "@/lib/utils";
+import { useListServicesQuery } from "@/store/api/catalogApi";
 import type { ReminderRuleItem } from "@/types";
 
 /** One reminder: what it says, who gets it, a switch and the Edit and Delete menu. */
@@ -33,6 +36,15 @@ export function ReminderRuleRow({
   editLabel?: string;
 }) {
   const text = describeRule(rule);
+  // Names of the services the rule is limited to; only people who may read the catalog get them.
+  const canReadCatalog = usePermission("CATALOG", "view");
+  const limited = rule.serviceIds.length > 0;
+  const { data: catalog } = useListServicesQuery(
+    canReadCatalog && limited ? undefined : skipToken,
+  );
+  const serviceNames = catalog
+    ? new Map(catalog.items.map((service) => [service.id, service.name]))
+    : undefined;
   const showMenu = rule.actions.edit || rule.actions.delete;
   return (
     <li className="flex items-center gap-3 py-3 first:pt-0">
@@ -45,7 +57,7 @@ export function ReminderRuleRow({
         >
           {text}
         </p>
-        <p className="text-sm text-muted-foreground">{describeAudience(rule)}</p>
+        <p className="text-sm text-muted-foreground">{describeAudience(rule, serviceNames)}</p>
       </div>
       <Switch
         checked={rule.isActive}

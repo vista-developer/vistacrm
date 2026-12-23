@@ -259,8 +259,8 @@ export function ClientServiceSheet({
           if (!next) onClose();
         }}
       >
-        <SheetContent className="w-full sm:max-w-lg">
-          <SheetHeader>
+        <SheetContent className="w-full data-[side=right]:w-full data-[side=right]:sm:max-w-xl motion-reduce:transition-none motion-reduce:duration-0">
+          <SheetHeader className="pe-12">
             <SheetTitle>{data ? data.service.name : "Service"}</SheetTitle>
             <SheetDescription>
               {data

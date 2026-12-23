@@ -164,12 +164,16 @@ export class UsersService {
   }
 
   /**
-   * For the system (plan 23, 5.1): the active users whose role sees all
-   * billing in the company (Billing view with Company scope, Super Admin
-   * included), at most `limit`, ordered by id. No scope: the caller checks
-   * each person again at send time with `recipientFor`.
+   * For the system (plan 23, 5.1; plan 25, 5.2): the active users whose role
+   * sees all of one module in the company (that module's view with Company
+   * scope, Super Admin included), at most `limit`, ordered by id. No scope:
+   * the caller checks each person again at send time with `recipientFor`.
    */
-  async billingAdminIds(companyId: string, limit: number): Promise<string[]> {
+  async moduleAdminIds(
+    companyId: string,
+    module: PermissionModule,
+    limit: number,
+  ): Promise<string[]> {
     const rows = await this.prisma.user.findMany({
       where: {
         companyId,
@@ -181,7 +185,7 @@ export class UsersService {
             {
               permissions: {
                 some: {
-                  module: PermissionModule.BILLING,
+                  module,
                   canView: true,
                   scope: PermissionScope.COMPANY,
                 },
@@ -195,6 +199,11 @@ export class UsersService {
       select: { id: true },
     });
     return rows.map((row) => row.id);
+  }
+
+  /** Payment reminders' admins: everyone who sees all billing (plan 23, 5.1). */
+  billingAdminIds(companyId: string, limit: number): Promise<string[]> {
+    return this.moduleAdminIds(companyId, PermissionModule.BILLING, limit);
   }
 
   // --- reads ---------------------------------------------------------------

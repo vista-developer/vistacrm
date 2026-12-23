@@ -57,6 +57,7 @@ const RULE_SELECT = {
   recipientRoles: true,
   grouped: true,
   isActive: true,
+  serviceIds: true,
 } satisfies Prisma.ReminderRuleSelect;
 
 /** Tests and one-off scripts never start the timer. */
@@ -246,6 +247,7 @@ export class ReminderDispatcherService
           followUpId: true,
           quotationId: true,
           billingCycleId: true,
+          serviceCycleId: true,
           recipientId: true,
           contactId: true,
           channel: true,
@@ -257,12 +259,19 @@ export class ReminderDispatcherService
         },
       });
       return rows.map(
-        ({ followUpId, quotationId, billingCycleId, ...row }): TakenEvent => ({
+        ({
+          followUpId,
+          quotationId,
+          billingCycleId,
+          serviceCycleId,
+          ...row
+        }): TakenEvent => ({
           ...row,
           subjectId: subjectIdOf(row.subject, {
             followUpId,
             quotationId,
             billingCycleId,
+            serviceCycleId,
           }),
         }),
       );

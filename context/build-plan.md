@@ -183,11 +183,15 @@ Implementation order: Database schema → Auth → Roles & permissions → Users
 
 ### 24 Client Services & Service Cycles
 - Assign services to clients, generate cycles, `/services` board, status workflow
-- [~] In progress
+- Part A (services, work, board and Services tab) and Part B (files on a piece of work) are built and committed (`597e2f7`, `db70903`). Part B's files are the fifth files home, with delete needing CLIENT_SERVICES Delete.
+- [x] Done (developer decision, 2026-12-23: the developer tested part of it in the browser, found it working, and asked for it to be marked tested; this was not a full run of the plan's manual test). Not verified: the seed has not been run, so catalog services keep a 0-day due rule until it is run or they are edited; the hourly job on two servers at once; a future end date taking effect on a later day; concurrent upload against end or a frequency change. Records: `progress-tracker.md` (2026-12-23 entries for Parts A and B, and the 2026-12-23 follow-up). Plan: `context/plans/24-client-services-and-service-cycles.md`.
 
 ### 25 Service Reminders
 - `SERVICE_DUE` / `SERVICE_OVERDUE` with escalation per rules; document-request reminder to client
-- [ ] Done
+- Plan: `context/plans/25-service-reminders.md`. The developer answered all 16 questions "all as recommended" (2026-12-23). The eleven Plan 25 rows were added to the `CLAUDE.md` Known-conflicts table by the orchestrator.
+- Part A (staff reminders for service work: `SERVICE_DUE` / `SERVICE_OVERDUE`, "Only for" per rule) is built (2026-12-23). Server `tsc`, eslint, build check and `npm test` (2,048 passing) and client `tsc`, lint and `npm run build` are reported clean; a rolled-back scenario on the dev DB and one reviewer pass (no blockers, three should-fix fixed) are recorded. Not committed. The developer has not yet tested Part A in a browser.
+- Part B (document requests to clients) is not built. It starts after the developer has seen Part A.
+- [~] In progress. Stays `[~]` until Part A is tested by the developer and Part B is done. Records: `progress-tracker.md` (2026-12-23, Feature 25 Part A).
 
 ---
 

@@ -877,7 +877,7 @@ Last updated: 2026-12-15
 | Feedback | Loading: 6 `Skeleton h-10` rows with `aria-busy` and `aria-label="Loading company"`; load error in `Alert variant="destructive"`; field errors `FieldError role="alert"` with ids; `DuplicateWarning` under name, website and TRN |
 | Accent | None |
 
-**Pattern notes:** Right-side sheet for create and edit (developer decision, 2026-12-14/15). Width override is the only change to the shadcn sheet; do not edit `components/ui`. It stays mounted and is driven by `open`, with `useExitableDialog` (`session` keys the form so it starts fresh each time). Edit waits for data fetched after `openedAt` (latched, so a refetch never resets the open form). Core fields are first, optional details are under "More details". Edit sends only the changed fields (PATCH). Create navigates to the detail page; edit closes with a toast.
+**Pattern notes:** Right-side sheet for create and edit (developer decision, 2026-12-14/15). Width override is the only change to the shadcn sheet; do not edit `components/ui`. A wider right-side sheet must put its width on `data-[side=right]:` classes (as `LeadFormSheet` and `OnboardingWizard` do), because the base sheet's own right-side rules outrank a plain `sm:max-w-*`; the header needs `pe-12` to clear the close button. It stays mounted and is driven by `open`, with `useExitableDialog` (`session` keys the form so it starts fresh each time). Edit waits for data fetched after `openedAt` (latched, so a refetch never resets the open form). Core fields are first, optional details are under "More details". Edit sends only the changed fields (PATCH). Create navigates to the detail page; edit closes with a toast.
 
 ### useExitableDialog
 
@@ -4017,11 +4017,11 @@ Last updated: 2026-12-22
 ### BillingCycleSheet
 
 Files: `client/src/components/billing/BillingCycleSheet.tsx`
-Last updated: 2026-12-22
+Last updated: 2026-12-23
 
 | Property | Class / primitive |
 | --- | --- |
-| Background / border / radius | shadcn `Sheet` content `w-full sm:max-w-lg` |
+| Background / border / radius | shadcn `Sheet` content `w-full data-[side=right]:w-full data-[side=right]:sm:max-w-xl`; header `pe-12` (clears the close button) |
 | Primary text | Title: the period (`periodText`); description: the client name |
 | Secondary text | `Detail` labels; "Client waiting for first payment" `text-xs text-muted-foreground`; "paid" under the still-to-pay figure |
 | Spacing | Body `grid gap-5 overflow-y-auto p-4 pt-0`; details `grid-cols-2 gap-x-6 gap-y-3` |
@@ -4136,19 +4136,36 @@ Last updated: 2026-12-22
 ### ReminderDaysField
 
 Files: `client/src/components/settings/reminders/ReminderDaysField.tsx`
-Last updated: 2026-12-22
+Last updated: 2026-12-23
 
 | Property | Class / primitive |
 | --- | --- |
 | Background / border / radius | Form field inside a settings row (classes not re-read for this entry) |
 | Primary text | Field label |
-| Secondary text | Hint text |
+| Secondary text | Hint text; for service rules the wording reads "7 and 3 days before, and on the due day" |
 | Spacing | None recorded |
-| Interactive states | Day picker for the payment reminder rules; the list of days is sent as `offsetDaysList` |
-| Feedback | Out-of-range days are refused by the server (400, for example day 31) |
+| Interactive states | Day picker for the payment rules (sent as `offsetDaysList`) and for the service rules (days before the due date, plus the due day). Props `subject` and `dailyAllowed` (new 2026-12-23): `subject` picks the wording, `dailyAllowed` gates the "Every day" option |
+| Feedback | Invalid days are refused by the server (400; for example day 31 on a payment rule) |
 | Accent | None |
 
-**Pattern notes:** Used for the payment rules' days in Settings > Reminders. Built from the feature 23 record; check the file before copying its classes.
+**Pattern notes:** Used for the payment rules' days and the service rules' days in Settings > Reminders. Built from the feature 23 record; check the file before copying its classes. The "Every day…" hint is service-specific text inside this shared field (a reviewer nit, left open for a later pass). Do not copy the hint into another subject.
+
+### ServiceFilterField
+
+Files: `client/src/components/settings/reminders/ServiceFilterField.tsx`
+Last updated: 2026-12-23
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Trigger from `MultiFilterSelect` (outline button, see that entry) |
+| Primary text | Field label "Only for"; trigger text from `MultiFilterSelect` |
+| Secondary text | Read-only text listing the chosen services when the viewer lacks `CATALOG.view` |
+| Spacing | Inside a settings row, as the other reminder fields |
+| Interactive states | Multi-select over catalog services, at most 20 (`max`). Without `CATALOG.view` the field is read-only text and the viewer cannot change it |
+| Feedback | The limit note from `MultiFilterSelect` at 20 chosen services |
+| Accent | None |
+
+**Pattern notes:** The "Only for" field of a service reminder rule (Settings > Reminders). It wraps `MultiFilterSelect` over the catalog services and sends the chosen ids as the rule's `serviceIds`. Do not rebuild the option handling here; change `MultiFilterSelect` if the list behaviour must change. Archived catalog services are accepted in this field (a departure from plan 25, as built).
 
 ### ClientReminderDialog
 

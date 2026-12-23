@@ -13,7 +13,7 @@ import {
   type PaymentWhen,
 } from "@/lib/reminders";
 import { cn } from "@/lib/utils";
-import type { ReminderTiming } from "@/types";
+import type { ReminderSubject, ReminderTiming } from "@/types";
 
 const MODES = ["DAYS_AT_TIME", "DAILY"] as const;
 
@@ -33,6 +33,8 @@ export function ReminderDaysField({
   disabled,
   error,
   endsOnDueDay,
+  subject,
+  dailyAllowed = true,
 }: {
   id: string;
   value: PaymentWhen;
@@ -45,15 +47,26 @@ export function ReminderDaysField({
   error?: string;
   /** Payments due (staff): "every day" ends on the due day, not when paid. */
   endsOnDueDay?: boolean;
+  /** The kind of reminder, for its day lists and words (service work differs from payments). */
+  subject?: ReminderSubject;
+  /** False when a chosen recipient cannot get "Every day": the choice is not offered. */
+  dailyAllowed?: boolean;
 }) {
-  const modes = MODES.filter((mode) => timings.includes(mode));
+  const bothTimings = MODES.every((mode) => timings.includes(mode));
+  const modes = MODES.filter(
+    (mode) => timings.includes(mode) && (dailyAllowed || mode !== "DAILY"),
+  );
   const showModes = modes.length > 1;
-  const daily = value.timing === "DAILY";
-  const choices = paymentDayChoices(range, [...value.days, value.start]);
+  const dailyBlocked = bothTimings && !dailyAllowed;
+  const daily = value.timing === "DAILY" && dailyAllowed;
+  const choices = paymentDayChoices(range, [...value.days, value.start], subject);
   const errorId = `${id}-error`;
-  const hint = endsOnDueDay
+  const toDueDay = endsOnDueDay || subject === "SERVICE_DUE";
+  const hint = toDueDay
     ? "Every working day up to the due day"
-    : `Every working day until it is paid, at most ${range.max} days late`;
+    : subject === "SERVICE_OVERDUE"
+      ? `Every working day until the work is done or skipped, at most ${range.max} days late`
+      : `Every working day until it is paid, at most ${range.max} days late`;
 
   function toggle(day: number) {
     const has = value.days.includes(day);
@@ -85,6 +98,11 @@ export function ReminderDaysField({
             })
           }
         />
+      ) : null}
+      {dailyBlocked ? (
+        <p className="text-sm text-muted-foreground">
+          Every day can go to the person doing the work and their manager.
+        </p>
       ) : null}
 
       {daily ? (

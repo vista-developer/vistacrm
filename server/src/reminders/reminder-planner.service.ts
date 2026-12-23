@@ -48,6 +48,7 @@ const RULE_SELECT = {
   recipientRoles: true,
   grouped: true,
   isActive: true,
+  serviceIds: true,
 } satisfies Prisma.ReminderRuleSelect;
 
 /**

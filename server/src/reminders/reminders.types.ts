@@ -27,6 +27,8 @@ export type ReminderRuleItem = {
   recipientRoles: ReminderRecipientRole[];
   grouped: boolean;
   isActive: boolean;
+  /** Service subjects: the catalog services the rule is for. Empty = every service. */
+  serviceIds: string[];
   /** The one schedule for the client's contacts (plan 23). */
   isClientSchedule: boolean;
   /** `createdById` is null. */
