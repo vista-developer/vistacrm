@@ -1,8 +1,9 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { AccountArchiveGuardRegistry } from '../accounts/account-archive-guard.registry';
+import { EngagementLookupRegistry } from '../client-services/engagement-lookup.registry';
 import { DealCloseGuardRegistry } from '../deals/deal-close-guard.registry';
 import { Prisma } from '../generated/prisma/client';
-import { toDate } from '../sales-documents/dates';
+import { dateOnly, toDate } from '../sales-documents/dates';
 import { FirstCycleRegistry } from '../sales-documents/first-cycle.registry';
 
 export const MSG_DEAL_HAS_SETUP =
@@ -22,6 +23,7 @@ export class EngagementGuardsService implements OnModuleInit {
     private readonly dealGuards: DealCloseGuardRegistry,
     private readonly accountGuards: AccountArchiveGuardRegistry,
     private readonly firstCycles: FirstCycleRegistry,
+    private readonly engagementLookup: EngagementLookupRegistry,
   ) {}
 
   onModuleInit(): void {
@@ -60,6 +62,27 @@ export class EngagementGuardsService implements OnModuleInit {
           select: { id: true },
         });
         return found === null ? null : MSG_COMPANY_IS_CLIENT;
+      },
+    });
+    // Plan 24, 5.8: client services find a client's active setup through this port.
+    this.engagementLookup.register({
+      activeForAccountWithin: async (tx, companyId, accountId) => {
+        const [row] = await tx.$queryRaw<
+          { id: string; endDate: Date | null }[]
+        >`
+          SELECT "id"::text AS "id", "endDate" FROM "Engagement"
+          WHERE "companyId" = ${companyId}::uuid
+            AND "accountId" = ${accountId}::uuid
+            AND "status" = 'ACTIVE'
+          ORDER BY "createdAt" DESC, "id"
+          LIMIT 1
+          FOR SHARE`;
+        return row === undefined
+          ? null
+          : {
+              engagementId: row.id,
+              endDate: row.endDate === null ? null : dateOnly(row.endDate),
+            };
       },
     });
     this.firstCycles.register({

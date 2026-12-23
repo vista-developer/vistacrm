@@ -457,9 +457,10 @@ export class UsersService {
     newOwnerId: string,
     modules: readonly PermissionModule[],
     field = 'newOwnerId',
+    message = MSG_ASSIGNEE_INVALID,
   ): Promise<void> {
     if (!modules.every((module) => isInScope(user, module, newOwnerId))) {
-      throw fieldError(field, MSG_ASSIGNEE_INVALID);
+      throw fieldError(field, message);
     }
     const [assignee] = await tx.$queryRaw<{ companyRoleId: string }[]>`
       SELECT "companyRoleId" FROM "User"
@@ -476,7 +477,7 @@ export class UsersService {
         ['view', 'edit'],
       ))
     ) {
-      throw fieldError(field, MSG_ASSIGNEE_INVALID);
+      throw fieldError(field, message);
     }
   }
 

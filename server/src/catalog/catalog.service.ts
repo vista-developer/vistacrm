@@ -124,6 +124,8 @@ const SERVICE_SELECT = {
   code: true,
   description: true,
   defaultFrequency: true,
+  dueMonthsAfter: true,
+  dueDaysAfter: true,
   archivedAt: true,
   version: true,
   updatedAt: true,
@@ -502,6 +504,25 @@ export class CatalogService {
     }
   }
 
+  /**
+   * Adding a service to an active client (plan 24, 5.8): share-locks the
+   * service so it cannot be archived meanwhile; 400 on `serviceId` when it is
+   * gone or archived.
+   */
+  async lockServiceForAdd(
+    tx: Pick<Db, '$queryRaw'>,
+    companyId: string,
+    serviceId: string,
+  ): Promise<void> {
+    const [row] = await tx.$queryRaw<{ archivedAt: Date | null }[]>`
+      SELECT "archivedAt" FROM "Service"
+      WHERE "id" = ${serviceId}::uuid AND "companyId" = ${companyId}::uuid
+      FOR SHARE`;
+    if (row === undefined || row.archivedAt !== null) {
+      throw fieldError('serviceId', 'This service is no longer offered');
+    }
+  }
+
   /** Names for the services of a setup, one query. */
   async serviceNames(
     db: Pick<Db, 'service'>,
@@ -688,6 +709,8 @@ export class CatalogService {
             code: dto.code ?? null,
             description: dto.description ?? null,
             defaultFrequency: dto.defaultFrequency,
+            dueMonthsAfter: dto.dueMonthsAfter ?? 0,
+            dueDaysAfter: dto.dueDaysAfter ?? 0,
             position: (last._max.position ?? -1) + 1,
             createdById: user.id,
             prices: {
@@ -793,6 +816,20 @@ export class CatalogService {
           data.defaultFrequency = dto.defaultFrequency;
           before.defaultFrequency = existing.defaultFrequency;
           after.defaultFrequency = dto.defaultFrequency;
+        }
+        // Plan 24: the due rule is kept as a pair in the audit row.
+        const months = dto.dueMonthsAfter ?? existing.dueMonthsAfter;
+        const days = dto.dueDaysAfter ?? existing.dueDaysAfter;
+        if (
+          months !== existing.dueMonthsAfter ||
+          days !== existing.dueDaysAfter
+        ) {
+          data.dueMonthsAfter = months;
+          data.dueDaysAfter = days;
+          before.dueMonthsAfter = existing.dueMonthsAfter;
+          before.dueDaysAfter = existing.dueDaysAfter;
+          after.dueMonthsAfter = months;
+          after.dueDaysAfter = days;
         }
         const pricesChanged = hasPriceChanges(diff);
         if (pricesChanged) {
@@ -1600,6 +1637,8 @@ export class CatalogService {
       code: row.code,
       description: row.description,
       defaultFrequency: row.defaultFrequency,
+      dueMonthsAfter: row.dueMonthsAfter,
+      dueDaysAfter: row.dueDaysAfter,
       prices: priceValues(toStoredPrices(row.prices)),
     };
   }
@@ -1768,6 +1807,8 @@ export class CatalogService {
         code: row.code,
         description: row.description,
         defaultFrequency: row.defaultFrequency,
+        dueMonthsAfter: row.dueMonthsAfter,
+        dueDaysAfter: row.dueDaysAfter,
         currency: this.currencyOf(row.prices, ctx),
         prices: this.toPrices(toStoredPrices(row.prices), ctx),
         archivedAt: row.archivedAt?.toISOString() ?? null,

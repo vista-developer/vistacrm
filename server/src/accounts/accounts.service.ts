@@ -953,6 +953,7 @@ export class AccountsService implements OwnedRecords, RecordAccess {
             followUps: true,
             engagements: true,
             clientServices: true,
+            serviceCycles: true,
           },
         },
       },
@@ -978,7 +979,8 @@ export class AccountsService implements OwnedRecords, RecordAccess {
         counts.attachments > 0 ||
         counts.followUps > 0 ||
         counts.engagements > 0 ||
-        counts.clientServices > 0,
+        counts.clientServices > 0 ||
+        counts.serviceCycles > 0,
     };
   }
 

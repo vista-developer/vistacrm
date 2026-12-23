@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { AccountsService } from '../accounts/accounts.service';
 import { AuditService } from '../audit/audit.service';
+import { ClientServicesService } from '../client-services/client-services.service';
 import { DealsService } from '../deals/deals.service';
 import type { Prisma } from '../generated/prisma/client';
 
@@ -22,6 +23,7 @@ export class ActivationService {
     private readonly audit: AuditService,
     private readonly accounts: AccountsService,
     private readonly deals: DealsService,
+    private readonly clientServices: ClientServicesService,
   ) {}
 
   /** True when this call activated the engagement. */
@@ -58,6 +60,8 @@ export class ActivationService {
       actor.id,
       engagement.dealId,
     );
+    // The services chosen at setup start with the money (plan 24, 5.4); work is made after the commit.
+    await this.clientServices.startWithin(tx, actor.companyId, engagementId);
     await this.audit.record(tx, actor, [
       {
         action: 'engagement.activated',

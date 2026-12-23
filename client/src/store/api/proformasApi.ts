@@ -87,6 +87,8 @@ const AFTER_MARK = [
   "DealStageHistory",
   "Account",
   "Dashboard",
+  "ClientService",
+  "ServiceCycle",
   { type: "Payment", id: "WAITING" },
 ] as const;
 

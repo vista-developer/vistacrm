@@ -90,9 +90,13 @@ describe('audit values', () => {
                     ? 'QUOTATION_TEMPLATE'
                     : prefix === 'BRANDIMAGE'
                       ? 'BRAND_IMAGE'
-                      : prefix === 'TAXINVOICE'
-                        ? 'TAX_INVOICE'
-                        : prefix;
+                      : prefix === 'CLIENTSERVICE'
+                        ? 'CLIENT_SERVICE'
+                        : prefix === 'SERVICECYCLE'
+                          ? 'SERVICE_CYCLE'
+                          : prefix === 'TAXINVOICE'
+                            ? 'TAX_INVOICE'
+                            : prefix;
       expect(ACTION_ENTITY[action]).toBe(entity);
     }
     expect(
@@ -864,6 +868,8 @@ describe('catalog audit (plan 18)', () => {
     code: 'VAT-Q',
     description: null,
     defaultFrequency: 'QUARTERLY',
+    dueMonthsAfter: 0,
+    dueDaysAfter: 28,
     prices,
   };
 

@@ -135,7 +135,9 @@ const SALES: Record<PermissionModule, PermissionDefault> = {
   QUOTATIONS: p('OWN', 'V C E Se'),
   PROFORMAS: p('OWN', 'V C E Se'),
   BILLING: p('OWN', 'V'),
-  CLIENT_SERVICES: p('OWN', 'V'),
+  // Salespeople also do the accounting and tax work (developer decision, 2026-12-23):
+  // they may work on services assigned to them, not reassign, add, pause or end.
+  CLIENT_SERVICES: p('OWN', 'V E'),
   CATALOG: p('COMPANY', 'V'),
   REMINDERS: NONE,
   ACTIVITIES: p('OWN', 'V C E'),

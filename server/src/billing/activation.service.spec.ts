@@ -12,12 +12,16 @@ function build(updated: number) {
   const audit = { record: jest.fn(() => Promise.resolve()) };
   const accounts = { becomeClientWithin: jest.fn(() => Promise.resolve()) };
   const deals = { winByPaymentWithin: jest.fn(() => Promise.resolve(true)) };
+  const clientServices = {
+    startWithin: jest.fn(() => Promise.resolve(2)),
+  };
   const service = new ActivationService(
     audit as never,
     accounts as never,
     deals as never,
+    clientServices as never,
   );
-  return { tx, audit, accounts, deals, service };
+  return { tx, audit, accounts, deals, clientServices, service };
 }
 
 const actor = { companyId: 'c1', id: 'u1' };
@@ -46,6 +50,8 @@ describe('ActivationService', () => {
       'd1',
     );
     expect(h.audit.record).toHaveBeenCalledTimes(1);
+    expect(h.clientServices.startWithin).toHaveBeenCalledTimes(1);
+    expect(h.clientServices.startWithin).toHaveBeenCalledWith(h.tx, 'c1', 'e1');
   });
 
   it('writes nothing when the engagement is already active', async () => {
@@ -55,6 +61,7 @@ describe('ActivationService', () => {
     ).resolves.toBe(false);
     expect(h.accounts.becomeClientWithin).not.toHaveBeenCalled();
     expect(h.deals.winByPaymentWithin).not.toHaveBeenCalled();
+    expect(h.clientServices.startWithin).not.toHaveBeenCalled();
     expect(h.audit.record).not.toHaveBeenCalled();
   });
 });

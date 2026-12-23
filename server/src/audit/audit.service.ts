@@ -42,6 +42,30 @@ export type HistorySliceRow = {
   item: HistoryItem | null;
 };
 
+/** A stored row of a service work item's history, newest first. */
+export type WorkHistoryRow = {
+  id: string;
+  at: Date;
+  action: string;
+  actorId: string | null;
+  before: unknown;
+  after: unknown;
+};
+
+/** The actions that show in a piece of service work's History (plan 24, 5.14). */
+const WORK_HISTORY_ACTIONS = [
+  'servicecycle.status_changed',
+  'servicecycle.updated',
+  'servicecycle.assigned',
+  'servicecycle.due_changed',
+] as const;
+
+function idOf(payload: unknown, key: string): string | null {
+  if (typeof payload !== 'object' || payload === null) return null;
+  const value = (payload as Record<string, unknown>)[key];
+  return typeof value === 'string' ? value : null;
+}
+
 /** Keys that must never be stored, whatever the caller passes. */
 const FORBIDDEN_KEY = /pass|hash|token|secret|link|url/i;
 
@@ -244,6 +268,59 @@ export class AuditService {
           contactNames,
         )[0] ?? null,
     }));
+  }
+
+  /**
+   * The next `take` rows of one piece of service work's history after
+   * `cursor`, newest first (plan 24, 4.1), with the people they name. The
+   * caller has already loaded the work in the reader's scope.
+   */
+  async workHistory(
+    companyId: string,
+    entityId: string,
+    cursor: TimelineCursor | null,
+    take: number,
+  ): Promise<{ rows: WorkHistoryRow[]; users: Map<string, UserRef> }> {
+    const bound = afterCursor('H', cursor);
+    const rows = await this.prisma.auditLog.findMany({
+      where: {
+        companyId,
+        entity: 'SERVICE_CYCLE',
+        entityId,
+        action: { in: [...WORK_HISTORY_ACTIONS] },
+        ...(bound === null ? {} : this.boundWhere(bound)),
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+      take,
+      select: {
+        id: true,
+        action: true,
+        createdAt: true,
+        actorId: true,
+        before: true,
+        after: true,
+      },
+    });
+    const ids = new Set<string>();
+    for (const row of rows) {
+      if (row.actorId !== null) ids.add(row.actorId);
+      const from = idOf(row.before, 'assigneeId');
+      const to = idOf(row.after, 'assigneeId');
+      if (from !== null) ids.add(from);
+      if (to !== null) ids.add(to);
+    }
+    const users = await this.loadUsers(companyId, [...ids]);
+    return {
+      rows: rows.map((row) => ({
+        id: row.id,
+        at: row.createdAt,
+        action: row.action,
+        actorId: row.actorId,
+        before: row.before,
+        after: row.after,
+      })),
+      users,
+    };
   }
 
   private boundWhere(bound: CursorBound): Prisma.AuditLogWhereInput {

@@ -194,8 +194,7 @@ export class PaymentsService implements OnModuleInit {
       this.logger.log(
         `[payments:record] actor=${user.id} cycle=${cycleId} payment=${paymentId}`,
       );
-      if (result.activated)
-        void this.generator.generateFor(result.engagementId);
+      if (result.activated) this.generator.afterActivated(result.engagementId);
       return await this.cycles.detail(user, cycleId);
     } catch (error) {
       if (reserved !== null) {
@@ -565,7 +564,7 @@ export class PaymentsService implements OnModuleInit {
         }
       });
       if (activation.engagementId !== null) {
-        void this.generator.generateFor(activation.engagementId);
+        this.generator.afterActivated(activation.engagementId);
       }
       this.logger.log(
         `[payments:attach] actor=${user.id} payment=${paymentId}`,

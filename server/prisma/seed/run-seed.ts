@@ -11,7 +11,7 @@ import {
   DEFAULT_ROLE_CODE,
   PERMISSION_MODULES,
 } from './built-in-roles';
-import { seedServices } from './catalog';
+import { seedServices, seedServiceDueRules } from './catalog';
 import { seedLeadSources } from './lead-sources';
 import { seedPipeline } from './pipeline';
 import { seedQuotationTemplates } from './quotation-templates';
@@ -230,6 +230,7 @@ export async function runSeed(
       const pipeline = await seedPipeline(tx, companyId);
       const settings = await seedSettings(tx, companyId);
       const services = await seedServices(tx, companyId);
+      await seedServiceDueRules(tx, companyId);
       const reminderRules = await seedReminderRules(
         tx,
         companyId,

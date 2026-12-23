@@ -24,6 +24,9 @@ export type ServiceItem = {
   code: string | null;
   description: string | null;
   defaultFrequency: BillingInterval;
+  /** Work is due this long after its period ends (plan 24). */
+  dueMonthsAfter: number;
+  dueDaysAfter: number;
   /** Of its prices; the default currency when it has none. */
   currency: string;
   prices: CatalogPrice[];

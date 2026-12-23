@@ -7,6 +7,7 @@ export type StoredLayout = "list" | "board";
 /** Storage keys, one per page that has a list and a board. */
 export const LEADS_LAYOUT_KEY = "vista.leads.layout";
 export const DEALS_LAYOUT_KEY = "vista.deals.layout";
+export const SERVICES_LAYOUT_KEY = "vista.services.layout";
 
 const listeners = new Set<() => void>();
 

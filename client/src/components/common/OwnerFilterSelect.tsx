@@ -22,6 +22,7 @@ export function OwnerFilterSelect({
   nameOf,
   onToggle,
   onClear,
+  label = "Assigned to",
 }: {
   module: PermissionModule;
   selected: string[];
@@ -29,6 +30,8 @@ export function OwnerFilterSelect({
   nameOf: (id: string) => string;
   onToggle: (id: string, on: boolean, label: string) => void;
   onClear: () => void;
+  /** Visible label; "Assigned to" unless the page says it another way ("Who does it"). */
+  label?: string;
 }) {
   const [search, setSearch] = useState("");
   const debounced = useDebouncedValue(search.trim(), 300);
@@ -55,7 +58,7 @@ export function OwnerFilterSelect({
 
   return (
     <MultiFilterSelect
-      label="Assigned to"
+      label={label}
       allLabel="Anyone"
       options={options}
       selected={selected}

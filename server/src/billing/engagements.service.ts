@@ -78,6 +78,7 @@ const DEALS = PermissionModule.DEALS;
 const QUOTATIONS = PermissionModule.QUOTATIONS;
 const PROFORMAS = PermissionModule.PROFORMAS;
 const CONTACTS = PermissionModule.CONTACTS;
+const CLIENT_SERVICES = PermissionModule.CLIENT_SERVICES;
 
 const MSG_DEAL_NOT_FOUND = 'Deal not found';
 const MSG_NOT_FOUND = 'Client setup not found';
@@ -95,6 +96,7 @@ const MSG_EMPTY_UPDATE = 'Change at least one field';
 const MSG_BUSY = 'This is being changed right now. Try again';
 const MSG_CHANGED =
   'This setup was just changed by someone else. Reload and try again';
+const MSG_ASSIGNEE = 'Choose someone who works on client services';
 const MSG_LOAD_FAILED = 'Failed to load the client setup';
 const MSG_SAVE_FAILED = 'Failed to save the client setup';
 
@@ -397,7 +399,7 @@ export class EngagementsService {
         `[billing:create] actor=${user.id} deal=${dealId} engagement=${id} activated=${activated}`,
       );
       // A setup that money was waiting for is active now: its later periods are made.
-      if (activated) void this.generator.generateFor(id);
+      if (activated) this.generator.afterActivated(id);
       // Read after the commit: a long detail read must not hold the locks.
       return await this.detail(user, id);
     } catch (error) {
@@ -461,9 +463,9 @@ export class EngagementsService {
       services.map((item) => item.serviceId),
       [],
     );
-    await this.users.lockActiveForWork(
+    await this.lockAssignees(
       tx,
-      companyId,
+      user,
       services.flatMap((item) =>
         item.assigneeId === null ? [] : [item.assigneeId],
       ),
@@ -659,14 +661,20 @@ export class EngagementsService {
       const keptAssignee = new Map(
         current.map((item) => [item.serviceId, item.assigneeId]),
       );
-      await this.users.lockActiveForWork(
+      await this.lockAssignees(
         tx,
-        companyId,
+        user,
         wantedServices.flatMap((item) =>
           item.assigneeId === null ||
           keptAssignee.get(item.serviceId) === item.assigneeId
             ? []
             : [item.assigneeId],
+        ),
+        // Taking someone off a service is an assignment change too.
+        wantedServices.some(
+          (item) =>
+            item.assigneeId === null &&
+            (keptAssignee.get(item.serviceId) ?? null) !== null,
         ),
       );
     }
@@ -825,6 +833,34 @@ export class EngagementsService {
   }
 
   // --- helpers ---------------------------------------------------------------
+
+  /**
+   * Who does a service (plan 24, 4.1): needs CLIENT_SERVICES assign, and each
+   * person must be active, in the assigner's scope and in a role that can view
+   * and edit client services. 400 on `services` otherwise, one message.
+   */
+  private async lockAssignees(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    ids: readonly string[],
+    clearing = false,
+  ): Promise<void> {
+    const unique = [...new Set(ids)].sort();
+    if (unique.length === 0 && !clearing) return;
+    if (!hasPermission(user, CLIENT_SERVICES, 'assign')) {
+      throw fieldError('services', MSG_ASSIGNEE);
+    }
+    for (const id of unique) {
+      await this.users.lockAssignee(
+        tx,
+        user,
+        id,
+        [CLIENT_SERVICES],
+        'services',
+        MSG_ASSIGNEE,
+      );
+    }
+  }
 
   /** The deal, when the reader may open it under DEALS and its owner is in their BILLING scope. */
   private async readableDeal(

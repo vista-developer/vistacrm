@@ -5,6 +5,12 @@ import { toast } from "sonner";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { ArrowDown01Icon } from "@hugeicons/core-free-icons";
 import { CatalogPriceFields } from "@/components/catalog/CatalogPriceFields";
+import {
+  DUE_DAYS_MAX,
+  DUE_MONTHS_MAX,
+  DueRuleFields,
+  readDueNumber,
+} from "@/components/services/DueRuleFields";
 import { ChoiceButtons } from "@/components/common/ChoiceButtons";
 import { ScrollDialogContent } from "@/components/common/ScrollDialogContent";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -68,6 +74,8 @@ const API_FIELDS = [
   "defaultFrequency",
   "currency",
   "prices",
+  "dueMonthsAfter",
+  "dueDaysAfter",
 ] as const;
 
 type Values = {
@@ -77,7 +85,15 @@ type Values = {
   rows: PriceRows;
   code: string;
   description: string;
+  /** Typed text of the due rule: whole numbers. */
+  dueMonths: string;
+  dueDays: string;
 };
+
+/** The due rule as one comparable text, so "0" and "" count as the same. */
+function dueNumbers(v: Pick<Values, "dueMonths" | "dueDays">): string {
+  return `${readDueNumber(v.dueMonths, DUE_MONTHS_MAX)}/${readDueNumber(v.dueDays, DUE_DAYS_MAX)}`;
+}
 
 function toValues(service: ServiceItem | null): Values {
   return {
@@ -87,6 +103,8 @@ function toValues(service: ServiceItem | null): Values {
     rows: service ? rowsFromPrices(service.prices) : emptyPriceRows(),
     code: service?.code ?? "",
     description: service?.description ?? "",
+    dueMonths: String(service?.dueMonthsAfter ?? 0),
+    dueDays: String(service?.dueDaysAfter ?? 0),
   };
 }
 
@@ -181,7 +199,8 @@ function ServiceForm({
     values.currency !== base.currency ||
     pricesChanged ||
     values.code.trim() !== base.code ||
-    values.description.trim() !== base.description.trim();
+    values.description.trim() !== base.description.trim() ||
+    dueNumbers(values) !== dueNumbers(base);
   const notReady = values.currency === "";
 
   function setBusyState(next: boolean) {
@@ -207,6 +226,10 @@ function ServiceForm({
       })
     )
       found.prices = "Enter an amount like 1500 or 1500.50";
+    if (readDueNumber(values.dueMonths, DUE_MONTHS_MAX) === null)
+      found.dueMonthsAfter = `Enter 0 to ${DUE_MONTHS_MAX}`;
+    if (readDueNumber(values.dueDays, DUE_DAYS_MAX) === null)
+      found.dueDaysAfter = `Enter 0 to ${DUE_DAYS_MAX}`;
     return found;
   }
 
@@ -226,6 +249,8 @@ function ServiceForm({
       const name = values.name.trim();
       const code = values.code.trim().toUpperCase();
       const description = values.description.trim();
+      const dueMonthsNow = readDueNumber(values.dueMonths, DUE_MONTHS_MAX) ?? 0;
+      const dueDaysNow = readDueNumber(values.dueDays, DUE_DAYS_MAX) ?? 0;
       if (service) {
         const body: UpdateServiceRequest = { version: service.version };
         if (name !== base.name) body.name = name;
@@ -236,6 +261,10 @@ function ServiceForm({
         if (code !== base.code) body.code = code === "" ? null : code;
         if (description !== base.description.trim())
           body.description = description === "" ? null : description;
+        if (dueNumbers(values) !== dueNumbers(base)) {
+          body.dueMonthsAfter = dueMonthsNow;
+          body.dueDaysAfter = dueDaysNow;
+        }
         if (Object.keys(body).length === 1) {
           onClose();
           return;
@@ -251,6 +280,10 @@ function ServiceForm({
         };
         if (code !== "") body.code = code;
         if (description !== "") body.description = description;
+        if (dueMonthsNow !== 0 || dueDaysNow !== 0) {
+          body.dueMonthsAfter = dueMonthsNow;
+          body.dueDaysAfter = dueDaysNow;
+        }
         await createService(body).unwrap();
         toast.success("Service added");
       }
@@ -381,6 +414,18 @@ function ServiceForm({
               }}
             />
           </div>
+
+          <DueRuleFields
+            idPrefix="service-due"
+            months={values.dueMonths}
+            days={values.dueDays}
+            frequency={values.frequency}
+            monthsError={errors.dueMonthsAfter}
+            daysError={errors.dueDaysAfter}
+            disabled={saving}
+            onMonthsChange={(next) => patch({ dueMonths: next }, ["dueMonthsAfter"])}
+            onDaysChange={(next) => patch({ dueDays: next }, ["dueDaysAfter"])}
+          />
 
           <Collapsible open={moreOpen} onOpenChange={setMoreOpen}>
             <CollapsibleTrigger

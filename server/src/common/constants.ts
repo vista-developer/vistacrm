@@ -436,3 +436,28 @@ export const VOID_REASON_MAX = 500;
 export const TAX_INVOICE_NUMBER_MAX = 50;
 export const TAX_INVOICE_SEND_TO_MAX = 10;
 export const BILLING_FILE_MAX_BYTES = ATTACHMENT_MAX_BYTES;
+
+/** Client services and service work (plan 24, 5.15). */
+export const SERVICE_CYCLE_LEAD_DAYS = 30;
+export const SERVICE_CYCLES_PER_RUN_MAX = 24;
+export const SERVICE_JOB_FIRST_RUN_MS = 45_000;
+export const SERVICE_JOB_INTERVAL_MS = 3_600_000;
+export const SERVICE_JOB_BATCH = 50;
+export const SERVICE_BOARD_DONE_DAYS = 30;
+export const SERVICE_NOTE_MAX = 2000;
+export const SERVICE_REFERENCE_MAX = 100;
+export const SERVICE_REASON_MAX = 500;
+export const SERVICE_DUE_MONTHS_MAX = 12;
+export const SERVICE_DUE_DAYS_MAX = 365;
+/** The board's per-column page sizes, as the deals board. */
+export const SERVICE_BOARD_LIMITS = [25, 50, 100] as const;
+/** The furthest ahead a service may be given an end date. */
+export const SERVICE_END_MAX_DAYS_AHEAD = 365;
+/** Modules a person can be picked for: every handover entity and client services. */
+export const ASSIGNEE_MODULES = [
+  ...HANDOVER_ENTITIES,
+  'CLIENT_SERVICES',
+] as const;
+export type AssigneeModule = (typeof ASSIGNEE_MODULES)[number];
+/** Most old-frequency periods a frequency change makes to close the gap before its start date. */
+export const SERVICE_GAP_CYCLES_MAX = 120;

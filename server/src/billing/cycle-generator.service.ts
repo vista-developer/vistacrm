@@ -9,6 +9,7 @@ import {
 import { companyDay } from '../common/company-time';
 import { isDeadlock } from '../common/db-helpers';
 import { describeSafeError } from '../common/errors/describe-error';
+import { ClientServicesService } from '../client-services/client-services.service';
 import { DealsService } from '../deals/deals.service';
 import type { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -34,10 +35,21 @@ export class CycleGeneratorService implements OnModuleInit {
     private readonly proformas: ProformasService,
     private readonly ledger: PaymentLedgerService,
     private readonly billingMoney: BillingMoneyRegistry,
+    private readonly clientServices: ClientServicesService,
   ) {}
 
   onModuleInit(): void {
-    this.billingMoney.onActivated((id) => void this.generateFor(id));
+    this.billingMoney.onActivated((id) => this.afterActivated(id));
+  }
+
+  /**
+   * After the commit that activated an engagement: its later billing periods,
+   * and the work of its services (plan 24, 5.4). Neither is awaited; both
+   * catch their own errors.
+   */
+  afterActivated(engagementId: string): void {
+    void this.generateFor(engagementId);
+    void this.clientServices.generateForEngagement(engagementId);
   }
 
   /** One engagement; never throws. Returns how many periods were made. */

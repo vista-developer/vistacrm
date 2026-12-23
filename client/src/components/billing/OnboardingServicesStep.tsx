@@ -3,7 +3,7 @@
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { OptionSelect } from "@/components/common/OptionSelect";
-import { OwnerSelect } from "@/components/common/OwnerSelect";
+import { ClientServiceAssigneeSelect } from "@/components/services/ClientServiceAssigneeSelect";
 import type { ServiceRow } from "@/components/billing/onboarding-state";
 import { usePermission } from "@/hooks/usePermission";
 import { BILLING_INTERVAL_LABEL, BILLING_INTERVALS } from "@/lib/deals";
@@ -35,6 +35,7 @@ export function OnboardingServicesStep({
   disabled?: boolean;
 }) {
   const canViewCatalog = usePermission("CATALOG", "view");
+  const canAssign = usePermission("CLIENT_SERVICES", "assign");
   const catalog = useCatalogOptionsQuery(undefined, { skip: !canViewCatalog });
   const addable = (catalog.data?.services ?? []).filter(
     (s) => !rows.some((r) => r.serviceId === s.id),
@@ -100,20 +101,25 @@ export function OnboardingServicesStep({
                         }
                       />
                     </Field>
-                    <Field className="gap-1.5">
-                      <FieldLabel htmlFor={`${id}-assignee`}>
-                        Who does it (optional)
-                      </FieldLabel>
-                      <OwnerSelect
-                        id={`${id}-assignee`}
-                        modules={["ACCOUNTS"]}
-                        value={row.assignee}
-                        disabled={disabled}
-                        onChange={(next) =>
-                          patch(row.serviceId, { assignee: next })
-                        }
-                      />
-                    </Field>
+                    {canAssign ? (
+                      <Field className="gap-1.5">
+                        <FieldLabel htmlFor={`${id}-assignee`}>
+                          Who does it (optional)
+                        </FieldLabel>
+                        <ClientServiceAssigneeSelect
+                          id={`${id}-assignee`}
+                          value={row.assignee}
+                          disabled={disabled}
+                          onChange={(next) =>
+                            patch(row.serviceId, { assignee: next })
+                          }
+                        />
+                        <p className="text-xs text-muted-foreground">
+                          Work is planned only for services with someone
+                          assigned.
+                        </p>
+                      </Field>
+                    ) : null}
                   </div>
                 ) : null}
               </li>

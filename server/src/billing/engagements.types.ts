@@ -134,7 +134,7 @@ export type EngagementDetail = EngagementSummary & {
     serviceId: string;
     name: string;
     frequency: BillingInterval;
-    status: 'ACTIVE' | 'PAUSED' | 'ENDED';
+    status: 'WAITING' | 'ACTIVE' | 'PAUSED' | 'ENDED';
     assignee: { id: string; name: string } | null;
   }[];
   billingContacts: { id: string; name: string; email: string | null }[];

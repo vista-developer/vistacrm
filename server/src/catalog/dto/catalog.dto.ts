@@ -13,6 +13,7 @@ import {
   IsUUID,
   Length,
   Matches,
+  Max,
   MaxLength,
   Min,
   ValidateIf,
@@ -27,6 +28,8 @@ import {
   PACKAGE_SERVICES_MAX,
   PACKAGE_TAGLINE_MAX_LENGTH,
   SERVICE_DESCRIPTION_MAX_LENGTH,
+  SERVICE_DUE_DAYS_MAX,
+  SERVICE_DUE_MONTHS_MAX,
   SERVICE_NAME_MAX_LENGTH,
 } from '../../common/constants';
 import { AMOUNT_PATTERN } from '../../common/money';
@@ -89,6 +92,20 @@ export class CreateServiceDto {
   @IsEnum(BillingInterval)
   defaultFrequency!: BillingInterval;
 
+  /** Work is due this many months after its period ends (plan 24). Left out: 0. */
+  @ValidateIf((_o, value) => value !== undefined)
+  @IsInt()
+  @Min(0)
+  @Max(SERVICE_DUE_MONTHS_MAX)
+  dueMonthsAfter?: number;
+
+  /** And this many days more. Left out: 0. */
+  @ValidateIf((_o, value) => value !== undefined)
+  @IsInt()
+  @Min(0)
+  @Max(SERVICE_DUE_DAYS_MAX)
+  dueDaysAfter?: number;
+
   /** Left out: the default currency. */
   @ValidateIf((_o, value) => value !== undefined)
   @IsIn(SUPPORTED_CODES, { message: CURRENCY_MESSAGE })
@@ -124,6 +141,18 @@ export class UpdateServiceDto {
   @ValidateIf((_o, value) => value !== undefined)
   @IsEnum(BillingInterval)
   defaultFrequency?: BillingInterval;
+
+  @ValidateIf((_o, value) => value !== undefined)
+  @IsInt()
+  @Min(0)
+  @Max(SERVICE_DUE_MONTHS_MAX)
+  dueMonthsAfter?: number;
+
+  @ValidateIf((_o, value) => value !== undefined)
+  @IsInt()
+  @Min(0)
+  @Max(SERVICE_DUE_DAYS_MAX)
+  dueDaysAfter?: number;
 
   @ValidateIf((_o, value) => value !== undefined)
   @IsIn(SUPPORTED_CODES, { message: CURRENCY_MESSAGE })

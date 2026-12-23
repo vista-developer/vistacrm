@@ -175,7 +175,7 @@ Implementation order: Database schema → Auth → Roles & permissions → Users
 
 ### 23 Payment Reminders
 - `PAYMENT_DUE` / `PAYMENT_OVERDUE` subjects; client + owner + reporting manager + admin recipients
-- [~] In progress
+- [x] Done (2026-12-23: the reviewer's re-check of the time-zone blocker fix on commit `9b03210` reported no blockers and "may be marked [x]: yes"). Built on 2026-12-22; records in `progress-tracker.md` (2026-12-22 Feature 23 entry and its 2026-12-23 note). Plan: `context/plans/23-payment-reminders.md`. Not run: `npm run test:db`, the seed, a browser pass by the orchestrator.
 
 ---
 
@@ -183,7 +183,7 @@ Implementation order: Database schema → Auth → Roles & permissions → Users
 
 ### 24 Client Services & Service Cycles
 - Assign services to clients, generate cycles, `/services` board, status workflow
-- [ ] Done
+- [~] In progress
 
 ### 25 Service Reminders
 - `SERVICE_DUE` / `SERVICE_OVERDUE` with escalation per rules; document-request reminder to client

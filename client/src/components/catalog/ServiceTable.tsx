@@ -6,6 +6,7 @@ import {
   type CatalogColumn,
 } from "@/components/catalog/CatalogTable";
 import { FREQUENCY_LABEL } from "@/lib/catalog";
+import { catalogDueText } from "@/lib/service-work";
 import type { ServiceItem } from "@/types";
 
 export const SERVICE_ID_PREFIX = "service";
@@ -40,6 +41,9 @@ const COLUMNS: CatalogColumn<ServiceItem>[] = [
               {service.code}
             </span>
           ) : null}
+        </div>
+        <div className="mt-0.5 text-xs text-muted-foreground">
+          {catalogDueText(service.dueMonthsAfter ?? 0, service.dueDaysAfter ?? 0)}
         </div>
         {/* On a phone the prices wrap under the name. */}
         <div className="mt-0.5 text-xs md:hidden">

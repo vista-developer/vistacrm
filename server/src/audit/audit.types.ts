@@ -88,6 +88,9 @@ export type ServiceValues = {
   code: string | null;
   description: string | null;
   defaultFrequency: string;
+  /** Plan 24: the default due rule, months and days after the period ends. */
+  dueMonthsAfter: number;
+  dueDaysAfter: number;
   prices: CatalogPriceValues[];
 };
 
@@ -192,6 +195,26 @@ export type EngagementChangeValues = {
   billingContactIds: string[];
   /** "serviceId:userId" per assigned service. */
   assigneeIds: string[];
+};
+
+/** A client service as it is added (plan 24, 5.14): ids, codes and numbers only. */
+export type ClientServiceValues = {
+  accountId: string;
+  engagementId: string;
+  serviceId: string;
+  frequency: string;
+  startDate: string;
+  assigneeId: string;
+  dueMonthsAfter: number | null;
+  dueDaysAfter: number | null;
+};
+
+/** What a change of a client service can touch. */
+export type ClientServiceChangeValues = {
+  frequency: string;
+  applyFrom: string;
+  dueMonthsAfter: number | null;
+  dueDaysAfter: number | null;
 };
 
 /** A quotation template in a payload: settings and structure, never the text itself (plan 19a, 5.14). */
@@ -478,6 +501,40 @@ export type AuditPayloads = FileAuditPayloads & {
   'taxinvoice.sent': { after: { contactIds: string[] } };
   'taxinvoice.opened': Record<never, never>;
   'taxinvoice.voided': { after: { reason: string } };
+  /** Client services and their work (plan 24, 5.14): ids, codes, dates and counts. Never a note. */
+  'clientservice.created': { after: ClientServiceValues };
+  'clientservice.updated': {
+    before: Partial<ClientServiceChangeValues>;
+    after: Partial<ClientServiceChangeValues>;
+  };
+  'clientservice.assigned': {
+    before: { assigneeId: string | null };
+    after: { assigneeId: string; movedWork: number };
+  };
+  'clientservice.paused': Record<never, never>;
+  'clientservice.resumed': { after: { continueFrom: string } };
+  'clientservice.ended': { after: { endDate: string; removedWork: number } };
+  'servicecycle.status_changed': {
+    before: { status: string };
+    after: {
+      status: string;
+      completedOn?: string | null;
+      referenceNumber?: string | null;
+      skipReason?: string | null;
+    };
+  };
+  'servicecycle.updated': {
+    before: { referenceNumber?: string | null };
+    after: { referenceNumber?: string | null; noteChanged?: boolean };
+  };
+  'servicecycle.assigned': {
+    before: { assigneeId: string };
+    after: { assigneeId: string };
+  };
+  'servicecycle.due_changed': {
+    before: { dueDate: string };
+    after: { dueDate: string; reason: string };
+  };
   /** Quotation templates and brand images (plan 19a, 5.14). */
   'quotationtemplate.created': {
     after: Omit<QuotationTemplateValues, 'changedSections'>;
@@ -658,6 +715,16 @@ export const ACTION_ENTITY: Record<AuditAction, AuditEntity> = {
   'payment.voided': AuditEntity.PAYMENT,
   'payment.proof_opened': AuditEntity.PAYMENT,
   'engagement.activated': AuditEntity.ENGAGEMENT,
+  'clientservice.created': AuditEntity.CLIENT_SERVICE,
+  'clientservice.updated': AuditEntity.CLIENT_SERVICE,
+  'clientservice.assigned': AuditEntity.CLIENT_SERVICE,
+  'clientservice.paused': AuditEntity.CLIENT_SERVICE,
+  'clientservice.resumed': AuditEntity.CLIENT_SERVICE,
+  'clientservice.ended': AuditEntity.CLIENT_SERVICE,
+  'servicecycle.status_changed': AuditEntity.SERVICE_CYCLE,
+  'servicecycle.updated': AuditEntity.SERVICE_CYCLE,
+  'servicecycle.assigned': AuditEntity.SERVICE_CYCLE,
+  'servicecycle.due_changed': AuditEntity.SERVICE_CYCLE,
   'taxinvoice.created': AuditEntity.TAX_INVOICE,
   'taxinvoice.sent': AuditEntity.TAX_INVOICE,
   'taxinvoice.opened': AuditEntity.TAX_INVOICE,
@@ -804,6 +871,8 @@ const SERVICE_FIELDS: readonly string[] = [
   'code',
   'description',
   'defaultFrequency',
+  'dueMonthsAfter',
+  'dueDaysAfter',
   'prices',
 ];
 
@@ -978,6 +1047,34 @@ export const AUDIT_FIELD_ALLOW_LIST: Partial<
   'payment.attached': ['billingCycleId'],
   'payment.voided': ['reason'],
   'engagement.activated': ['activatedAt', 'paymentId'],
+  'clientservice.created': [
+    'accountId',
+    'engagementId',
+    'serviceId',
+    'frequency',
+    'startDate',
+    'assigneeId',
+    'dueMonthsAfter',
+    'dueDaysAfter',
+  ],
+  'clientservice.updated': [
+    'frequency',
+    'applyFrom',
+    'dueMonthsAfter',
+    'dueDaysAfter',
+  ],
+  'clientservice.assigned': ['assigneeId', 'movedWork'],
+  'clientservice.resumed': ['continueFrom'],
+  'clientservice.ended': ['endDate', 'removedWork'],
+  'servicecycle.status_changed': [
+    'status',
+    'completedOn',
+    'referenceNumber',
+    'skipReason',
+  ],
+  'servicecycle.updated': ['referenceNumber', 'noteChanged'],
+  'servicecycle.assigned': ['assigneeId'],
+  'servicecycle.due_changed': ['dueDate', 'reason'],
   'taxinvoice.created': [
     'billingCycleId',
     'invoiceNumber',

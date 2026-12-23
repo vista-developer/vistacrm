@@ -35,6 +35,7 @@ function afterSetup(dealId: string, accountId: string) {
     { type: "Engagement" as const, id: `ACCOUNT-${accountId}` },
     { type: "Client" as const, id: "LIST" },
     { type: "Client" as const, id: accountId },
+    { type: "ClientService" as const, id: "LIST" },
     { type: "Contact" as const, id: "LIST" },
   ];
 }
@@ -57,6 +58,8 @@ const AFTER_MONEY = [
   "Account",
   "Proforma",
   "Dashboard",
+  "ClientService",
+  "ServiceCycle",
   WAITING,
 ] as const;
 

@@ -1103,7 +1103,7 @@ Last updated: 2026-12-15
 ### OwnerFilterSelect
 
 Files: `client/src/components/common/OwnerFilterSelect.tsx`
-Last updated: 2026-12-15
+Last updated: 2026-12-23
 
 | Property | Class / primitive |
 | --- | --- |
@@ -1115,7 +1115,7 @@ Last updated: 2026-12-15
 | Feedback | `nameOf` labels a chosen owner that is not in the loaded options (fallback "Selected owner"). `onToggle(id, on, label)` reports one tick; the caller keeps the label for chips |
 | Accent | None |
 
-**Pattern notes:** Props: `module`, `selected` (string[]), `myId`, `nameOf`, `onToggle`, `onClear`. The `onPick` prop is gone. The owner filter for list pages, used by the Companies and Contacts filters. It reads `GET /users/owner-options`, so roles without `USERS.view` can still filter by owner. The list hides it for Own scope (`showOwnerFilter`). Do not write a second owner filter. The assign picker (`OwnerSelect`, feature 08) is a separate component.
+**Pattern notes:** Props: `module`, `selected` (string[]), `myId`, `nameOf`, `onToggle`, `onClear`. The `onPick` prop is gone. An optional `label` prop (added 2026-12-23) sets the field name; see the file for the default. The owner filter for list pages, used by the Companies and Contacts filters. It reads `GET /users/owner-options`, so roles without `USERS.view` can still filter by owner. The list hides it for Own scope (`showOwnerFilter`). Do not write a second owner filter. The assign picker (`OwnerSelect`, feature 08) is a separate component.
 
 ### TagFilterSelect
 
@@ -4201,10 +4201,127 @@ Last updated: 2026-12-22
 
 **Pattern notes:** Shows the `clientEmails` of a billing period (from the period detail) in `BillingCycleSheet`. Built from the feature 23 record; check the file before copying its classes.
 
+### ServiceDialogShell, useDialogSubmit and DialogFailure
+
+Files: `client/src/components/services/ServiceDialog.tsx`
+Last updated: 2026-12-23
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `Dialog`; `DialogContent className="sm:max-w-md"` set by `ServiceDialogShell` |
+| Primary text | Dialog title, set by each caller |
+| Secondary text | `FieldMessage`: `text-sm text-destructive`, `role="alert"`, next to its field |
+| Spacing | Set by each caller's form |
+| Interactive states | While a form saves, the close button is hidden and the dialog cannot be dismissed (`setBusy`). One request at a time (`submitting` ref). Reload button `max-md:h-11`, `secondary` `sm` |
+| Feedback | General failure in `Alert variant="destructive"` inside an `aria-live="polite"` region. A 412 or 428 shows Reload, which invalidates the `ServiceCycle` and `ClientService` tags and closes the dialog. Field errors from the server go to their fields. Non-API errors show "Something went wrong. Try again." |
+| Accent | None |
+
+**Pattern notes:** The frame for the service dialogs (finish, skip, due date, reassign, pause, resume, end and add service). The shell stays mounted and is driven by `open`; `onExited` runs after the close animation. `useDialogSubmit(setBusy)` returns `run(action)`, which resolves true when the action worked, plus `pending`, `failure`, `fieldErrors` and `clearField`. Use this pair in any new small dialog that saves, so busy, stale-version and field-error handling stay the same.
+
+### ClientServiceAssigneeSelect
+
+Files: `client/src/components/services/ClientServiceAssigneeSelect.tsx`
+Last updated: 2026-12-23
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Inherits `PersonSelect` |
+| Primary text | Person name (from `PersonSelect`) |
+| Secondary text | "No one else can be chosen" when the list is empty (`emptyText`) |
+| Spacing | Inherits `PersonSelect` |
+| Interactive states | Server search with a 300 ms debounce (`useDebouncedValue`), 20 results per page; `excludeId` hides one person. A chosen person stays in the list even when a search drops them |
+| Feedback | `isFetching` and `isError` passed to `PersonSelect`; `invalid` and `describedBy` for form errors |
+| Accent | None |
+
+**Pattern notes:** The "Who does it" picker for client service work. It reads `GET /client-services/assignee-options`, so the list is whoever the firm's roles allow; no role name appears in the UI. Use it in any form that assigns client work. Do not replace it with a list built from roles.
+
+### DueRuleFields
+
+Files: `client/src/components/services/DueRuleFields.tsx` (sentences from `client/src/lib/service-work.ts`)
+Last updated: 2026-12-23
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Plain `fieldset`; no surface |
+| Primary text | Legend `text-sm font-medium`, default "Due after the period ends" |
+| Secondary text | Sentence `text-xs text-muted-foreground`, `aria-live="polite"`; "Enter whole numbers." when a field is not valid |
+| Spacing | `grid gap-2`; the two fields `grid grid-cols-2 gap-3`, each `Field gap-1.5` |
+| Interactive states | Months (0 to 12) and Days (0 to 365), `Input type="number" inputMode="numeric"`; `disabled` prop |
+| Feedback | `monthsError` and `daysError` shown with `role="alert"` and `aria-describedby` |
+| Accent | None |
+
+**Pattern notes:** Months and days of a due rule, with the plain sentence underneath from `dueRuleText` ("28 days after the period ends", "On the last day of the period"; one-time work counts from when it starts). Used on the catalog service form and on a client service form (with an override). `readDueNumber` keeps the text as typed and returns null for anything that is not a whole number in range; empty counts as 0. The server decides the real due date.
+
+### ServiceCycleStatusBadge
+
+Files: `client/src/components/services/ServiceCycleStatusBadge.tsx` (tones in `client/src/lib/service-work.ts`, `SERVICE_CYCLE_STATUS_BADGE`)
+Last updated: 2026-12-23
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Not started: `outline`. Waiting for documents `bg-lead-atc text-lead-foreground`. In progress `bg-stage-open text-stage-foreground`. In review `bg-lead-contacted text-lead-foreground`. Done `bg-stage-won text-stage-foreground`. Skipped `bg-lead-junk text-lead-foreground` |
+| Primary text | Status label from `SERVICE_CYCLE_STATUS_LABEL` |
+| Secondary text | None |
+| Spacing | `w-fit`; icon with `data-icon="inline-start"` |
+| Interactive states | None (display only) |
+| Feedback | Each status has an icon, so colour is never the only signal |
+| Accent | None |
+
+**Pattern notes:** The status of one piece of work. Overdue is not a status: use `ServiceDueBadge`. The tones reuse the lead and stage tokens; do not add new theme colours for statuses.
+
+### ServiceDueBadge
+
+Files: `client/src/components/services/ServiceDueBadge.tsx`
+Last updated: 2026-12-23
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Overdue `bg-due-overdue text-due-foreground`. Due today `bg-due-today text-due-foreground`. Later: `secondary` badge. Done or skipped: no badge |
+| Primary text | Overdue: "Overdue · {date}". Due today: "Due today · {date}" |
+| Secondary text | Done or skipped: plain `text-xs text-muted-foreground` date. Later: "Due" in screen-reader text only |
+| Spacing | Badges `h-6 gap-1.5 px-2.5` |
+| Interactive states | None |
+| Feedback | Overdue icon `Alert02Icon`; due today icon `Clock01Icon` |
+| Accent | The red and amber tones come from the due tokens |
+
+**Pattern notes:** The due date of a piece of work. `overdue` comes from the server and is not computed in the browser. "Today" is the company's day (`useCompanyToday`).
+
+### ClientServiceStatusBadge
+
+Files: `client/src/components/services/ClientServiceStatusBadge.tsx` (tones in `client/src/lib/service-work.ts`, `CLIENT_SERVICE_STATUS_BADGE`)
+Last updated: 2026-12-23
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Starts with first payment: `outline`. Active: `secondary`. Paused: `secondary`. Ended: `outline` with `text-muted-foreground` |
+| Primary text | "Starts with first payment", "Active", "Paused" or "Ended" |
+| Secondary text | None |
+| Spacing | `w-fit`; icon `data-icon="inline-start"` |
+| Interactive states | None (display only) |
+| Feedback | Label and icon always show |
+| Accent | None |
+
+**Pattern notes:** A client service's status. The badge draws every status; the list is meant to leave out Active (the common case), so the caller decides when to show it. The side sheet shows it.
+
+### ServiceBoard, ServiceBoardColumn and ServiceBoardCard
+
+Files: `client/src/components/services/ServiceBoard.tsx`, `ServiceBoardColumn.tsx`, `ServiceBoardCard.tsx`, `service-board.css`. Data in `client/src/hooks/useServiceBoard.ts`; moves in `client/src/hooks/useMoveServiceWork.ts`.
+Last updated: 2026-12-23
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Column `rounded-xl bg-muted/50`. While a card is over another column: `bg-accent ring-2 ring-ring/60 ring-inset` |
+| Primary text | Column heading `text-sm font-medium` with the status label |
+| Secondary text | Count `text-xs tabular-nums text-muted-foreground`; "No work here"; the Done column note "Done in the last 30 days" |
+| Spacing | Phones: column `w-[min(18rem,85vw)] shrink-0 snap-start`. From `md`: `md:w-auto md:max-w-80 md:min-w-40 md:flex-1 md:basis-0`. Board row `gap-3 p-3 lg:p-4`, `max-md:snap-x max-md:snap-proximity` |
+| Interactive states | Mouse drag after 6 px; touch after a 250 ms press. Keyboard and screen reader users use "Move to" in the card menu. Skipped work and work being moved cannot be dragged. "Show more" `max-md:h-11`; pages of 25, 50 or 100 (`SERVICE_BOARD_LIMITS`), then a note to use search or filters |
+| Feedback | Drop only on the column under the pointer (`pointerWithin`, no fallback), so a drop outside the board sends the card back. dnd-kit announcements use names, never ids. A click within 300 ms of a drag is ignored |
+| Accent | Column dot per status (`SERVICE_COLUMN_DOT`) |
+
+**Pattern notes:** Follows the deals board. The page owns the data (`useServiceBoard`), the dialogs and what a move does (`onMove`, which must start synchronously); the board only draws and drags. Keep the phone width of the columns; it leaves the next column partly visible as a cue.
+
 ## Planned patterns (register when built)
 
 - `StatusBadge` — maps lead/deal/task state to `status-*` tokens
 - `QuickLogDialog` — log call / meeting / note + optional follow-up task
 - `KpiCard`, `FunnelChart`, `ForecastChart`
-- `ServiceCycleBoard`
-- `ServiceCycleBoard`

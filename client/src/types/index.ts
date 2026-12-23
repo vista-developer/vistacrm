@@ -1378,6 +1378,9 @@ export type ServiceItem = {
   defaultFrequency: BillingInterval;
   currency: string;
   prices: CatalogPrice[];
+  /** Work is due this long after a period ends (plan 24). Both 0: on the last day. */
+  dueMonthsAfter: number;
+  dueDaysAfter: number;
   archivedAt: string | null;
   version: number;
   updatedAt: string;
@@ -1457,6 +1460,8 @@ export type CreateServiceRequest = {
   defaultFrequency: BillingInterval;
   currency?: string;
   prices?: CatalogPriceInput[];
+  dueMonthsAfter?: number;
+  dueDaysAfter?: number;
 };
 
 /** `prices`, when sent, replaces all of them. */
@@ -2519,7 +2524,7 @@ export type EngagementDetail = EngagementSummary & {
     serviceId: string;
     name: string;
     frequency: BillingInterval;
-    status: "ACTIVE" | "PAUSED" | "ENDED";
+    status: ClientServiceStatus;
     assignee: { id: string; name: string } | null;
   }[];
   billingContacts: { id: string; name: string; email: string | null }[];
@@ -2764,3 +2769,216 @@ export type SendTaxInvoiceRequest = {
   subject?: string;
   message?: string;
 };
+
+// Client services and service work (feature 24, part A). Mirrors section 4.3 of
+// plans/24-client-services-and-service-cycles.md.
+export type ServiceCycleStatus =
+  | "NOT_STARTED"
+  | "WAITING_DOCUMENTS"
+  | "IN_PROGRESS"
+  | "IN_REVIEW"
+  | "DONE"
+  | "SKIPPED";
+
+export type ClientServiceStatus = "WAITING" | "ACTIVE" | "PAUSED" | "ENDED";
+
+/** A column of the board: every status except Skipped. */
+export type ServiceBoardStatus = Exclude<ServiceCycleStatus, "SKIPPED">;
+
+export type ServiceDueFilter =
+  | "OVERDUE"
+  | "NEXT_7_DAYS"
+  | "NEXT_30_DAYS"
+  | "LATER";
+
+export type ClientServiceItem = {
+  id: string;
+  /** `name` is null outside the reader's company view scope. */
+  client: { id: string; name: string | null };
+  service: { id: string; name: string; archived: boolean };
+  frequency: BillingInterval;
+  status: ClientServiceStatus;
+  startDate: string;
+  endDate: string | null;
+  nextPeriodStart: string | null;
+  dueRule: { monthsAfter: number; daysAfter: number; fromCatalog: boolean };
+  assignee: UserRef | null;
+  openWork: number;
+  nextDue: {
+    id: string;
+    dueDate: string;
+    status: ServiceCycleStatus;
+    overdue: boolean;
+  } | null;
+  startedWorkUntil: string | null;
+  /** The If-Match version. */
+  updatedAt: string;
+  actions: {
+    change: boolean;
+    assign: boolean;
+    pause: boolean;
+    resume: boolean;
+    end: boolean;
+  };
+};
+
+export type ServiceWorkCard = {
+  id: string;
+  status: ServiceCycleStatus;
+  periodStart: string;
+  periodEnd: string | null;
+  frequency: BillingInterval;
+  dueDate: string;
+  overdue: boolean;
+  dueSetByHand: boolean;
+  service: { id: string; name: string };
+  client: { id: string; name: string | null };
+  assignee: UserRef;
+  referenceNumber: string | null;
+  hasNote: boolean;
+  serviceStatus: ClientServiceStatus;
+  /** The If-Match version. */
+  updatedAt: string;
+  actions: { move: boolean; assign: boolean; changeDue: boolean };
+};
+
+export type ServiceBoardColumnData = {
+  status: ServiceBoardStatus;
+  total: number;
+  items: ServiceWorkCard[];
+};
+
+export type ServiceBoard = { columns: ServiceBoardColumnData[] };
+
+export type ServiceWorkDetail = ServiceWorkCard & {
+  clientServiceId: string;
+  completedOn: string | null;
+  completedBy: { id: string; name: string } | null;
+  skipReason: string | null;
+  note: string | null;
+  statusChangedAt: string;
+  createdAt: string;
+};
+
+export type ServiceWorkSummary = {
+  overdue: number;
+  dueNext7Days: number;
+  open: number;
+  /** Null unless the reader has Client services Assign at Company scope. */
+  servicesWithoutAssignee: number | null;
+};
+
+export type ServiceWorkHistoryAction =
+  | "STATUS_CHANGED"
+  | "UPDATED"
+  | "ASSIGNED"
+  | "DUE_CHANGED";
+
+/** One step in a piece of work's history. Never the note's text. */
+export type ServiceWorkHistoryItem = {
+  id: string;
+  action: ServiceWorkHistoryAction;
+  at: string;
+  actor: UserRef | null;
+  fromStatus: ServiceCycleStatus | null;
+  toStatus: ServiceCycleStatus | null;
+  completedOn: string | null;
+  referenceNumber: string | null;
+  skipReason: string | null;
+  /** UPDATED: the note was changed. */
+  noteChanged: boolean;
+  fromAssignee: UserRef | null;
+  toAssignee: UserRef | null;
+  fromDue: string | null;
+  toDue: string | null;
+  /** DUE_CHANGED: why. */
+  reason: string | null;
+};
+
+export type ServiceWorkHistory = {
+  items: ServiceWorkHistoryItem[];
+  nextCursor: string | null;
+};
+
+export type ClientServiceSort = "service" | "nextDue" | "createdAt";
+
+export type ListClientServicesParams = {
+  page?: number;
+  limit?: number;
+  /** Comma lists, at most 50 values each. `assigneeIds` may hold the word "none". */
+  accountIds?: string;
+  statuses?: string;
+  assigneeIds?: string;
+  serviceIds?: string;
+  sort?: ClientServiceSort;
+  order?: "asc" | "desc";
+};
+
+export type ServiceCycleSort =
+  | "dueDate"
+  | "periodStart"
+  | "client"
+  | "service"
+  | "updatedAt";
+
+/** The filters the list, the board and the summary share. */
+export type ServiceWorkFilterParams = {
+  search?: string;
+  due?: string;
+  assigneeIds?: string;
+  serviceIds?: string;
+  accountIds?: string;
+};
+
+export type ListServiceCyclesParams = ServiceWorkFilterParams & {
+  page?: number;
+  limit?: number;
+  statuses?: string;
+  clientServiceIds?: string;
+  sort?: ServiceCycleSort;
+  order?: "asc" | "desc";
+};
+
+export type ServiceBoardParams = ServiceWorkFilterParams & { limit?: number };
+
+export type AddClientServiceRequest = {
+  accountId: string;
+  serviceId: string;
+  frequency: BillingInterval;
+  startDate: string;
+  assigneeId: string;
+  dueMonthsAfter?: number;
+  dueDaysAfter?: number;
+};
+
+export type UpdateClientServiceRequest = {
+  frequency?: BillingInterval;
+  applyFrom?: string;
+  /** Null: back to the catalog rule. Send both or neither. */
+  dueMonthsAfter?: number | null;
+  dueDaysAfter?: number | null;
+};
+
+export type AssignClientServiceRequest = {
+  assigneeId: string;
+  moveOpenWork: boolean;
+};
+
+export type ResumeClientServiceRequest = { continueFrom: string };
+export type EndClientServiceRequest = { endDate: string };
+
+export type MoveServiceCycleRequest = {
+  status: ServiceCycleStatus;
+  /** Done only. */
+  completedOn?: string;
+  referenceNumber?: string;
+  /** Skipped only. */
+  skipReason?: string;
+};
+
+export type UpdateServiceCycleRequest = {
+  note?: string | null;
+  referenceNumber?: string | null;
+};
+
+export type ChangeServiceDueRequest = { dueDate: string; reason: string };

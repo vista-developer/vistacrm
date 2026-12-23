@@ -19,6 +19,7 @@ import { useExitableDialog } from "@/hooks/useExitableDialog";
 import { BILLING_INTERVAL_LABEL } from "@/lib/deals";
 import { differentAmountText, shortDay } from "@/lib/engagements";
 import { formatMoney } from "@/lib/money";
+import { CLIENT_SERVICE_STATUS_LABEL } from "@/lib/service-work";
 import type { EngagementDetail } from "@/types";
 
 /**
@@ -242,6 +243,9 @@ export function EngagementPanel({
                 <span className="text-muted-foreground">
                   {BILLING_INTERVAL_LABEL[service.frequency]} ·{" "}
                   {service.assignee ? service.assignee.name : "Not assigned"}
+                  {service.status === "ACTIVE"
+                    ? null
+                    : ` · ${CLIENT_SERVICE_STATUS_LABEL[service.status]}`}
                 </span>
               </li>
             ))}

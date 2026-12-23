@@ -1,4 +1,5 @@
 import { AccountArchiveGuardRegistry } from '../accounts/account-archive-guard.registry';
+import { EngagementLookupRegistry } from '../client-services/engagement-lookup.registry';
 import { DealCloseGuardRegistry } from '../deals/deal-close-guard.registry';
 import { FirstCycleRegistry } from '../sales-documents/first-cycle.registry';
 import {
@@ -15,6 +16,7 @@ function build(found: boolean, status: string = 'PENDING') {
     deals,
     new AccountArchiveGuardRegistry(),
     new FirstCycleRegistry(),
+    new EngagementLookupRegistry(),
   ).onModuleInit();
   return { deals, tx, findFirst };
 }

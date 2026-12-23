@@ -1,0 +1,333 @@
+"use client";
+
+import { useState } from "react";
+import {
+  ActiveFilterChips,
+  listFilterChips,
+  type FilterChip,
+} from "@/components/common/ActiveFilterChips";
+import { FilterPanel } from "@/components/common/FilterPanel";
+import {
+  SEARCH_THRESHOLD,
+  type SelectOption,
+} from "@/components/common/FilterSelect";
+import { MultiFilterSelect } from "@/components/common/MultiFilterSelect";
+import { OwnerFilterSelect } from "@/components/common/OwnerFilterSelect";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import {
+  FILTER_OPTIONS_LIMIT,
+  type useSelectedFilterNames,
+} from "@/hooks/useSelectedFilterNames";
+import {
+  isUuid,
+  joinListParam,
+  listFieldHandlers,
+  parseListParam,
+  type SetParams,
+} from "@/lib/list-params";
+import {
+  SERVICE_CYCLE_STATUSES,
+  SERVICE_CYCLE_STATUS_LABEL,
+  SERVICE_DUE_FILTERS,
+  SERVICE_DUE_FILTER_LABEL,
+} from "@/lib/service-work";
+import { useListAccountOptionsQuery } from "@/store/api/accountsApi";
+import { useListServicesQuery } from "@/store/api/catalogApi";
+import type { ServiceCycleStatus, ServiceDueFilter } from "@/types";
+
+const NOUN = { singular: "item", plural: "items" };
+
+export type ServiceFilterNames = ReturnType<typeof useSelectedFilterNames>;
+
+export type ServiceFilterValues = {
+  /** List view only; the board has a column per status. */
+  statuses: ServiceCycleStatus[];
+  due: ServiceDueFilter[];
+  /** Who does it: person ids. */
+  owners: string[];
+  /** Catalog service ids. */
+  services: string[];
+  /** Client (company) ids. */
+  clients: string[];
+};
+
+const statusOf = (value: string): value is ServiceCycleStatus =>
+  SERVICE_CYCLE_STATUSES.some((s) => s === value);
+const dueOf = (value: string): value is ServiceDueFilter =>
+  SERVICE_DUE_FILTERS.some((s) => s === value);
+
+const STATUS_OPTIONS: SelectOption[] = SERVICE_CYCLE_STATUSES.map((value) => ({
+  value,
+  label: SERVICE_CYCLE_STATUS_LABEL[value],
+}));
+const DUE_OPTIONS: SelectOption[] = SERVICE_DUE_FILTERS.map((value) => ({
+  value,
+  label: SERVICE_DUE_FILTER_LABEL[value],
+}));
+
+const statusName = (v: string) =>
+  SERVICE_CYCLE_STATUS_LABEL[v as ServiceCycleStatus] ?? v;
+const dueName = (v: string) => SERVICE_DUE_FILTER_LABEL[v as ServiceDueFilter] ?? v;
+
+export const CLEAR_SERVICE_FILTERS = {
+  status: null,
+  due: null,
+  who: null,
+  service: null,
+  client: null,
+};
+
+/** Reads the filters from a URL query. Invalid and duplicate values are dropped. */
+export function readServiceFilters(
+  params: URLSearchParams,
+  access: { owners: boolean; services: boolean; clients: boolean },
+): ServiceFilterValues {
+  return {
+    statuses: parseListParam(params.get("status"), statusOf) as ServiceCycleStatus[],
+    due: parseListParam(params.get("due"), dueOf) as ServiceDueFilter[],
+    owners: access.owners ? parseListParam(params.get("who"), isUuid) : [],
+    services: access.services ? parseListParam(params.get("service"), isUuid) : [],
+    clients: access.clients ? parseListParam(params.get("client"), isUuid) : [],
+  };
+}
+
+/** Number of fields in use (not values). The board ignores Status. */
+export function countServiceFilters(
+  values: ServiceFilterValues,
+  board: boolean,
+): number {
+  return [
+    board ? [] : values.statuses,
+    values.due,
+    values.owners,
+    values.services,
+    values.clients,
+  ].filter((list) => list.length > 0).length;
+}
+
+/** API values shared by the list, the board and the summary. */
+export function serviceFilterApiParams(values: ServiceFilterValues) {
+  return {
+    due: joinListParam(values.due),
+    assigneeIds: joinListParam(values.owners),
+    serviceIds: joinListParam(values.services),
+    accountIds: joinListParam(values.clients),
+  };
+}
+
+function useFieldHandlers(setParams: SetParams, names: ServiceFilterNames) {
+  return {
+    status: listFieldHandlers(setParams, "status", { accept: statusOf }),
+    due: listFieldHandlers(setParams, "due", { accept: dueOf }),
+    who: listFieldHandlers(setParams, "who", {
+      accept: isUuid,
+      onPick: (id, label) => names.pick("owner", id, label),
+    }),
+    service: listFieldHandlers(setParams, "service", { accept: isUuid }),
+    client: listFieldHandlers(setParams, "client", {
+      accept: isUuid,
+      onPick: (id, label) => names.pick("company", id, label),
+    }),
+  };
+}
+
+/** Names of chosen services, from the catalog list. */
+function useServiceNames(enabled: boolean) {
+  const { data } = useListServicesQuery(undefined, { skip: !enabled });
+  return {
+    items: data?.items ?? [],
+    nameOf: (id: string) =>
+      data?.items.find((s) => s.id === id)?.name ?? "Selected service",
+  };
+}
+
+export function ServiceFilterChips({
+  values,
+  names,
+  board,
+  canFilterServices,
+  setParams,
+  onClearAll,
+  className,
+}: {
+  values: ServiceFilterValues;
+  names: ServiceFilterNames;
+  board: boolean;
+  canFilterServices: boolean;
+  setParams: SetParams;
+  onClearAll: () => void;
+  className?: string;
+}) {
+  const fields = useFieldHandlers(setParams, names);
+  const services = useServiceNames(canFilterServices && values.services.length > 0);
+  const chips: FilterChip[] = [
+    ...(board
+      ? []
+      : listFilterChips({
+          key: "status",
+          label: "Status",
+          values: values.statuses,
+          nameOf: statusName,
+          ...fields.status,
+        })),
+    ...listFilterChips({
+      key: "due",
+      label: "Due",
+      values: values.due,
+      nameOf: dueName,
+      ...fields.due,
+    }),
+    ...listFilterChips({
+      key: "who",
+      label: "Who does it",
+      values: values.owners,
+      nameOf: names.ownerName,
+      ...fields.who,
+    }),
+    ...listFilterChips({
+      key: "service",
+      label: "Service",
+      values: values.services,
+      nameOf: services.nameOf,
+      ...fields.service,
+    }),
+    ...listFilterChips({
+      key: "client",
+      label: "Client",
+      values: values.clients,
+      nameOf: names.companyName,
+      ...fields.client,
+    }),
+  ];
+  return (
+    <ActiveFilterChips chips={chips} onClearAll={onClearAll} className={className} />
+  );
+}
+
+function ClientSection({
+  selected,
+  names,
+  handlers,
+}: {
+  selected: string[];
+  names: ServiceFilterNames;
+  handlers: ReturnType<typeof listFieldHandlers>;
+}) {
+  const [search, setSearch] = useState("");
+  const debounced = useDebouncedValue(search.trim(), 300);
+  const base = useListAccountOptionsQuery({ limit: FILTER_OPTIONS_LIMIT });
+  const found = useListAccountOptionsQuery(
+    { search: debounced, limit: FILTER_OPTIONS_LIMIT },
+    { skip: !debounced },
+  );
+  const items = (debounced ? found.data : base.data)?.items ?? [];
+  return (
+    <MultiFilterSelect
+      label="Client"
+      allLabel="All clients"
+      options={items.map((a) => ({ value: a.id, label: a.name }))}
+      selected={selected}
+      nameOf={names.companyName}
+      onToggle={handlers.onToggle}
+      onClear={handlers.onClear}
+      search={{
+        value: search,
+        onChange: setSearch,
+        show: (base.data?.total ?? 0) > SEARCH_THRESHOLD,
+        serverSide: true,
+        isFetching: found.isFetching,
+        placeholder: "Search clients",
+      }}
+    />
+  );
+}
+
+export function ServiceFilterPanel({
+  values,
+  names,
+  board,
+  showOwnerFilter,
+  canFilterServices,
+  canFilterClients,
+  myId,
+  total,
+  isUpdating,
+  setParams,
+  onClearAll,
+}: {
+  values: ServiceFilterValues;
+  names: ServiceFilterNames;
+  board: boolean;
+  showOwnerFilter: boolean;
+  canFilterServices: boolean;
+  canFilterClients: boolean;
+  myId: string | undefined;
+  total: number | undefined;
+  isUpdating: boolean;
+  setParams: SetParams;
+  onClearAll: () => void;
+}) {
+  const fields = useFieldHandlers(setParams, names);
+  const services = useServiceNames(canFilterServices);
+  return (
+    <FilterPanel
+      activeCount={countServiceFilters(values, board)}
+      total={total}
+      isUpdating={isUpdating}
+      noun={NOUN}
+      onClearAll={onClearAll}
+    >
+      {showOwnerFilter ? (
+        <OwnerFilterSelect
+          module="CLIENT_SERVICES"
+          label="Who does it"
+          selected={values.owners}
+          myId={myId}
+          nameOf={names.ownerName}
+          onToggle={fields.who.onToggle}
+          onClear={fields.who.onClear}
+        />
+      ) : null}
+      {canFilterServices ? (
+        <MultiFilterSelect
+          label="Service"
+          allLabel="All services"
+          options={services.items
+            .filter((s) => !s.archivedAt)
+            .map((s) => ({ value: s.id, label: s.name }))}
+          selected={values.services}
+          nameOf={services.nameOf}
+          onToggle={fields.service.onToggle}
+          onClear={fields.service.onClear}
+        />
+      ) : null}
+      {canFilterClients ? (
+        <ClientSection
+          selected={values.clients}
+          names={names}
+          handlers={fields.client}
+        />
+      ) : null}
+      <MultiFilterSelect
+        label="Due"
+        allLabel="Any time"
+        options={DUE_OPTIONS}
+        selected={values.due}
+        nameOf={dueName}
+        onToggle={fields.due.onToggle}
+        onClear={fields.due.onClear}
+      />
+      {board ? null : (
+        <MultiFilterSelect
+          label="Status"
+          allLabel="All except skipped"
+          options={STATUS_OPTIONS}
+          selected={values.statuses}
+          nameOf={statusName}
+          onToggle={fields.status.onToggle}
+          onClear={fields.status.onClear}
+        />
+      )}
+    </FilterPanel>
+  );
+}
