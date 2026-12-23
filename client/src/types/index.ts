@@ -817,6 +817,9 @@ export type UndoResult = {
 
 export type FileKind = "PDF" | "IMAGE" | "WORD" | "EXCEL" | "CSV";
 
+/** A record that can hold files: the four CRM records and, from feature 24, a piece of service work. */
+export type FileEntity = ReassignEntity | "SERVICE_CYCLES";
+
 /** A file on a record (feature 16). `home` is where it was added; the routes use it. */
 export type RecordFile = {
   id: string;
@@ -827,7 +830,7 @@ export type RecordFile = {
   createdAt: string;
   /** PDF, JPG, PNG, WebP. */
   previewable: boolean;
-  home: { entity: ReassignEntity; id: string; name: string };
+  home: { entity: FileEntity; id: string; name: string };
   actions: { rename: boolean; delete: boolean };
 };
 
@@ -2836,6 +2839,7 @@ export type ServiceWorkCard = {
   assignee: UserRef;
   referenceNumber: string | null;
   hasNote: boolean;
+  fileCount: number;
   serviceStatus: ClientServiceStatus;
   /** The If-Match version. */
   updatedAt: string;

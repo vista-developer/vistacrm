@@ -6,36 +6,39 @@
  * Delete; having uploaded the file gives no right to delete it.
  */
 import { hasPermission } from '../common/authorization/has-permission';
-import { moduleOf } from '../common/authorization/record-links';
-import type { ReassignEntity } from '../common/constants';
 import type { AuthUser } from '../common/types/auth-user';
+import { fileModuleOf, type AttachmentEntity } from './attachment-homes';
 
 type ActionUser = Pick<AuthUser, 'id' | 'companyRole' | 'permissions'>;
 
 /** Whether the person may rename a file whose home they can already change. */
 export function mayRename(
   user: ActionUser,
-  home: ReassignEntity,
+  home: AttachmentEntity,
   uploadedById: string,
 ): boolean {
   return (
-    uploadedById === user.id || hasPermission(user, moduleOf(home), 'delete')
+    uploadedById === user.id ||
+    hasPermission(user, fileModuleOf(home), 'delete')
   );
 }
 
 /** Whether the person may delete a file whose home they can already change. */
-export function mayDeleteFile(user: ActionUser, home: ReassignEntity): boolean {
-  return hasPermission(user, moduleOf(home), 'delete');
+export function mayDeleteFile(
+  user: ActionUser,
+  home: AttachmentEntity,
+): boolean {
+  return hasPermission(user, fileModuleOf(home), 'delete');
 }
 
 export function attachmentActions(
   user: ActionUser,
-  home: ReassignEntity,
+  home: AttachmentEntity,
   uploadedById: string,
   homeReadOnly: boolean,
 ): { rename: boolean; delete: boolean } {
   const canChange =
-    !homeReadOnly && hasPermission(user, moduleOf(home), 'edit');
+    !homeReadOnly && hasPermission(user, fileModuleOf(home), 'edit');
   return {
     rename: canChange && mayRename(user, home, uploadedById),
     delete: canChange && mayDeleteFile(user, home),

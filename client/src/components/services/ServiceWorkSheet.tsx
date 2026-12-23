@@ -23,6 +23,8 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { Detail } from "@/components/common/DetailFields";
+import { RecordFileDrop } from "@/components/files/RecordFileDrop";
+import { RecordFiles } from "@/components/files/RecordFiles";
 import { OptionSelect } from "@/components/common/OptionSelect";
 import { ChangeDueDateDialog } from "@/components/services/ChangeDueDateDialog";
 import { FinishWorkDialog } from "@/components/services/FinishWorkDialog";
@@ -35,6 +37,8 @@ import { SkipWorkDialog } from "@/components/services/SkipWorkDialog";
 import { workTitle } from "@/components/services/service-work-text";
 import { useExitableDialog } from "@/hooks/useExitableDialog";
 import { useMoveServiceWork } from "@/hooks/useMoveServiceWork";
+import { usePermission } from "@/hooks/usePermission";
+import { useRecordFiles } from "@/hooks/useRecordFiles";
 import { isApiError } from "@/lib/api-error";
 import { BILLING_INTERVAL_LABEL } from "@/lib/deals";
 import { shortDay } from "@/lib/engagements";
@@ -196,6 +200,26 @@ function WorkNotes({ work }: { work: ServiceWorkDetail }) {
         ) : null}
       </div>
     </>
+  );
+}
+
+/**
+ * The Files card of one piece of work, the same card the CRM records use. Listing and download need
+ * Client services view (the sheet itself); upload needs edit on this work. Rename and delete follow
+ * each file's own `actions` from the server. The gating is this one line.
+ */
+function WorkFiles({ work }: { work: ServiceWorkDetail }) {
+  const canEdit = usePermission("CLIENT_SERVICES", "edit");
+  const canUpload = canEdit && work.actions.move;
+  const files = useRecordFiles({
+    entity: "SERVICE_CYCLES",
+    id: work.id,
+    canUpload,
+  });
+  return (
+    <RecordFileDrop files={files}>
+      <RecordFiles />
+    </RecordFileDrop>
   );
 }
 
@@ -414,6 +438,8 @@ function Body({ workId, onClose }: { workId: string; onClose: () => void }) {
       ) : null}
 
       <WorkNotes key={work.id} work={work} />
+
+      <WorkFiles key={work.id} work={work} />
 
       <Section title="History">
         <ServiceWorkHistory id={work.id} />

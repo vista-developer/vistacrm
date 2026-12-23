@@ -14,7 +14,7 @@ import { entityHref } from "@/lib/activities";
 import { fileKind, formatBytes } from "@/lib/attachments";
 import { FOLLOW_UP_RECORD_NOUN } from "@/lib/follow-ups";
 import { relativeTime } from "@/lib/relative-time";
-import type { ReassignEntity, RecordFile } from "@/types";
+import type { FileEntity, RecordFile } from "@/types";
 
 /**
  * One file: coloured type icon, the name (opens a preview or downloads), and under it size, who
@@ -31,7 +31,7 @@ export function FileRow({
 }: {
   file: RecordFile;
   /** The record whose card this is. */
-  here: { entity: ReassignEntity; id: string };
+  here: { entity: FileEntity; id: string };
   opening: boolean;
   onOpen: (download: boolean) => void;
   onRename: () => void;
@@ -39,8 +39,12 @@ export function FileRow({
   openRef: (node: HTMLButtonElement | null) => void;
 }) {
   const kind = fileKind(file.fileName, file.contentType);
+  // Work files live on the work itself; nothing else shows them.
+  const homeEntity = file.home.entity;
+  const home =
+    homeEntity === "SERVICE_CYCLES" ? null : { ...file.home, entity: homeEntity };
   const elsewhere =
-    file.home.entity !== here.entity || file.home.id !== here.id;
+    home !== null && (home.entity !== here.entity || home.id !== here.id);
   return (
     <li className="flex items-start gap-2 py-2.5">
       <HugeiconsIcon
@@ -53,7 +57,7 @@ export function FileRow({
           ref={openRef}
           type="button"
           variant="link"
-          className="h-auto justify-start p-0 text-start text-sm font-medium whitespace-normal wrap-anywhere"
+          className="h-auto justify-start p-0 max-md:min-h-11 text-start text-sm font-medium whitespace-normal wrap-anywhere"
           aria-label={`${file.previewable ? "Preview" : "Download"} ${file.fileName}`}
           aria-busy={opening}
           onClick={() => onOpen(false)}
@@ -70,15 +74,15 @@ export function FileRow({
             {relativeTime(file.createdAt)}
           </time>
         </p>
-        {elsewhere && (
+        {home && elsewhere && (
           <p className="text-xs wrap-anywhere text-muted-foreground">
-            {file.home.entity === "LEADS" ? "from" : "on"} the{" "}
-            {FOLLOW_UP_RECORD_NOUN[file.home.entity]}{" "}
+            {home.entity === "LEADS" ? "from" : "on"} the{" "}
+            {FOLLOW_UP_RECORD_NOUN[home.entity]}{" "}
             <Link
-              href={entityHref(file.home.entity, file.home.id)}
+              href={entityHref(home.entity, home.id)}
               className="font-medium text-foreground underline underline-offset-4"
             >
-              {file.home.name}
+              {home.name}
             </Link>
           </p>
         )}
@@ -91,6 +95,7 @@ export function FileRow({
                 type="button"
                 variant="ghost"
                 size="icon-sm"
+                className="max-md:size-11"
                 aria-label={`Actions for ${file.fileName}`}
               />
             }

@@ -259,7 +259,8 @@ export type PlanStopReason =
   'STATUS' | 'BACK_TO_NEW' | 'ARCHIVED' | 'CONVERTED' | 'MANUAL';
 
 /** Records that have files, as the prefix of their audit actions. */
-export type FileRecordPrefix = 'lead' | 'account' | 'contact' | 'deal';
+export type FileRecordPrefix =
+  'lead' | 'account' | 'contact' | 'deal' | 'servicecycle';
 
 /** The kind of a file, never its name or its storage key (plan 16, 5.7). */
 export type FileAuditPayload = {
@@ -267,7 +268,7 @@ export type FileAuditPayload = {
   kind: FileKind | null;
 };
 
-/** Files on every record, 4 x 4 actions. A deleted row also names who uploaded it. */
+/** Files on every record, 5 x 4 actions. A deleted row also names who uploaded it. */
 export type FileAuditPayloads = {
   [P in FileRecordPrefix as `${P}.file_added`]: { after: FileAuditPayload };
 } & {
@@ -762,6 +763,10 @@ export const ACTION_ENTITY: Record<AuditAction, AuditEntity> = {
   'deal.file_renamed': AuditEntity.DEAL,
   'deal.file_deleted': AuditEntity.DEAL,
   'deal.file_opened': AuditEntity.DEAL,
+  'servicecycle.file_added': AuditEntity.SERVICE_CYCLE,
+  'servicecycle.file_renamed': AuditEntity.SERVICE_CYCLE,
+  'servicecycle.file_deleted': AuditEntity.SERVICE_CYCLE,
+  'servicecycle.file_opened': AuditEntity.SERVICE_CYCLE,
   'role.created': AuditEntity.ROLE,
   'role.updated': AuditEntity.ROLE,
   'role.deleted': AuditEntity.ROLE,

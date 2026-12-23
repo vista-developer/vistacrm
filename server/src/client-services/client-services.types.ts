@@ -57,6 +57,8 @@ export type ServiceWorkCard = {
   assignee: PersonRef;
   referenceNumber: string | null;
   hasNote: boolean;
+  /** Files attached to this work (plan 24, Part B). */
+  fileCount: number;
   /** Shows "Service paused" / "Service ended" on the card. */
   serviceStatus: ClientServiceStatus;
   updatedAt: string;

@@ -105,3 +105,35 @@ describe('attachmentActions (plan 16, 5.3)', () => {
     });
   });
 });
+
+describe('files on service work (plan 24, Part B)', () => {
+  const staff = userWith({
+    CLIENT_SERVICES: { view: true, edit: true, delete: false },
+  });
+
+  it('follows CLIENT_SERVICES, not another module', () => {
+    expect(attachmentActions(staff, 'SERVICE_CYCLES', 'me', false)).toEqual({
+      rename: true,
+      delete: false,
+    });
+    expect(attachmentActions(staff, 'SERVICE_CYCLES', 'other', false)).toEqual({
+      rename: false,
+      delete: false,
+    });
+    const dealsOnly = userWith({
+      DEALS: { view: true, edit: true, delete: true },
+    });
+    expect(attachmentActions(dealsOnly, 'SERVICE_CYCLES', 'me', false)).toEqual(
+      { rename: false, delete: false },
+    );
+  });
+
+  it('lets only a holder of Delete remove a file', () => {
+    const lead = userWith({
+      CLIENT_SERVICES: { view: true, edit: true, delete: true },
+    });
+    expect(mayDeleteFile(staff, 'SERVICE_CYCLES')).toBe(false);
+    expect(mayDeleteFile(lead, 'SERVICE_CYCLES')).toBe(true);
+    expect(mayRename(lead, 'SERVICE_CYCLES', 'someone-else')).toBe(true);
+  });
+});

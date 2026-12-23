@@ -1264,7 +1264,7 @@ The header gives the name, contact actions and status path the most space. Form 
 ### RecordFiles (Files card)
 
 Files: `client/src/components/files/RecordFiles.tsx`
-Last updated: 2026-12-17
+Last updated: 2026-12-23
 
 | Property | Class / primitive |
 | --- | --- |
@@ -1276,7 +1276,7 @@ Last updated: 2026-12-17
 | Feedback | "Files could not be loaded" with Retry; `Skeleton` while loading; `role="status"` regions for upload progress and for "File renamed" or "File deleted" |
 | Accent | Type icon colour from `fileKind` |
 
-**Pattern notes:** The Files card on each record's Overview, in the right column below the notes. It must sit inside a `RecordFileDrop` (it reads `useFilePicker` and renders nothing outside it). It shows the record's own files and, on a company or contact, those of the records that belong to it. Rename and Delete follow each file's `actions`. Do not add a Files tab. Files of another record show "on the deal …" or "from the lead …" as links.
+**Pattern notes:** The Files card on each record's Overview, in the right column below the notes. It must sit inside a `RecordFileDrop` (it reads `useFilePicker` and renders nothing outside it). It shows the record's own files and, on a company or contact, those of the records that belong to it. Rename and Delete follow each file's `actions`. Do not add a Files tab. Files of another record show "on the deal …" or "from the lead …" as links. Work (service cycles, feature 24 Part B) is a fifth files home: a work file shows no record link, because it sits on the work itself. The card's buttons are 44 px on phones for every home.
 
 ### RecordFileDrop
 

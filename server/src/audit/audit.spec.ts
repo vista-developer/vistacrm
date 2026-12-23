@@ -651,6 +651,14 @@ describe('file actions in audit (plan 16, 5.7)', () => {
     }
   });
 
+  it('maps the four actions on service work to its entity, outside the record History', () => {
+    for (const verb of ['added', 'renamed', 'deleted', 'opened'] as const) {
+      expect(ACTION_ENTITY[`servicecycle.file_${verb}` as AuditAction]).toBe(
+        'SERVICE_CYCLE',
+      );
+    }
+  });
+
   it('shows added, renamed and deleted in History, never opened', () => {
     for (const [prefix, entity] of entities) {
       const shown = RECORD_HISTORY_ACTIONS[entity];

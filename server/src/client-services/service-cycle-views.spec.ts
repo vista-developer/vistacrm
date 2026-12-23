@@ -27,6 +27,7 @@ function row(change: Partial<WorkRow> = {}): WorkRow {
     assignee: { id: 'u1', name: 'Asha', isActive: true },
     completedBy: null,
     clientService: { frequency: 'MONTHLY', status: 'ACTIVE' },
+    _count: { attachments: 0 },
     ...change,
   };
 }
@@ -78,6 +79,15 @@ describe('toCard', () => {
     expect(toCard(noted, ctx()).hasNote).toBe(true);
     expect(JSON.stringify(toCard(noted, ctx()))).not.toContain('trade licence');
     expect(toDetail(noted, ctx()).note).toBe('ask for the trade licence');
+  });
+});
+
+describe('files on work', () => {
+  it('counts the files on the card and the detail, never their names', () => {
+    const filed = row({ _count: { attachments: 3 } });
+    expect(toCard(filed, ctx()).fileCount).toBe(3);
+    expect(toDetail(filed, ctx()).fileCount).toBe(3);
+    expect(toCard(row(), ctx()).fileCount).toBe(0);
   });
 });
 

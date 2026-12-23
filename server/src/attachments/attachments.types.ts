@@ -1,5 +1,5 @@
 import type { Readable } from 'node:stream';
-import type { ReassignEntity } from '../common/constants';
+import type { AttachmentEntity } from './attachment-homes';
 import type { UserRef } from '../users/users.types';
 
 export type { Paginated } from '../common/types/paginated';
@@ -16,7 +16,7 @@ export type RecordFile = {
   /** PDF, JPG, PNG, WebP. */
   previewable: boolean;
   /** Where it was added. Always a record the reader may open. */
-  home: { entity: ReassignEntity; id: string; name: string };
+  home: { entity: AttachmentEntity; id: string; name: string };
   actions: { rename: boolean; delete: boolean };
 };
 

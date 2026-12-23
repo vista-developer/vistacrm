@@ -1,16 +1,17 @@
 import { fileResponseHandler } from "@/lib/file-response";
 import { UPLOAD_PROGRESS_HEADER } from "@/lib/upload-fetch";
 import { baseApi } from "@/store/api/baseApi";
-import type { Paginated, RecordFile, ReassignEntity } from "@/types";
+import type { FileEntity, Paginated, RecordFile } from "@/types";
 
-const ENTITY_PATH: Record<ReassignEntity, string> = {
+const ENTITY_PATH: Record<FileEntity, string> = {
   LEADS: "leads",
   ACCOUNTS: "accounts",
   CONTACTS: "contacts",
   DEALS: "deals",
+  SERVICE_CYCLES: "service-cycles",
 };
 
-export type FileTarget = { entity: ReassignEntity; id: string };
+export type FileTarget = { entity: FileEntity; id: string };
 export type ListFilesArg = FileTarget & { page: number; limit: number };
 
 const base = ({ entity, id }: FileTarget) =>
@@ -27,6 +28,15 @@ function afterWrite({ entity, id }: FileTarget) {
     "Activity" as const,
     ...(entity === "LEADS"
       ? [{ type: "Lead" as const, id: `HISTORY:${id}` }]
+      : []),
+    // A file makes work "touched": the work, the board, the lists and the client services change.
+    ...(entity === "SERVICE_CYCLES"
+      ? [
+          { type: "ServiceCycle" as const, id },
+          { type: "ServiceCycle" as const, id: "LIST" },
+          { type: "ServiceCycle" as const, id: "BOARD" },
+          { type: "ClientService" as const, id: "LIST" },
+        ]
       : []),
   ];
 }

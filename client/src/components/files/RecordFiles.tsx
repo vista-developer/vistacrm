@@ -112,7 +112,14 @@ export function RecordFiles() {
           (coarse ? (
             <DropdownMenu>
               <DropdownMenuTrigger
-                render={<Button type="button" size="sm" variant="outline" />}
+                render={
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="max-md:h-11"
+                  />
+                }
               >
                 <HugeiconsIcon icon={Upload01Icon} data-icon="inline-start" />
                 Upload
@@ -129,7 +136,13 @@ export function RecordFiles() {
               </DropdownMenuContent>
             </DropdownMenu>
           ) : (
-            <Button type="button" size="sm" variant="outline" onClick={choose}>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="max-md:h-11"
+              onClick={choose}
+            >
               <HugeiconsIcon icon={Upload01Icon} data-icon="inline-start" />
               Upload
             </Button>
@@ -155,6 +168,7 @@ export function RecordFiles() {
             type="button"
             variant="outline"
             size="sm"
+            className="max-md:h-11"
             disabled={files.isFetching}
             onClick={files.refetch}
           >
@@ -212,7 +226,7 @@ export function RecordFiles() {
           type="button"
           variant="ghost"
           size="sm"
-          className="-ml-3"
+          className="-ml-3 max-md:h-11"
           disabled={files.isFetching}
           onClick={files.showMore}
         >
@@ -229,6 +243,7 @@ export function RecordFiles() {
               type="button"
               variant="outline"
               size="sm"
+              className="max-md:h-11"
               disabled={files.isFetching || files.page <= 1}
               onClick={() => files.goToPage(files.page - 1)}
             >
@@ -238,6 +253,7 @@ export function RecordFiles() {
               type="button"
               variant="outline"
               size="sm"
+              className="max-md:h-11"
               disabled={files.isFetching || files.page >= files.pages}
               onClick={() => files.goToPage(files.page + 1)}
             >

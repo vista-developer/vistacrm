@@ -250,18 +250,21 @@ export type TouchFacts = {
   note: string | null;
   referenceNumber: string | null;
   dueSetByHand: boolean;
+  /** At least one file is attached (plan 24, Part B). */
+  hasFiles: boolean;
 };
 
 /**
- * Work someone has started or written on. A rule may remove untouched work and
- * never touched work. (Part B adds "has a file".)
+ * Work someone has started or written on, or attached a file to. A rule may
+ * remove untouched work and never touched work.
  */
 export function isTouched(work: TouchFacts): boolean {
   return (
     work.status !== 'NOT_STARTED' ||
     work.note !== null ||
     work.referenceNumber !== null ||
-    work.dueSetByHand
+    work.dueSetByHand ||
+    work.hasFiles
   );
 }
 

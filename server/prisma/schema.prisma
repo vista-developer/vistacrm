@@ -634,27 +634,31 @@ model Activity {
 }
 
 model Attachment {
-  id           String   @id @default(uuid()) @db.Uuid
-  companyId    String   @db.Uuid
+  id             String   @id @default(uuid()) @db.Uuid
+  companyId      String   @db.Uuid
   // Path inside private storage. Never returned by the API.
-  storageKey   String   @unique
-  fileName     String
-  contentType  String
-  byteSize     Int
-  uploadedById String   @db.Uuid
-  leadId       String?  @db.Uuid
-  accountId    String?  @db.Uuid
-  contactId    String?  @db.Uuid
-  dealId       String?  @db.Uuid
-  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  storageKey     String   @unique
+  fileName       String
+  contentType    String
+  byteSize       Int
+  uploadedById   String   @db.Uuid
+  leadId         String?  @db.Uuid
+  accountId      String?  @db.Uuid
+  contactId      String?  @db.Uuid
+  dealId         String?  @db.Uuid
+  // Work on a client service. Restrict: work with a file counts as touched and is never deleted.
+  serviceCycleId String?  @db.Uuid
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
 
-  company    Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  uploadedBy User     @relation("AttachmentUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
-  lead       Lead?    @relation(fields: [leadId], references: [id], onDelete: Restrict)
-  account    Account? @relation(fields: [accountId], references: [id], onDelete: Restrict)
-  contact    Contact? @relation(fields: [contactId], references: [id], onDelete: Restrict)
-  deal       Deal?    @relation(fields: [dealId], references: [id], onDelete: Restrict)
+  company      Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  uploadedBy   User          @relation("AttachmentUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+  lead         Lead?         @relation(fields: [leadId], references: [id], onDelete: Restrict)
+  account      Account?      @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  contact      Contact?      @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  deal         Deal?         @relation(fields: [dealId], references: [id], onDelete: Restrict)
+  serviceCycle ServiceCycle? @relation(fields: [serviceCycleId], references: [id], onDelete: Restrict)
 
+  @@index([serviceCycleId, createdAt])
   @@index([dealId, createdAt])
   @@index([accountId, createdAt])
   @@index([contactId, createdAt])
@@ -2041,18 +2045,18 @@ model BillingCycle {
 
 // A service the client bought. Feature 24 adds service cycles, the board and a required assignee.
 model ClientService {
-  id           String              @id @default(uuid()) @db.Uuid
-  companyId    String              @db.Uuid
-  engagementId String              @db.Uuid
+  id              String              @id @default(uuid()) @db.Uuid
+  companyId       String              @db.Uuid
+  engagementId    String              @db.Uuid
   // Copy of Engagement.accountId, for the client's services list (24) without a join.
-  accountId    String              @db.Uuid
-  serviceId    String              @db.Uuid
+  accountId       String              @db.Uuid
+  serviceId       String              @db.Uuid
   // How often the work is done; independent of billing.
-  frequency    BillingInterval
-  startDate    DateTime            @db.Date
-  endDate      DateTime?           @db.Date
+  frequency       BillingInterval
+  startDate       DateTime            @db.Date
+  endDate         DateTime?           @db.Date
   // Optional until feature 24.
-  assigneeId   String?             @db.Uuid
+  assigneeId      String?             @db.Uuid
   // Per-client override of the catalog due rule; both null = use the service's rule (CHECK both or neither).
   dueMonthsAfter  Int?
   dueDaysAfter    Int?
@@ -2060,16 +2064,16 @@ model ClientService {
   nextPeriodStart DateTime?           @db.Date
   pausedAt        DateTime?           @db.Timestamptz(3)
   endedAt         DateTime?           @db.Timestamptz(3)
-  status       ClientServiceStatus @default(WAITING)
-  createdAt    DateTime            @default(now()) @db.Timestamptz(3)
-  updatedAt    DateTime            @updatedAt @db.Timestamptz(3)
+  status          ClientServiceStatus @default(WAITING)
+  createdAt       DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime            @updatedAt @db.Timestamptz(3)
 
-  company    Company    @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  engagement Engagement @relation(fields: [engagementId], references: [id], onDelete: Cascade)
-  account    Account    @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  company    Company        @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  engagement Engagement     @relation(fields: [engagementId], references: [id], onDelete: Cascade)
+  account    Account        @relation(fields: [accountId], references: [id], onDelete: Restrict)
   // Restrict: a service a client uses cannot be deleted.
-  service    Service    @relation(fields: [serviceId], references: [id], onDelete: Restrict)
-  assignee   User?      @relation("ClientServiceAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+  service    Service        @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  assignee   User?          @relation("ClientServiceAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
   cycles     ServiceCycle[]
 
   @@unique([engagementId, serviceId])
@@ -2118,6 +2122,7 @@ model ServiceCycle {
   service       Service       @relation(fields: [serviceId], references: [id], onDelete: Restrict)
   assignee      User          @relation("ServiceCycleAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
   completedBy   User?         @relation("ServiceCycleCompleter", fields: [completedById], references: [id], onDelete: Restrict)
+  attachments   Attachment[]
 
   @@unique([clientServiceId, periodStart])
   @@unique([clientServiceId, sequence])

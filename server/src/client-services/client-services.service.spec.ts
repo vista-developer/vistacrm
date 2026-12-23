@@ -18,6 +18,30 @@ function build() {
   return { tx, service };
 }
 
+describe('removeUntouchedWithin', () => {
+  it('leaves out work that has a file (plan 24, Part B)', async () => {
+    const { service } = build();
+    const queryRaw = jest.fn().mockResolvedValue([] as { id: string }[]);
+    const tx = { $queryRaw: queryRaw, serviceCycle: { deleteMany: jest.fn() } };
+    await service.removeUntouchedWithin(tx as never, 'c1', 'cs1', 'ALL');
+    const [strings, ...values] = (queryRaw.mock.calls[0] ?? []) as [
+      readonly string[],
+      ...unknown[],
+    ];
+    const text = [
+      ...strings,
+      ...values.flatMap((value) =>
+        typeof value === 'object' && value !== null && 'strings' in value
+          ? (value as { strings: string[] }).strings
+          : [],
+      ),
+    ].join(' ');
+    expect(text).toContain('"Attachment"');
+    expect(text).toContain('"serviceCycleId" = "ServiceCycle"."id"');
+    expect(tx.serviceCycle.deleteMany).not.toHaveBeenCalled();
+  });
+});
+
 describe('startWithin', () => {
   it('turns only the waiting services of the engagement active', async () => {
     const { tx, service } = build();

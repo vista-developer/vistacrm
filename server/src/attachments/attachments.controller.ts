@@ -18,11 +18,14 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { EmptyBodyDto } from '../auth/dto/empty-body.dto';
-import { moduleOf } from '../common/authorization/record-links';
-import type { ReassignEntity } from '../common/constants';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { RequirePermission } from '../common/decorators/require-permission.decorator';
 import type { AuthUser } from '../common/types/auth-user';
+import {
+  fileModuleOf,
+  SERVICE_CYCLES_HOME,
+  type AttachmentEntity,
+} from './attachment-homes';
 import { AttachmentsService } from './attachments.service';
 import type {
   Paginated,
@@ -33,7 +36,7 @@ import { ListFilesDto, RenameFileDto } from './dto/file-fields.dto';
 import { DOWNLOAD_SAFETY_HEADERS } from './file-type';
 import { UPLOAD_OPTIONS } from '../common/upload-options';
 
-function pathOf(entity: ReassignEntity): string {
+function pathOf(entity: AttachmentEntity): string {
   switch (entity) {
     case 'LEADS':
       return 'leads';
@@ -43,6 +46,8 @@ function pathOf(entity: ReassignEntity): string {
       return 'contacts';
     case 'DEALS':
       return 'deals';
+    case SERVICE_CYCLES_HOME:
+      return 'service-cycles';
     default: {
       const unreachable: never = entity;
       return unreachable;
@@ -57,8 +62,8 @@ const UUID_V4 = new ParseUUIDPipe({ version: '4' });
  * stays a fixed value on every route. The five routes are the same under each
  * record; `:id` is always the file's home record (plan 16, section 4).
  */
-export function attachmentsController(entity: ReassignEntity): Type<object> {
-  const module = moduleOf(entity);
+export function attachmentsController(entity: AttachmentEntity): Type<object> {
+  const module = fileModuleOf(entity);
 
   @Controller(`${pathOf(entity)}/:id/attachments`)
   class RecordAttachmentsController {
@@ -136,7 +141,7 @@ export function attachmentsController(entity: ReassignEntity): Type<object> {
     }
   }
 
-  // Four classes, four names: Nest and the logs tell them apart by name.
+  // Five classes, five names: Nest and the logs tell them apart by name.
   Object.defineProperty(RecordAttachmentsController, 'name', {
     value: `${pathOf(entity)}AttachmentsController`,
   });
@@ -147,3 +152,5 @@ export const LeadAttachmentsController = attachmentsController('LEADS');
 export const AccountAttachmentsController = attachmentsController('ACCOUNTS');
 export const ContactAttachmentsController = attachmentsController('CONTACTS');
 export const DealAttachmentsController = attachmentsController('DEALS');
+export const ServiceCycleAttachmentsController =
+  attachmentsController(SERVICE_CYCLES_HOME);

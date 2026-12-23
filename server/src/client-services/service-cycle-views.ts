@@ -35,6 +35,7 @@ export const WORK_SELECT = {
   assignee: { select: PERSON_SELECT },
   completedBy: { select: { id: true, name: true } },
   clientService: { select: { frequency: true, status: true } },
+  _count: { select: { attachments: true } },
 } satisfies Prisma.ServiceCycleSelect;
 
 export type WorkRow = Prisma.ServiceCycleGetPayload<{
@@ -103,6 +104,7 @@ export function toCard(row: WorkRow, ctx: WorkViewContext): ServiceWorkCard {
     },
     referenceNumber: row.referenceNumber,
     hasNote: row.note !== null,
+    fileCount: row._count.attachments,
     serviceStatus: row.clientService.status,
     updatedAt: row.updatedAt.toISOString(),
     actions: {

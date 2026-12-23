@@ -169,6 +169,27 @@ describe('ending a client service', () => {
 });
 
 describe('changing how often', () => {
+  it('counts work with a file as started (plan 24, Part B)', async () => {
+    const h = build(service());
+    h.tx.serviceCycle.findMany.mockResolvedValueOnce([
+      { periodStart: day('2027-01-01'), periodEnd: day('2027-01-31') },
+    ] as never);
+    await expect(
+      h.manage.update(
+        user,
+        'cs1',
+        { frequency: 'YEARLY', applyFrom: '2027-01-15' },
+        h.version,
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    const where = (
+      h.tx.serviceCycle.findMany.mock.calls[0] as unknown as [
+        { where: { OR: unknown[] } },
+      ]
+    )[0].where;
+    expect(where.OR).toContainEqual({ attachments: { some: {} } });
+  });
+
   it('refuses a start date on or before started work', async () => {
     const h = build(service());
     h.tx.serviceCycle.findMany.mockResolvedValueOnce([

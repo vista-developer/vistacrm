@@ -62,9 +62,16 @@ export function servicesKey(list: readonly ClientServiceInput[]): string {
     .join('|');
 }
 
-/** The work a rule may remove: not started, nothing written on it (plan 24, 5.3). */
+/**
+ * The work a rule may remove: not started, nothing written on it, no file
+ * attached (plan 24, 5.3 and Part B). The file test also keeps the delete from
+ * meeting the RESTRICT link.
+ */
 const UNTOUCHED = Prisma.sql`"status" = 'NOT_STARTED' AND "note" IS NULL
-  AND "referenceNumber" IS NULL AND NOT "dueSetByHand"`;
+  AND "referenceNumber" IS NULL AND NOT "dueSetByHand"
+  AND NOT EXISTS (
+    SELECT 1 FROM "Attachment" f WHERE f."serviceCycleId" = "ServiceCycle"."id"
+  )`;
 
 /**
  * Client services (plans 21 and 24). The billing module calls `replaceWithin`
@@ -394,6 +401,8 @@ export class ClientServicesService implements OnModuleInit {
         companyId,
         clientServiceId,
         id: { in: rows.map((row) => row.id) },
+        // A file added while this waited for the row lock: the row is kept.
+        attachments: { none: {} },
       },
     });
     return removed.count;

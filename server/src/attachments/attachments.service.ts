@@ -20,18 +20,13 @@ import type {
 } from '../audit/audit.types';
 import { hasPermission } from '../common/authorization/has-permission';
 import {
-  homeOf,
-  moduleOf,
-  ownWhere,
   timelineWhere,
-  type RecordHome,
   type TimelineScopes,
 } from '../common/authorization/record-links';
 import {
   ATTACHMENT_MAX_BYTES,
   ATTACHMENTS_PER_RECORD_MAX,
   DEFAULT_TX_OPTIONS,
-  type ReassignEntity,
 } from '../common/constants';
 import { hasCode, isDeadlock } from '../common/db-helpers';
 import {
@@ -42,6 +37,7 @@ import { fieldError } from '../common/errors/field-error';
 import { FORBIDDEN_MESSAGE } from '../common/guards/permission.guard';
 import type { AuthUser } from '../common/types/auth-user';
 import type { RecordAccess } from '../common/types/record-access';
+import { ServiceCycleFilesAccess } from '../client-services/service-cycle-files-access';
 import { ContactsService } from '../contacts/contacts.service';
 import { DealsService } from '../deals/deals.service';
 import { Prisma } from '../generated/prisma/client';
@@ -56,6 +52,14 @@ import {
   type OpenedFile,
   type StorageProvider,
 } from '../storage/storage.types';
+import {
+  fileHomeOf,
+  fileModuleOf,
+  ownFileWhere,
+  SERVICE_CYCLES_HOME,
+  type AttachmentEntity,
+  type FileHome,
+} from './attachment-homes';
 import {
   attachmentActions,
   mayDeleteFile,
@@ -90,6 +94,9 @@ const MSG_CHANGED =
 const MSG_LOAD_FAILED = 'Failed to load files';
 const MSG_SAVE_FAILED = 'Failed to save file';
 
+/** The two calls the files module needs of any home. */
+type FileHomeAccess = Pick<RecordAccess, 'assertCanView' | 'lockForChange'>;
+
 const ATTACHMENT_SELECT = {
   id: true,
   fileName: true,
@@ -101,6 +108,7 @@ const ATTACHMENT_SELECT = {
   accountId: true,
   contactId: true,
   dealId: true,
+  serviceCycleId: true,
   uploadedBy: { select: { id: true, name: true, isActive: true } },
   lead: { select: { name: true, archivedAt: true, status: true } },
   account: { select: { name: true, archivedAt: true } },
@@ -108,6 +116,8 @@ const ATTACHMENT_SELECT = {
     select: { firstName: true, lastName: true, archivedAt: true },
   },
   deal: { select: { title: true, archivedAt: true } },
+  // The service's name only: the work's client is not named here.
+  serviceCycle: { select: { service: { select: { name: true } } } },
 } satisfies Prisma.AttachmentSelect;
 
 type AttachmentRow = Prisma.AttachmentGetPayload<{
@@ -116,10 +126,10 @@ type AttachmentRow = Prisma.AttachmentGetPayload<{
 
 /** The link column a file of this home carries. One link, never more. */
 function linkData(
-  home: RecordHome,
+  home: FileHome,
 ): Pick<
   Prisma.AttachmentUncheckedCreateInput,
-  'leadId' | 'accountId' | 'contactId' | 'dealId'
+  'leadId' | 'accountId' | 'contactId' | 'dealId' | 'serviceCycleId'
 > {
   switch (home.entity) {
     case 'LEADS':
@@ -130,6 +140,8 @@ function linkData(
       return { contactId: home.id };
     case 'DEALS':
       return { dealId: home.id };
+    case SERVICE_CYCLES_HOME:
+      return { serviceCycleId: home.id };
     default: {
       const unreachable: never = home.entity;
       return unreachable;
@@ -137,7 +149,7 @@ function linkData(
   }
 }
 
-function folderOf(entity: ReassignEntity): string {
+function folderOf(entity: AttachmentEntity): string {
   switch (entity) {
     case 'LEADS':
       return 'leads';
@@ -147,6 +159,8 @@ function folderOf(entity: ReassignEntity): string {
       return 'contacts';
     case 'DEALS':
       return 'deals';
+    case SERVICE_CYCLES_HOME:
+      return 'service-cycles';
     default: {
       const unreachable: never = entity;
       return unreachable;
@@ -154,7 +168,7 @@ function folderOf(entity: ReassignEntity): string {
   }
 }
 
-function prefixOf(entity: ReassignEntity): FileRecordPrefix {
+function prefixOf(entity: AttachmentEntity): FileRecordPrefix {
   switch (entity) {
     case 'LEADS':
       return 'lead';
@@ -164,6 +178,8 @@ function prefixOf(entity: ReassignEntity): FileRecordPrefix {
       return 'contact';
     case 'DEALS':
       return 'deal';
+    case SERVICE_CYCLES_HOME:
+      return 'servicecycle';
     default: {
       const unreachable: never = entity;
       return unreachable;
@@ -173,7 +189,7 @@ function prefixOf(entity: ReassignEntity): FileRecordPrefix {
 
 /** Ids and the kind only: never a file name or a storage key. */
 function fileEntry(
-  entity: ReassignEntity,
+  entity: AttachmentEntity,
   verb: 'added' | 'renamed' | 'opened',
   entityId: string,
   after: FileAuditPayload,
@@ -183,7 +199,7 @@ function fileEntry(
 }
 
 function fileDeletedEntry(
-  entity: ReassignEntity,
+  entity: AttachmentEntity,
   entityId: string,
   before: FileAuditPayload & { uploadedById: string },
 ): AuditEntry {
@@ -206,8 +222,10 @@ function fullName(firstName: string, lastName: string | null): string {
 }
 
 /**
- * Files on leads, companies, contacts and deals (plan 16). Each record is
- * reached only through its module (`RecordAccess` and `viewWhere`); this
+ * Files on leads, companies, contacts, deals and, from plan 24 Part B, service
+ * work (plan 16). Each record is
+ * reached only through its module (`RecordAccess`, `viewWhere`, and
+ * `ServiceCycleFilesAccess` for work); this
  * service reads and writes the Attachment table and nothing else. Storage is
  * never touched while a record row is locked, and no file name or storage key
  * enters an audit row, a log or an error.
@@ -224,6 +242,7 @@ export class AttachmentsService implements OnModuleInit {
     @Inject(AccountsService) private readonly accounts: AccountsService,
     @Inject(ContactsService) private readonly contacts: ContactsService,
     @Inject(DealsService) private readonly deals: DealsService,
+    private readonly work: ServiceCycleFilesAccess,
     @Inject(STORAGE_PROVIDER) private readonly storage: StorageProvider,
     private readonly stored: StoredContentRegistry,
   ) {}
@@ -282,7 +301,7 @@ export class AttachmentsService implements OnModuleInit {
   /** The record's own files and those the timeline rule gathers (5.3). */
   async list(
     user: AuthUser,
-    entity: ReassignEntity,
+    entity: AttachmentEntity,
     recordId: string,
     query: ListFilesDto,
   ): Promise<Paginated<RecordFile>> {
@@ -292,7 +311,9 @@ export class AttachmentsService implements OnModuleInit {
       const where: Prisma.AttachmentWhereInput = {
         AND: [
           { companyId: user.companyId },
-          timelineWhere(entity, id, this.scopes(user)),
+          entity === SERVICE_CYCLES_HOME
+            ? ownFileWhere(entity, id)
+            : timelineWhere(entity, id, this.scopes(user)),
         ],
       };
       const total = await this.prisma.attachment.count({ where });
@@ -326,7 +347,7 @@ export class AttachmentsService implements OnModuleInit {
    */
   async download(
     user: AuthUser,
-    entity: ReassignEntity,
+    entity: AttachmentEntity,
     recordId: string,
     fileId: string,
   ): Promise<FileDownload> {
@@ -339,7 +360,7 @@ export class AttachmentsService implements OnModuleInit {
         where: {
           id: fileId.toLowerCase(),
           companyId: user.companyId,
-          ...ownWhere(entity, id),
+          ...ownFileWhere(entity, id),
         },
         select: {
           id: true,
@@ -386,19 +407,19 @@ export class AttachmentsService implements OnModuleInit {
 
   async upload(
     user: AuthUser,
-    entity: ReassignEntity,
+    entity: AttachmentEntity,
     recordId: string,
     file: UploadedFileData | undefined,
   ): Promise<RecordFile> {
     const id = recordId.toLowerCase();
-    const home: RecordHome = { entity, id };
+    const home: FileHome = { entity, id };
     const attachmentId = randomUUID();
     // Set once the clean-up row exists: from then on a failure must settle it.
     let reserved: string | null = null;
     try {
       // 1. Everything that can be refused is refused before anything is stored.
       const { readOnly } = await this.access(entity).assertCanView(user, id);
-      if (!hasPermission(user, moduleOf(entity), 'edit')) {
+      if (!hasPermission(user, fileModuleOf(entity), 'edit')) {
         throw new ForbiddenException(FORBIDDEN_MESSAGE);
       }
       if (readOnly) await this.refuseReadOnly(user, entity, id);
@@ -434,7 +455,7 @@ export class AttachmentsService implements OnModuleInit {
       const row = await this.write(async (tx) => {
         await this.access(entity).lockForChange(tx, user, id);
         const count = await tx.attachment.count({
-          where: { companyId: user.companyId, ...ownWhere(entity, id) },
+          where: { companyId: user.companyId, ...ownFileWhere(entity, id) },
         });
         if (count >= ATTACHMENTS_PER_RECORD_MAX) {
           throw new ConflictException(MSG_LIMIT);
@@ -485,7 +506,7 @@ export class AttachmentsService implements OnModuleInit {
 
   async rename(
     user: AuthUser,
-    entity: ReassignEntity,
+    entity: AttachmentEntity,
     recordId: string,
     fileId: string,
     dto: RenameFileDto,
@@ -499,7 +520,7 @@ export class AttachmentsService implements OnModuleInit {
           where: {
             id: attachmentId,
             companyId: user.companyId,
-            ...ownWhere(entity, id),
+            ...ownFileWhere(entity, id),
           },
           select: { ...ATTACHMENT_SELECT, storageKey: true },
         });
@@ -519,7 +540,7 @@ export class AttachmentsService implements OnModuleInit {
           where: {
             id: attachmentId,
             companyId: user.companyId,
-            ...ownWhere(entity, id),
+            ...ownFileWhere(entity, id),
           },
           data: { fileName },
         });
@@ -550,7 +571,7 @@ export class AttachmentsService implements OnModuleInit {
    */
   async remove(
     user: AuthUser,
-    entity: ReassignEntity,
+    entity: AttachmentEntity,
     recordId: string,
     fileId: string,
   ): Promise<{ id: string }> {
@@ -566,7 +587,7 @@ export class AttachmentsService implements OnModuleInit {
           where: {
             id: attachmentId,
             companyId: user.companyId,
-            ...ownWhere(entity, id),
+            ...ownFileWhere(entity, id),
           },
           select: {
             storageKey: true,
@@ -579,7 +600,7 @@ export class AttachmentsService implements OnModuleInit {
           where: {
             id: attachmentId,
             companyId: user.companyId,
-            ...ownWhere(entity, id),
+            ...ownFileWhere(entity, id),
           },
         });
         if (removed.count === 0) throw new NotFoundException(MSG_NOT_FOUND);
@@ -646,7 +667,7 @@ export class AttachmentsService implements OnModuleInit {
   /** Gives the exact 409 of a read-only record (archived or converted) without a write. */
   private async refuseReadOnly(
     user: AuthUser,
-    entity: ReassignEntity,
+    entity: AttachmentEntity,
     id: string,
   ): Promise<void> {
     await this.prisma.$transaction(
@@ -655,13 +676,16 @@ export class AttachmentsService implements OnModuleInit {
     );
   }
 
-  private countFiles(user: AuthUser, home: RecordHome): Promise<number> {
+  private countFiles(user: AuthUser, home: FileHome): Promise<number> {
     return this.prisma.attachment.count({
-      where: { companyId: user.companyId, ...ownWhere(home.entity, home.id) },
+      where: {
+        companyId: user.companyId,
+        ...ownFileWhere(home.entity, home.id),
+      },
     });
   }
 
-  private access(entity: ReassignEntity): RecordAccess {
+  private access(entity: AttachmentEntity): FileHomeAccess {
     switch (entity) {
       case 'LEADS':
         return this.leads;
@@ -671,6 +695,8 @@ export class AttachmentsService implements OnModuleInit {
         return this.contacts;
       case 'DEALS':
         return this.deals;
+      case SERVICE_CYCLES_HOME:
+        return this.work;
       default: {
         const unreachable: never = entity;
         return unreachable;
@@ -693,7 +719,7 @@ export class AttachmentsService implements OnModuleInit {
    * may be shown. Actions follow the home. Never carries the storage key.
    */
   private toRecordFile(user: AuthUser, row: AttachmentRow): RecordFile | null {
-    const home = homeOf(row);
+    const home = fileHomeOf(row);
     if (home === null) return null;
     let name = '';
     let readOnly: boolean;
@@ -718,6 +744,11 @@ export class AttachmentsService implements OnModuleInit {
       case 'DEALS':
         name = row.deal?.title ?? '';
         readOnly = row.deal === null || row.deal.archivedAt !== null;
+        break;
+      case SERVICE_CYCLES_HOME:
+        name = row.serviceCycle?.service.name ?? '';
+        // Work is never archived; a missing row cannot be changed.
+        readOnly = row.serviceCycle === null;
         break;
       default: {
         const unreachable: never = home.entity;
