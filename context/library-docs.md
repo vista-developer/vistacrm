@@ -91,3 +91,9 @@ Short, verified notes on installed libraries. Add a section after reading the in
 
 ## next-themes
 - `ThemeProvider` in the root layout: `attribute="class"`, `defaultTheme="system"`, `enableSystem`, `disableTransitionOnChange`; `<html suppressHydrationWarning>`.
+
+## exceljs (export, feature 27 Part B)
+- `exceljs ^4.4.0` in `server/` only. Files are written with `ExcelJS.stream.xlsx.WorkbookWriter` (`useStyles: true`, `useSharedStrings: false`) into a `PassThrough`; its chunks are collected into one `Buffer`, so the whole file exists before any response header goes out (a 400, 500 or audit failure can still answer as JSON). `commit()` each row as it is written.
+- Dropdown validation on enum columns points at a range on a `veryHidden` "Lists" sheet. Inline lists (`"a,b,c"`) break on commas and stop at 255 characters.
+- exceljs turns a `Date` into an Excel serial by its UTC fields: move instants to company wall-clock time first (`companyWallClock` in `common/company-time.ts`), and build DATE values with `Date.UTC(y, m - 1, d)`.
+- In tests, read a file back with `await new ExcelJS.Workbook().xlsx.load(buffer)`.

@@ -29,6 +29,10 @@ import {
   leadFilterApiParams,
   countActiveFilters,
   readLeadFilters,
+  LEAD_MAX_SEARCH,
+  LEAD_DEFAULT_SORT,
+  parseLeadSort,
+  leadListApiParams,
 } from "@/components/leads/LeadFilters";
 import {
   LEAD_COLUMNS,
@@ -40,7 +44,12 @@ import { useColumnVisibility } from "@/hooks/useColumnVisibility";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { ReassignDialog } from "@/components/ownership/ReassignDialog";
 import { ownerSnapshot, type ReassignSnapshot } from "@/lib/ownership";
+import { ExportButton } from "@/components/common/ExportButton";
+import { ExportDialog } from "@/components/common/ExportDialog";
 import { SelectionBar } from "@/components/common/SelectionBar";
+import { LEADS_EXPORT_CONFIG } from "@/components/leads/lead-export";
+import { useExportDialog } from "@/hooks/useExportDialog";
+import { usePermission } from "@/hooks/usePermission";
 import { useRowSelection } from "@/hooks/useRowSelection";
 import { useExitableDialog } from "@/hooks/useExitableDialog";
 import {
@@ -65,29 +74,17 @@ import { useGetMeQuery } from "@/store/api/authApi";
 import { useListLeadsQuery } from "@/store/api/leadsApi";
 import type {
   LeadDetail,
-  LeadSort,
   LeadListItem,
   LeadStatus,
   ListLeadsParams,
 } from "@/types";
 
 const DEFAULT_PAGE_SIZE = 25;
-const SORTS: LeadSort[] = [
-  "name",
-  "-name",
-  "updatedAt",
-  "-updatedAt",
-  "createdAt",
-  "-createdAt",
-  "nextFollowUpAt",
-  "-nextFollowUpAt",
-];
 
 function parseSize(value: string | null): number {
   const n = Number(value);
   return PAGE_SIZE_OPTIONS.some((o) => o === n) ? n : DEFAULT_PAGE_SIZE;
 }
-const MAX_SEARCH = 120;
 
 /**
  * After a card's menu moved it, its menu button is a new element in another column (or the card
@@ -108,23 +105,20 @@ function restoreActionsFocus(leadId: string) {
   window.setTimeout(attempt, 350);
 }
 
-function isSort(value: string | null): value is LeadSort {
-  return SORTS.some((s) => s === value);
-}
-
 export function LeadsManagement() {
   const router = useRouter();
   const { searchParams, latestParams, setParams } = useUrlQuery();
   const { data: me } = useGetMeQuery();
   const { unarchive } = useUnarchiveLead();
   const changeStatus = useChangeLeadStatus();
+  const canExport = usePermission("LEADS", "export");
+  const exportDialog = useExportDialog();
 
-  const urlSearch = (searchParams.get("q") ?? "").slice(0, MAX_SEARCH);
+  const urlSearch = (searchParams.get("q") ?? "").slice(0, LEAD_MAX_SEARCH);
   // The query uses committed values; the filter panel uses the latest ones, so ticks show at once.
   const filters = readLeadFilters(searchParams);
   const filterValues = readLeadFilters(latestParams);
-  const sortParam = searchParams.get("sort");
-  const sort: LeadSort = isSort(sortParam) ? sortParam : "-createdAt";
+  const sort = parseLeadSort(searchParams.get("sort"));
   const pageSize = parseSize(searchParams.get("size"));
   const page = parsePage(searchParams.get("page"));
 
@@ -142,7 +136,7 @@ export function LeadsManagement() {
 
   const [searchText, setSearchText] = useState(urlSearch);
   const debouncedSearch = useDebouncedValue(
-    searchText.trim().slice(0, MAX_SEARCH),
+    searchText.trim().slice(0, LEAD_MAX_SEARCH),
     300,
   );
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -193,7 +187,7 @@ export function LeadsManagement() {
   // Push the debounced search into the URL.
   useEffect(() => {
     // Only once the debounce has caught up with the box (not a stale value after re-show).
-    if (debouncedSearch !== searchText.trim().slice(0, MAX_SEARCH)) return;
+    if (debouncedSearch !== searchText.trim().slice(0, LEAD_MAX_SEARCH)) return;
     if (debouncedSearch !== urlSearch)
       setParams({ q: debouncedSearch || null });
     // Only react to the typed value, not to URL changes made elsewhere.
@@ -203,10 +197,7 @@ export function LeadsManagement() {
   const params: ListLeadsParams = {
     page,
     limit: pageSize,
-    search: urlSearch || undefined,
-    ...leadFilterApiParams(filters),
-    archived: filters.archived || undefined,
-    sort,
+    ...leadListApiParams(filters, urlSearch, sort),
   };
 
   const { data, currentData, isLoading, isError, isFetching, refetch } =
@@ -233,9 +224,13 @@ export function LeadsManagement() {
         ? LEAD_BOARD_STATUSES.filter((s) => filters.statuses.includes(s))
         : LEAD_BOARD_STATUSES,
   });
+  // With the Export right every row can be ticked; Reassign then acts only on the rows that allow it.
   const selectable =
-    currentData?.items.filter((row) => row.actions.reassign) ?? [];
+    (canExport
+      ? currentData?.items
+      : currentData?.items.filter((row) => row.actions.reassign)) ?? [];
   const selection = useRowSelection(selectable, JSON.stringify(params));
+  const reassignRows = selection.selected.filter((row) => row.actions.reassign);
 
   // A page past the end (archived the last row, or ?page=9): go to the last valid page.
   const pastEnd = Boolean(
@@ -347,9 +342,12 @@ export function LeadsManagement() {
             <SelectionBar
               count={selection.count}
               onClear={selection.clear}
+              reassignable={reassignRows.length}
               onChangeOwner={() =>
-                reassignDialog.show(ownerSnapshot("LEADS", selection.selected))
+                reassignDialog.show(ownerSnapshot("LEADS", reassignRows))
               }
+              onExport={() => exportDialog.show("selected")}
+              exportModule="LEADS"
             />
           ) : (
             <ListToolbar
@@ -396,6 +394,13 @@ export function LeadsManagement() {
                   onToggle={columns.setVisible}
                   onReset={columns.reset}
                   isDefault={columns.isDefault}
+                />
+              )}
+              {layout === "board" ? null : (
+                <ExportButton
+                  module="LEADS"
+                  disabled={!data || data.total === 0}
+                  onClick={() => exportDialog.show()}
                 />
               )}
             </ListToolbar>
@@ -527,7 +532,7 @@ export function LeadsManagement() {
             selection={selection}
             sort={sort}
             onSort={(next) =>
-              setParams({ sort: next === "-createdAt" ? null : next })
+              setParams({ sort: next === LEAD_DEFAULT_SORT ? null : next })
             }
             {...rowHandlers}
             isVisible={columns.isVisible}
@@ -545,6 +550,14 @@ export function LeadsManagement() {
         onCreated={(created: LeadDetail) => router.push(`/leads/${created.id}`)}
       />
       <ReassignDialog dialog={reassignDialog} onMoved={selection.clear} />
+      <ExportDialog
+        config={LEADS_EXPORT_CONFIG}
+        open={exportDialog.open}
+        onOpenChange={exportDialog.onOpenChange}
+        pageParams={searchParams}
+        selectedIds={selection.selected.map((row) => row.id)}
+        initialRows={exportDialog.rows}
+      />
       {followUpDialogs.dialogs}
       <UnqualifyLeadDialog
         open={unqualifyDialog.open}

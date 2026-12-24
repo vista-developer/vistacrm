@@ -1,6 +1,7 @@
 import {
   addLocalDays,
   companyClock,
+  companyWallClock,
   companyDay,
   isoWeekday,
   parseLocalDate,
@@ -102,5 +103,44 @@ describe('companyDay and the calendar helpers', () => {
 
   it('refuses an impossible calendar date', () => {
     expect(() => addLocalDays('2026-02-30', 1)).toThrow(RangeError);
+  });
+});
+
+describe('companyWallClock', () => {
+  it('reads Dubai time, which has no daylight saving', () => {
+    const wall = companyWallClock(
+      new Date('2026-12-24T20:30:00Z'),
+      'Asia/Dubai',
+    );
+    expect(wall.toISOString()).toBe('2026-12-25T00:30:00.000Z');
+  });
+
+  it('follows a clock change in London', () => {
+    // 2026-03-29 01:00 UTC is when British summer time starts.
+    expect(
+      companyWallClock(
+        new Date('2026-03-29T00:59:00Z'),
+        'Europe/London',
+      ).toISOString(),
+    ).toBe('2026-03-29T00:59:00.000Z');
+    expect(
+      companyWallClock(
+        new Date('2026-03-29T01:00:00Z'),
+        'Europe/London',
+      ).toISOString(),
+    ).toBe('2026-03-29T02:00:00.000Z');
+    // 2026-10-25 01:00 UTC is when it ends.
+    expect(
+      companyWallClock(
+        new Date('2026-10-25T00:30:00Z'),
+        'Europe/London',
+      ).toISOString(),
+    ).toBe('2026-10-25T01:30:00.000Z');
+    expect(
+      companyWallClock(
+        new Date('2026-10-25T01:30:00Z'),
+        'Europe/London',
+      ).toISOString(),
+    ).toBe('2026-10-25T01:30:00.000Z');
   });
 });

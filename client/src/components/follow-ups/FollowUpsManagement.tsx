@@ -11,14 +11,21 @@ import {
   ListPagination,
   PAGE_SIZE_OPTIONS,
 } from "@/components/common/ListPagination";
+import { ExportButton } from "@/components/common/ExportButton";
+import { ExportDialog } from "@/components/common/ExportDialog";
 import { ListToolbar } from "@/components/common/ListToolbar";
+import { FOLLOW_UPS_EXPORT_CONFIG } from "@/components/follow-ups/follow-up-export";
+import { useExportDialog } from "@/hooks/useExportDialog";
 import {
   chooseFollowUpView,
   countActiveFilters,
   FollowUpFilterChips,
   FollowUpFilterPanel,
-  followUpFilterApiParams,
   readFollowUpFilters,
+  FOLLOW_UP_MAX_SEARCH,
+  defaultFollowUpSort,
+  parseFollowUpSort,
+  followUpListApiParams,
 } from "@/components/follow-ups/FollowUpFilters";
 import {
   FOLLOW_UP_COLUMN_KEYS,
@@ -36,16 +43,11 @@ import { parsePage, useUrlQuery } from "@/hooks/useUrlQuery";
 import { useGetMeQuery } from "@/store/api/authApi";
 import { useListFollowUpsQuery } from "@/store/api/followUpsApi";
 import type {
-  FollowUpSort,
   FollowUpView,
   ListFollowUpsParams,
 } from "@/types";
 
 const DEFAULT_PAGE_SIZE = 25;
-const MAX_SEARCH = 120;
-
-const SORTS_OPEN: FollowUpSort[] = ["dueAt", "-dueAt"];
-const SORTS_DONE: FollowUpSort[] = ["closedAt", "-closedAt"];
 
 const EMPTY_TEXT: Record<FollowUpView, string> = {
   DUE: "Nothing is due.",
@@ -57,15 +59,6 @@ const EMPTY_TEXT: Record<FollowUpView, string> = {
 function parseSize(value: string | null): number {
   const n = Number(value);
   return PAGE_SIZE_OPTIONS.some((o) => o === n) ? n : DEFAULT_PAGE_SIZE;
-}
-
-function defaultSort(view: FollowUpView): FollowUpSort {
-  return view === "DONE" ? "-closedAt" : "dueAt";
-}
-
-function parseSort(value: string | null, view: FollowUpView): FollowUpSort {
-  const allowed = view === "DONE" ? SORTS_DONE : SORTS_OPEN;
-  return allowed.find((s) => s === value) ?? defaultSort(view);
 }
 
 function SkeletonRows() {
@@ -89,21 +82,22 @@ function SkeletonRows() {
 export function FollowUpsManagement() {
   const { searchParams, latestParams, setParams } = useUrlQuery();
   const { data: me } = useGetMeQuery();
+  const exportDialog = useExportDialog();
   const handlers = useFollowUpDialogs();
   const { fallbackRef } = handlers;
 
-  const urlSearch = (searchParams.get("q") ?? "").slice(0, MAX_SEARCH);
+  const urlSearch = (searchParams.get("q") ?? "").slice(0, FOLLOW_UP_MAX_SEARCH);
   // The query uses committed values; the filter panel uses the latest ones, so ticks show at once.
   const filters = readFollowUpFilters(searchParams);
   const filterValues = readFollowUpFilters(latestParams);
   const { view } = filters;
-  const sort = parseSort(searchParams.get("sort"), view);
+  const sort = parseFollowUpSort(searchParams.get("sort"), view);
   const pageSize = parseSize(searchParams.get("size"));
   const page = parsePage(searchParams.get("page"));
 
   const [searchText, setSearchText] = useState(urlSearch);
   const debouncedSearch = useDebouncedValue(
-    searchText.trim().slice(0, MAX_SEARCH),
+    searchText.trim().slice(0, FOLLOW_UP_MAX_SEARCH),
     300,
   );
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -130,7 +124,7 @@ export function FollowUpsManagement() {
   // Push the debounced search into the URL.
   useEffect(() => {
     // Only once the debounce has caught up with the box (not a stale value after re-show).
-    if (debouncedSearch !== searchText.trim().slice(0, MAX_SEARCH)) return;
+    if (debouncedSearch !== searchText.trim().slice(0, FOLLOW_UP_MAX_SEARCH)) return;
     if (debouncedSearch !== urlSearch)
       setParams({ q: debouncedSearch || null });
     // Only react to the typed value, not to URL changes made elsewhere.
@@ -140,9 +134,7 @@ export function FollowUpsManagement() {
   const params: ListFollowUpsParams = {
     page,
     limit: pageSize,
-    search: urlSearch || undefined,
-    ...followUpFilterApiParams(filters),
-    sort,
+    ...followUpListApiParams(filters, urlSearch, sort),
   };
   const { data, currentData, isLoading, isError, isFetching, refetch } =
     useListFollowUpsQuery(params, { refetchOnMountOrArgChange: true });
@@ -201,6 +193,11 @@ export function FollowUpsManagement() {
               onToggle={columns.setVisible}
               onReset={columns.reset}
               isDefault={columns.isDefault}
+            />
+            <ExportButton
+              module="TASKS"
+              disabled={!data || data.total === 0}
+              onClick={() => exportDialog.show()}
             />
           </ListToolbar>
         </div>
@@ -304,7 +301,7 @@ export function FollowUpsManagement() {
             view={view}
             sort={sort}
             onSort={(next) =>
-              setParams({ sort: next === defaultSort(view) ? null : next })
+              setParams({ sort: next === defaultFollowUpSort(view) ? null : next })
             }
             isVisible={columns.isVisible}
             handlers={handlers}
@@ -312,6 +309,12 @@ export function FollowUpsManagement() {
         ) : null}
       </div>
       {handlers.dialogs}
+      <ExportDialog
+        config={FOLLOW_UPS_EXPORT_CONFIG}
+        open={exportDialog.open}
+        onOpenChange={exportDialog.onOpenChange}
+        pageParams={searchParams}
+      />
     </ListPageLayout>
   );
 }

@@ -15,6 +15,10 @@ import {
   ReportStatus,
 } from "@/components/reports/ReportParts";
 import { WhoOwesMost } from "@/components/reports/WhoOwesMost";
+import {
+  ReportTableDownload,
+  type ReportExportArgs,
+} from "@/components/reports/ReportTableDownload";
 import { useCompanyToday } from "@/hooks/useCompanyToday";
 import { useSelectedFilterNames } from "@/hooks/useSelectedFilterNames";
 import { useUrlQuery } from "@/hooks/useUrlQuery";
@@ -61,8 +65,9 @@ export function MoneyReportView() {
   const latestOwners = showOwnerFilter ? parseListParam(latestParams.get("owner"), isUuid) : [];
   const chosen = parseListParam(searchParams.get("currency"), isCurrency)[0] ?? null;
 
+  const args = { from: period.from, to: period.to, ownerIds: joinListParam(owners) };
   const query = useGetMoneyReportQuery(
-    { from: period.from, to: period.to, ownerIds: joinListParam(owners) },
+    args,
     { skip: clientError !== null || !me, refetchOnMountOrArgChange: true },
   );
 
@@ -121,6 +126,7 @@ export function MoneyReportView() {
             <MoneyBody
               report={report}
               period={period}
+              args={args}
               chosen={chosen}
               onCurrency={(code) => setParams({ currency: code })}
             />
@@ -134,11 +140,13 @@ export function MoneyReportView() {
 function MoneyBody({
   report,
   period,
+  args,
   chosen,
   onCurrency,
 }: {
   report: MoneyReport;
   period: { from: string; to: string };
+  args: ReportExportArgs;
   chosen: string | null;
   onCurrency: (code: string) => void;
 }) {
@@ -164,7 +172,18 @@ function MoneyBody({
           figures.
         </p>
       ) : null}
-      <ReportPanel id="report-money-months" title="Money by month">
+      <ReportPanel
+        id="report-money-months"
+        title="Money by month"
+        actions={
+          <ReportTableDownload
+            tab="money"
+            table="months"
+            title="Money by month"
+            args={args}
+          />
+        }
+      >
         <MoneyBars
           idPrefix="report-money"
           months={report.months}
@@ -187,6 +206,14 @@ function MoneyBody({
           id="report-ageing"
           title="Receivables ageing"
           note="What is still to pay today. The period does not apply."
+          actions={
+            <ReportTableDownload
+              tab="money"
+              table="receivables"
+              title="Receivables ageing"
+              args={args}
+            />
+          }
         >
           <AgeingChart group={owed} linkFor={links.bucket} />
         </ReportPanel>
@@ -203,9 +230,19 @@ function MoneyBody({
           id="report-top-clients"
           title="Top clients"
           controls={
-            <p className="text-sm text-muted-foreground">
-              Money received in {currency}, {periodText(period)}.
-            </p>
+            <>
+              <p className="text-sm text-muted-foreground">
+                Money received in {currency}, {periodText(period)}.
+              </p>
+              <span className="ms-auto">
+                <ReportTableDownload
+                  tab="money"
+                  table="top-clients"
+                  title="Top clients"
+                  args={args}
+                />
+              </span>
+            </>
           }
           state={!clients || clients.rows.length === 0 ? "empty" : "ready"}
           empty="No money received in this period."
@@ -224,9 +261,19 @@ function MoneyBody({
           id="report-top-staff"
           title="Top staff"
           controls={
-            <p className="text-sm text-muted-foreground">
-              Money received on their deals in {currency}, compared with {previous}.
-            </p>
+            <>
+              <p className="text-sm text-muted-foreground">
+                Money received on their deals in {currency}, compared with {previous}.
+              </p>
+              <span className="ms-auto">
+                <ReportTableDownload
+                  tab="money"
+                  table="top-staff"
+                  title="Top staff"
+                  args={args}
+                />
+              </span>
+            </>
           }
           state={!staff || staff.rows.length === 0 ? "empty" : "ready"}
           empty="No money received in this period."

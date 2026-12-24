@@ -59,6 +59,19 @@ import {
   type RecordMove,
   type RecordOwner,
 } from '../ownership/ownership.types';
+import { sortInWords } from '../common/export/export-about';
+import type { ExportCount, ExportFile } from '../common/export/export-columns';
+import {
+  assertCanExport,
+  countExport,
+  runExport,
+} from '../common/export/export-runner';
+import type { ExportFollowUpsDto } from './dto/export-follow-ups.dto';
+import {
+  describeFollowUpFilters,
+  FOLLOW_UP_EXPORT_SPEC,
+  FOLLOW_UP_FILTER_DEFAULTS,
+} from './follow-up-export.columns';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
 import { UsersService } from '../users/users.service';
@@ -324,44 +337,57 @@ export class FollowUpsService implements OwnedRecords {
 
   // --- reads -------------------------------------------------------------------
 
+  /** The list's scope, view, filters and search: one code path for the list and its export. */
+  private listWhere(
+    user: AuthUser,
+    query: ListFollowUpsDto,
+  ): Prisma.FollowUpWhereInput {
+    const tomorrow = startOfNextDay(new Date(), user.company.timezone);
+    const and: Prisma.FollowUpWhereInput[] = [
+      listScope(user),
+      RECORD_NOT_ARCHIVED,
+    ];
+    if (query.due !== undefined) {
+      // `due` decides the rows (open, late or due today); `view` is not used.
+      and.push(...dueWhere(query.due, new Date(), tomorrow));
+    } else {
+      and.push(viewWhere(query.view, tomorrow));
+    }
+    const range = dueRange(query, user.company.timezone);
+    if (range !== null) and.push(range);
+    if (query.types?.length) and.push({ type: { in: query.types } });
+    if (query.assigneeIds?.length) {
+      and.push({ assigneeId: { in: query.assigneeIds } });
+    }
+    if (query.search) and.push(...searchWhere(this.scopes(user), query.search));
+
+    return { AND: and };
+  }
+
+  /** All: the open ones first, then the most recently finished. */
+  private listOrder(
+    query: ListFollowUpsDto,
+  ): Prisma.FollowUpOrderByWithRelationInput[] {
+    return [
+      ...(query.due === undefined && query.view === 'ALL'
+        ? [{ closedAt: { sort: 'desc', nulls: 'first' } } as const]
+        : []),
+      SORT_MAP[query.sort],
+      { id: 'asc' },
+    ];
+  }
+
   async list(
     user: AuthUser,
     query: ListFollowUpsDto,
   ): Promise<Paginated<FollowUpItem>> {
     try {
-      const tomorrow = startOfNextDay(new Date(), user.company.timezone);
-      const and: Prisma.FollowUpWhereInput[] = [
-        listScope(user),
-        RECORD_NOT_ARCHIVED,
-      ];
-      if (query.due !== undefined) {
-        // `due` decides the rows (open, late or due today); `view` is not used.
-        and.push(...dueWhere(query.due, new Date(), tomorrow));
-      } else {
-        and.push(viewWhere(query.view, tomorrow));
-      }
-      const range = dueRange(query, user.company.timezone);
-      if (range !== null) and.push(range);
-      if (query.types?.length) and.push({ type: { in: query.types } });
-      if (query.assigneeIds?.length) {
-        and.push({ assigneeId: { in: query.assigneeIds } });
-      }
-      if (query.search)
-        and.push(...searchWhere(this.scopes(user), query.search));
-
-      const where: Prisma.FollowUpWhereInput = { AND: and };
+      const where = this.listWhere(user, query);
       const [total, rows] = await Promise.all([
         this.prisma.followUp.count({ where }),
         this.prisma.followUp.findMany({
           where,
-          orderBy: [
-            // All: the open ones first, then the most recently finished.
-            ...(query.due === undefined && query.view === 'ALL'
-              ? [{ closedAt: { sort: 'desc', nulls: 'first' } } as const]
-              : []),
-            SORT_MAP[query.sort],
-            { id: 'asc' },
-          ],
+          orderBy: this.listOrder(query),
           skip: (query.page - 1) * query.limit,
           take: query.limit,
           select: ROW_SELECT,
@@ -376,6 +402,58 @@ export class FollowUpsService implements OwnedRecords {
     } catch (error) {
       throw this.fail('list', error, MSG_LOAD_FAILED);
     }
+  }
+
+  // --- export (plan 27, B2) ---------------------------------------------------
+
+  async exportCount(
+    user: AuthUser,
+    query: ExportFollowUpsDto,
+  ): Promise<ExportCount> {
+    assertCanExport(user, TASKS);
+    const where = this.listWhere(user, query);
+    return countExport(
+      { logger: this.logger },
+      user,
+      FOLLOW_UP_EXPORT_SPEC,
+      () => this.prisma.followUp.count({ where }),
+    );
+  }
+
+  async exportFile(
+    user: AuthUser,
+    query: ExportFollowUpsDto,
+  ): Promise<ExportFile> {
+    assertCanExport(user, TASKS);
+    const where = this.listWhere(user, query);
+    return runExport(
+      { prisma: this.prisma, audit: this.audit, logger: this.logger },
+      {
+        user,
+        spec: FOLLOW_UP_EXPORT_SPEC,
+        query,
+        reader: {
+          count: (db) => db.followUp.count({ where }),
+          page: async (db, skip, take) => {
+            const rows = await db.followUp.findMany({
+              where,
+              orderBy: this.listOrder(query),
+              skip,
+              take,
+              select: ROW_SELECT,
+            });
+            return this.toItems(db, user, rows);
+          },
+        },
+        describeFilters: () =>
+          describeFollowUpFilters(query, {
+            users: (ids) => this.users.namesByIds(user, TASKS, ids),
+          }),
+        search: query.search ?? null,
+        sortedBy: sortInWords(query.sort),
+        filterDefaults: FOLLOW_UP_FILTER_DEFAULTS,
+      },
+    );
   }
 
   /**

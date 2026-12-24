@@ -1,5 +1,10 @@
 import { baseApi } from "@/store/api/baseApi";
+import { exportFileResponseHandler } from "@/lib/file-response";
 import type {
+  ExportCount,
+  ExportedFile,
+  ReportTableCountArgs,
+  ReportTableExportArgs,
   MoneyReport,
   MoneyReportArgs,
   SalesReport,
@@ -15,6 +20,24 @@ import type {
  */
 export const reportsApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
+    exportReportTableCount: builder.query<ExportCount, ReportTableCountArgs>({
+      query: ({ tab, ...params }) => ({
+        url: `/reports/${tab}/export/count`,
+        params,
+      }),
+      providesTags: ["Dashboard"],
+      keepUnusedDataFor: 0,
+    }),
+    exportReportTable: builder.mutation<ExportedFile, ReportTableExportArgs>({
+      query: ({ tab, ...params }) => ({
+        url: `/reports/${tab}/export`,
+        method: "GET",
+        params,
+        responseHandler: exportFileResponseHandler,
+        cache: "no-store",
+      }),
+      invalidatesTags: ["AuditLog"],
+    }),
     getSalesReport: builder.query<SalesReport, SalesReportArgs>({
       query: (params) => ({ url: "/reports/sales", params }),
       providesTags: ["Dashboard"],

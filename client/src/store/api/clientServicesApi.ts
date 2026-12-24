@@ -1,4 +1,6 @@
 import { baseApi } from "@/store/api/baseApi";
+import { exportCountQuery, exportFileQuery } from "@/store/api/exportEndpoints";
+import type { ExportCount, ExportCountParams, ExportParams, ExportedFile } from "@/types";
 import type {
   AddClientServiceRequest,
   AskForDocumentsRequest,
@@ -60,6 +62,15 @@ function afterWorkChange(id: string, clientServiceId: string | undefined) {
 
 export const clientServicesApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
+    exportServiceWorkCount: builder.query<ExportCount, ExportCountParams<ListServiceCyclesParams>>({
+      query: exportCountQuery<ListServiceCyclesParams>("/service-cycles/export/count"),
+      providesTags: [{ type: "ServiceCycle", id: "LIST" }],
+      keepUnusedDataFor: 0,
+    }),
+    exportServiceWork: builder.mutation<ExportedFile, ExportParams<ListServiceCyclesParams>>({
+      query: exportFileQuery<ListServiceCyclesParams>("/service-cycles/export"),
+      invalidatesTags: ["AuditLog"],
+    }),
     listClientServices: builder.query<
       Paginated<ClientServiceItem>,
       ListClientServicesParams | void

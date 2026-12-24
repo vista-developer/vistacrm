@@ -364,35 +364,24 @@ function SourceSection({
   );
 }
 
-export function LeadFilterPanel({
+/** The filter fields without the panel around them: the list's panel and the export dialog both draw these. */
+export function LeadFilterFields({
   values,
   names,
   showOwnerFilter,
   myId,
-  total,
-  isUpdating,
   setParams,
-  onClearAll,
 }: {
   values: LeadFilterValues;
   names: FilterNames;
   showOwnerFilter: boolean;
   myId: string | undefined;
-  total: number | undefined;
-  isUpdating: boolean;
   setParams: SetParams;
-  onClearAll: () => void;
 }) {
   const fields = useFieldHandlers(setParams, names);
   const sources = useSourceNames();
   return (
-    <FilterPanel
-      activeCount={countActiveFilters(values)}
-      total={total}
-      isUpdating={isUpdating}
-      noun={NOUN}
-      onClearAll={onClearAll}
-    >
+    <>
       <MultiFilterSelect
         label="Status"
         allLabel="All statuses"
@@ -447,6 +436,80 @@ export function LeadFilterPanel({
           setParams({ view: next === "archived" ? "archived" : null })
         }
       />
+    </>
+  );
+}
+
+export function LeadFilterPanel({
+  values,
+  names,
+  showOwnerFilter,
+  myId,
+  total,
+  isUpdating,
+  setParams,
+  onClearAll,
+}: {
+  values: LeadFilterValues;
+  names: FilterNames;
+  showOwnerFilter: boolean;
+  myId: string | undefined;
+  total: number | undefined;
+  isUpdating: boolean;
+  setParams: SetParams;
+  onClearAll: () => void;
+}) {
+  return (
+    <FilterPanel
+      activeCount={countActiveFilters(values)}
+      total={total}
+      isUpdating={isUpdating}
+      noun={NOUN}
+      onClearAll={onClearAll}
+    >
+      <LeadFilterFields
+        values={values}
+        names={names}
+        showOwnerFilter={showOwnerFilter}
+        myId={myId}
+        setParams={setParams}
+      />
     </FilterPanel>
   );
+}
+
+import type { LeadSort, ListLeadsParams } from "@/types";
+import { parseSortValue } from "@/lib/list-params";
+
+export const LEAD_SORTS: LeadSort[] = [
+  "name",
+  "-name",
+  "updatedAt",
+  "-updatedAt",
+  "createdAt",
+  "-createdAt",
+  "nextFollowUpAt",
+  "-nextFollowUpAt",
+];
+export const LEAD_DEFAULT_SORT: LeadSort = "-createdAt";
+/** The longest search text the list and its export take. */
+export const LEAD_MAX_SEARCH = 120;
+
+/** The sort in the URL, or the list's default when it is missing or unknown. */
+export function parseLeadSort(value: string | null): LeadSort {
+  return parseSortValue(LEAD_SORTS, value, LEAD_DEFAULT_SORT);
+}
+
+/** The one place the list's query is made from its filters: the page and the export both call it. */
+export function leadListApiParams(
+  filters: LeadFilterValues,
+  search: string,
+  sort: string | null,
+): Omit<ListLeadsParams, "page" | "limit"> {
+  return {
+    search: search || undefined,
+    ...leadFilterApiParams(filters),
+    archived: filters.archived || undefined,
+    sort: parseLeadSort(sort),
+  };
 }

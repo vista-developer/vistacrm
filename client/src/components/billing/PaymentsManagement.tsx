@@ -1,13 +1,11 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { format } from "date-fns";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Collapsible } from "@/components/ui/collapsible";
-import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -22,29 +20,32 @@ import {
   listFilterChips,
   type FilterChip,
 } from "@/components/common/ActiveFilterChips";
-import { DatePicker, parseDay } from "@/components/common/DatePicker";
 import { FilterPanel, FilterPanelTrigger } from "@/components/common/FilterPanel";
 import { ListPagination, PAGE_SIZE_OPTIONS } from "@/components/common/ListPagination";
+import { ExportButton } from "@/components/common/ExportButton";
+import { ExportDialog } from "@/components/common/ExportDialog";
 import { ListToolbar } from "@/components/common/ListToolbar";
+import { usePaymentsExportConfig } from "@/components/billing/billing-export";
+import { useExportDialog } from "@/hooks/useExportDialog";
 import { MoneyValue } from "@/components/common/MoneyValue";
-import { MultiFilterSelect } from "@/components/common/MultiFilterSelect";
-import { OwnerFilterSelect } from "@/components/common/OwnerFilterSelect";
 import {
   TABLE_EDGE_END as EDGE_END,
   TABLE_EDGE_START as EDGE_START,
   TABLE_HEAD as HEAD,
 } from "@/components/common/SortHead";
+import {
+  PaymentFilterFields,
+  countPaymentFilters,
+  isCurrency,
+  paidText,
+  paymentListApiParams,
+  readPaymentFilters,
+} from "@/components/billing/PaymentFilters";
 import { ListPageLayout } from "@/components/layout/ListPageLayout";
 import { useSelectedFilterNames } from "@/hooks/useSelectedFilterNames";
 import { parsePage, useUrlQuery } from "@/hooks/useUrlQuery";
 import { shortDay } from "@/lib/engagements";
-import {
-  isUuid,
-  joinListParam,
-  listFieldHandlers,
-  parseListParam,
-  type SetParams,
-} from "@/lib/list-params";
+import { isUuid, listFieldHandlers } from "@/lib/list-params";
 import { formatMoney } from "@/lib/money";
 import { PAYMENT_METHOD_LABEL } from "@/lib/proformas";
 import { cn } from "@/lib/utils";
@@ -58,8 +59,6 @@ import type { PaymentListRow, PaymentSource, PermissionScope } from "@/types";
 const DEFAULT_PAGE_SIZE = 25;
 const NOUN = { singular: "payment", plural: "payments" };
 const CLEAR_FILTERS = { paid: null, currency: null, owner: null, company: null };
-const PAID_PATTERN = /^(\d{4}-\d{2}-\d{2})?\.\.(\d{4}-\d{2}-\d{2})?$/;
-
 const SOURCE_LABEL: Record<PaymentSource, string> = {
   MANUAL: "Recorded by hand",
   PROFORMA_MARK: "Marked paid on a proforma",
@@ -77,88 +76,9 @@ function narrower(
   return SCOPE_RANK[a] <= SCOPE_RANK[b] ? a : b;
 }
 
-const isCurrency = (value: string) => /^[A-Z]{3}$/.test(value);
-
 function parseSize(value: string | null): number {
   const n = Number(value);
   return PAGE_SIZE_OPTIONS.some((o) => o === n) ? n : DEFAULT_PAGE_SIZE;
-}
-
-/** `?paid=FROM..TO` (either end may be empty). Bad dates, or an end before the start, are dropped. */
-function readPaid(raw: string | null): { from: string; to: string } {
-  const match = PAID_PATTERN.exec(raw ?? "");
-  const from = match?.[1] && parseDay(match[1]) ? match[1] : "";
-  const to = match?.[2] && parseDay(match[2]) ? match[2] : "";
-  if (from && to && to < from) return { from: "", to: "" };
-  return { from, to };
-}
-
-const writePaid = (from: string, to: string): string | null =>
-  from || to ? `${from}..${to}` : null;
-
-function paidText(from: string, to: string): string {
-  const start = parseDay(from);
-  const end = parseDay(to);
-  if (start && end) {
-    return start.getFullYear() === end.getFullYear()
-      ? `${format(start, "d MMM")} – ${format(end, "d MMM yyyy")}`
-      : `${format(start, "d MMM yyyy")} – ${format(end, "d MMM yyyy")}`;
-  }
-  if (start) return `from ${format(start, "d MMM yyyy")}`;
-  if (end) return `until ${format(end, "d MMM yyyy")}`;
-  return "";
-}
-
-/** Two date fields in one filter cell: payments received from one day to another, both included. */
-function PaidBetween({
-  from,
-  to,
-  setParams,
-}: {
-  from: string;
-  to: string;
-  setParams: SetParams;
-}) {
-  const id = useId();
-  return (
-    <div
-      role="group"
-      aria-labelledby={`${id}-title`}
-      className="flex min-w-0 flex-col gap-1.5 sm:col-span-2"
-    >
-      <span id={`${id}-title`} className="text-xs text-muted-foreground">
-        Paid between
-      </span>
-      <div className="grid grid-cols-2 gap-2">
-        <div className="flex min-w-0 flex-col gap-1">
-          <Label htmlFor={`${id}-from`} className="sr-only">
-            Paid from
-          </Label>
-          <DatePicker
-            id={`${id}-from`}
-            label="Paid from"
-            placeholder="From"
-            value={from}
-            max={to || undefined}
-            onChange={(next) => setParams({ paid: writePaid(next, to), page: null })}
-          />
-        </div>
-        <div className="flex min-w-0 flex-col gap-1">
-          <Label htmlFor={`${id}-to`} className="sr-only">
-            Paid until
-          </Label>
-          <DatePicker
-            id={`${id}-to`}
-            label="Paid until"
-            placeholder="Until"
-            value={to}
-            min={from || undefined}
-            onChange={(next) => setParams({ paid: writePaid(from, next), page: null })}
-          />
-        </div>
-      </div>
-    </div>
-  );
 }
 
 /** Where a payment leads: its billing period, or the deal while it waits for a set-up. */
@@ -179,6 +99,8 @@ export function PaymentsManagement() {
   const router = useRouter();
   const { searchParams, latestParams, setParams } = useUrlQuery();
   const { data: me } = useGetMeQuery();
+  const exportDialog = useExportDialog();
+  const exportConfig = usePaymentsExportConfig();
 
   // The list's real reach is the narrower of the Billing and Deals scopes.
   const scope = me?.isSuperAdmin
@@ -187,35 +109,19 @@ export function PaymentsManagement() {
   const showOwnerFilter = scope !== undefined && scope !== "OWN";
   const myId = me?.user.id;
 
-  const read = (params: URLSearchParams) => ({
-    paid: readPaid(params.get("paid")),
-    currencies: parseListParam(params.get("currency"), isCurrency),
-    owners: showOwnerFilter ? parseListParam(params.get("owner"), isUuid) : [],
-    companies: parseListParam(params.get("company"), isUuid),
-  });
+  const read = (params: URLSearchParams) =>
+    readPaymentFilters(params, showOwnerFilter);
   const filters = read(searchParams);
   const filterValues = read(latestParams);
   const pageSize = parseSize(searchParams.get("size"));
   const page = parsePage(searchParams.get("page"));
   const [filtersOpen, setFiltersOpen] = useState(false);
 
-  const base = {
-    paidFrom: filters.paid.from || undefined,
-    paidTo: filters.paid.to || undefined,
-    ownerIds: joinListParam(filters.owners),
-    accountIds: joinListParam(filters.companies),
-  };
-  const currencies = joinListParam(filters.currencies);
+  const listFilters = paymentListApiParams(filters);
   const { data, currentData, isLoading, isError, isFetching, refetch } =
-    useListPaymentsQuery({ ...base, currencies, page, limit: pageSize });
-  const summary = useGetPaymentsSummaryQuery({ ...base, currencies });
-  // Without the currency filter, so the picker still lists every currency in the range.
-  const everyCurrency = useGetPaymentsSummaryQuery(base);
+    useListPaymentsQuery({ ...listFilters, page, limit: pageSize });
+  const summary = useGetPaymentsSummaryQuery(listFilters);
 
-  const currencyOptions = (everyCurrency.data?.byCurrency ?? []).map((c) => ({
-    value: c.currency,
-    label: c.currency,
-  }));
   const names = useSelectedFilterNames({
     module: "BILLING",
     owners: filterValues.owners,
@@ -235,11 +141,7 @@ export function PaymentsManagement() {
     }),
   };
 
-  const count =
-    (filterValues.paid.from || filterValues.paid.to ? 1 : 0) +
-    (filterValues.currencies.length > 0 ? 1 : 0) +
-    (filterValues.owners.length > 0 ? 1 : 0) +
-    (filterValues.companies.length > 0 ? 1 : 0);
+  const count = countPaymentFilters(filterValues);
   const clearFilters = () => setParams({ ...CLEAR_FILTERS, page: null });
   // A company is chosen from the dashboard's links, not from a picker here, so its chip names it
   // from the rows when it can and otherwise says how many companies are chosen.
@@ -293,6 +195,11 @@ export function PaymentsManagement() {
             isRefreshing={isFetching}
           >
             <FilterPanelTrigger activeCount={count} />
+            <ExportButton
+              module="BILLING"
+              disabled={!data || data.total === 0}
+              onClick={() => exportDialog.show()}
+            />
           </ListToolbar>
         </div>
         <FilterPanel
@@ -302,30 +209,13 @@ export function PaymentsManagement() {
           noun={NOUN}
           onClearAll={clearFilters}
         >
-          <PaidBetween
-            from={filterValues.paid.from}
-            to={filterValues.paid.to}
+          <PaymentFilterFields
+            values={filterValues}
+            names={names}
+            showOwnerFilter={showOwnerFilter}
+            myId={myId}
             setParams={setParams}
           />
-          <MultiFilterSelect
-            label="Currency"
-            allLabel="All currencies"
-            options={currencyOptions}
-            selected={filterValues.currencies}
-            nameOf={(v) => v}
-            onToggle={fields.currency.onToggle}
-            onClear={fields.currency.onClear}
-          />
-          {showOwnerFilter ? (
-            <OwnerFilterSelect
-              module="BILLING"
-              selected={filterValues.owners}
-              myId={myId}
-              nameOf={names.ownerName}
-              onToggle={fields.owner.onToggle}
-              onClear={fields.owner.onClear}
-            />
-          ) : null}
         </FilterPanel>
       </Collapsible>
       {filtersOpen ? null : (
@@ -529,6 +419,12 @@ export function PaymentsManagement() {
     <ListPageLayout toolbar={toolbar} footer={footer} stickyToolbar>
       {strip}
       {content}
+      <ExportDialog
+        config={exportConfig}
+        open={exportDialog.open}
+        onOpenChange={exportDialog.onOpenChange}
+        pageParams={searchParams}
+      />
     </ListPageLayout>
   );
 }

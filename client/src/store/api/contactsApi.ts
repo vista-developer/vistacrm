@@ -1,4 +1,6 @@
 import { baseApi } from "@/store/api/baseApi";
+import { exportCountQuery, exportFileQuery } from "@/store/api/exportEndpoints";
+import type { ExportCount, ExportCountParams, ExportParams, ExportedFile } from "@/types";
 import type {
   CheckContactDuplicatesParams,
   ContactDetail,
@@ -21,6 +23,15 @@ const TAG_OPTIONS = { type: "Tag", id: "OPTIONS" } as const;
 
 export const contactsApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
+    exportContactsCount: builder.query<ExportCount, ExportCountParams<ListContactsParams>>({
+      query: exportCountQuery<ListContactsParams>("/contacts/export/count"),
+      providesTags: [{ type: "Contact", id: "LIST" }],
+      keepUnusedDataFor: 0,
+    }),
+    exportContacts: builder.mutation<ExportedFile, ExportParams<ListContactsParams>>({
+      query: exportFileQuery<ListContactsParams>("/contacts/export"),
+      invalidatesTags: ["AuditLog"],
+    }),
     listContacts: builder.query<
       Paginated<ContactSummary>,
       ListContactsParams | void

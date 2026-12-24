@@ -55,6 +55,7 @@ export const TAG_TYPES = [
   "Attachment",
   "Notification",
   "ImportJob",
+  "AuditLog",
   "Dashboard",
   "User",
   "Role",
@@ -228,3 +229,17 @@ export const AGEING_BUCKETS = [
   "LATE_61_90",
   "LATE_OVER_90",
 ] as const;
+
+// Global search (feature 27)
+export const SEARCH_MIN_LENGTH = 2;
+export const SEARCH_MAX_LENGTH = 120;
+export const SEARCH_DEBOUNCE_MS = 250;
+
+// Export (feature 27, Part B). Mirrors server/src/common/constants.ts.
+export const EXPORT_FORMATS = ["csv", "xlsx"] as const;
+/** Selection is per page and a page holds at most 100 rows. */
+export const EXPORT_MAX_IDS = 100;
+export const EXPORT_MAX_COLUMNS = 60;
+export const EXPORT_XLSX_TEXT_MAX = 32_767;
+/** Client only: wait this long after a filter change before counting the rows again. */
+export const EXPORT_COUNT_DEBOUNCE_MS = 300;

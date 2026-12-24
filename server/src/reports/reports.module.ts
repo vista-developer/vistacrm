@@ -1,9 +1,14 @@
 import { Module } from '@nestjs/common';
+import { AuditModule } from '../audit/audit.module';
 import { BillingModule } from '../billing/billing.module';
+import { CatalogModule } from '../catalog/catalog.module';
 import { ClientServicesModule } from '../client-services/client-services.module';
 import { DealsModule } from '../deals/deals.module';
+import { LeadSourcesModule } from '../lead-sources/lead-sources.module';
 import { LeadsModule } from '../leads/leads.module';
 import { SettingsModule } from '../settings/settings.module';
+import { UsersModule } from '../users/users.module';
+import { ReportExportService } from './report-export.service';
 import { ReportsController } from './reports.controller';
 import { ReportsService } from './reports.service';
 
@@ -13,6 +18,10 @@ import { ReportsService } from './reports.service';
  */
 @Module({
   imports: [
+    AuditModule,
+    CatalogModule,
+    LeadSourcesModule,
+    UsersModule,
     BillingModule,
     ClientServicesModule,
     DealsModule,
@@ -20,6 +29,6 @@ import { ReportsService } from './reports.service';
     SettingsModule,
   ],
   controllers: [ReportsController],
-  providers: [ReportsService],
+  providers: [ReportsService, ReportExportService],
 })
 export class ReportsModule {}

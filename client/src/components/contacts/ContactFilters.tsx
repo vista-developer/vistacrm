@@ -232,16 +232,14 @@ function CompanySection({
   );
 }
 
-export function ContactFilterPanel({
+/** The filter fields without the panel around them: the list's panel and the export dialog both draw these. */
+export function ContactFilterFields({
   values,
   names,
   canFilterByCompany,
   showOwnerFilter,
   myId,
-  total,
-  isUpdating,
   setParams,
-  onClearAll,
 }: {
   values: ContactFilterValues;
   names: FilterNames;
@@ -249,20 +247,11 @@ export function ContactFilterPanel({
   canFilterByCompany: boolean;
   showOwnerFilter: boolean;
   myId: string | undefined;
-  total: number | undefined;
-  isUpdating: boolean;
   setParams: SetParams;
-  onClearAll: () => void;
 }) {
   const fields = useFieldHandlers(setParams, names);
   return (
-    <FilterPanel
-      activeCount={countActiveFilters(values)}
-      total={total}
-      isUpdating={isUpdating}
-      noun={NOUN}
-      onClearAll={onClearAll}
-    >
+    <>
       {canFilterByCompany ? (
         <CompanySection
           selected={values.companies}
@@ -306,6 +295,48 @@ export function ContactFilterPanel({
           setParams({ view: next === "archived" ? "archived" : null })
         }
       />
+    </>
+  );
+}
+
+export function ContactFilterPanel({
+  values,
+  names,
+  canFilterByCompany,
+  showOwnerFilter,
+  myId,
+  total,
+  isUpdating,
+  setParams,
+  onClearAll,
+}: {
+  values: ContactFilterValues;
+  names: FilterNames;
+  /** Needs `ACCOUNTS.view`; the company filter is hidden without it. */
+  canFilterByCompany: boolean;
+  showOwnerFilter: boolean;
+  myId: string | undefined;
+  total: number | undefined;
+  isUpdating: boolean;
+  setParams: SetParams;
+  onClearAll: () => void;
+}) {
+  return (
+    <FilterPanel
+      activeCount={countActiveFilters(values)}
+      total={total}
+      isUpdating={isUpdating}
+      noun={NOUN}
+      onClearAll={onClearAll}
+    >
+      <ContactFilterFields
+        values={values}
+        names={names}
+        canFilterByCompany={canFilterByCompany}
+        showOwnerFilter={showOwnerFilter}
+        myId={myId}
+        setParams={setParams}
+      />
     </FilterPanel>
   );
 }
@@ -318,5 +349,39 @@ export function contactFilterApiParams(values: ContactFilterValues) {
     roles: joinListParam(values.roles),
     ownerIds: joinListParam(values.owners),
     tagIds: joinListParam(values.tags),
+  };
+}
+
+import type { ContactSort, ListContactsParams } from "@/types";
+import { parseSortValue } from "@/lib/list-params";
+
+export const CONTACT_SORTS: ContactSort[] = [
+  "name",
+  "-name",
+  "updatedAt",
+  "-updatedAt",
+  "createdAt",
+  "-createdAt",
+];
+export const CONTACT_DEFAULT_SORT: ContactSort = "name";
+/** The longest search text the list and its export take. */
+export const CONTACT_MAX_SEARCH = 120;
+
+/** The sort in the URL, or the list's default when it is missing or unknown. */
+export function parseContactSort(value: string | null): ContactSort {
+  return parseSortValue(CONTACT_SORTS, value, CONTACT_DEFAULT_SORT);
+}
+
+/** The one place the list's query is made from its filters: the page and the export both call it. */
+export function contactListApiParams(
+  filters: ContactFilterValues,
+  search: string,
+  sort: string | null,
+): Omit<ListContactsParams, "page" | "limit"> {
+  return {
+    search: search || undefined,
+    ...contactFilterApiParams(filters),
+    archived: filters.archived || undefined,
+    sort: parseContactSort(sort),
   };
 }

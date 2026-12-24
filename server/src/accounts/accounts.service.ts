@@ -29,7 +29,9 @@ import {
   ACCOUNT_DUPLICATES_MAX,
   ACCOUNT_PARENT_MAX_DEPTH,
   DEFAULT_TX_OPTIONS,
+  SEARCH_CANDIDATES,
 } from '../common/constants';
+import { mergeById, type SearchCandidate } from '../common/types/search';
 import { FORBIDDEN_MESSAGE } from '../common/guards/permission.guard';
 import { describeError } from '../common/errors/describe-error';
 import { fieldError } from '../common/errors/field-error';
@@ -55,6 +57,19 @@ import {
   Prisma,
   PermissionModule,
 } from '../generated/prisma/client';
+import { sortInWords } from '../common/export/export-about';
+import type { ExportCount, ExportFile } from '../common/export/export-columns';
+import {
+  assertCanExport,
+  countExport,
+  runExport,
+} from '../common/export/export-runner';
+import { UsersService } from '../users/users.service';
+import {
+  ACCOUNT_EXPORT_SPEC,
+  describeAccountFilters,
+} from './account-export.columns';
+import type { ExportAccountsDto } from './dto/export-accounts.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { TagsService } from '../tags/tags.service';
 import {
@@ -177,6 +192,7 @@ export class AccountsService implements OwnedRecords, RecordAccess {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tags: TagsService,
+    private readonly users: UsersService,
     private readonly audit: AuditService,
     private readonly archiveGuards: AccountArchiveGuardRegistry,
   ) {}
@@ -297,6 +313,65 @@ export class AccountsService implements OwnedRecords, RecordAccess {
     return hasPermission(user, MODULE, 'view') ? this.scopeWhere(user) : null;
   }
 
+  /**
+   * Global search (plan 27): the list's scope, archived rule and search
+   * clause. Null without ACCOUNTS view, so the group is left out.
+   */
+  async searchCandidates(
+    user: AuthUser,
+    q: string,
+    take: number,
+  ): Promise<SearchCandidate[] | null> {
+    if (!hasPermission(user, MODULE, 'view')) return null;
+    const base: Prisma.AccountWhereInput = {
+      ...this.scopeWhere(user),
+      archivedAt: null,
+    };
+    const select = {
+      id: true,
+      name: true,
+      normalizedDomain: true,
+      city: true,
+      country: true,
+      status: true,
+      updatedAt: true,
+    } satisfies Prisma.AccountSelect;
+    const [prefix, matches] = await Promise.all([
+      this.prisma.account.findMany({
+        where: {
+          AND: [base, { name: { startsWith: q, mode: 'insensitive' } }],
+        },
+        orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
+        take,
+        select,
+      }),
+      this.prisma.account.findMany({
+        where: { AND: [base, this.searchClause(q)] },
+        orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
+        take: SEARCH_CANDIDATES,
+        select,
+      }),
+    ]);
+    return mergeById(prefix, matches).map((row) => ({
+      hit: {
+        kind: 'ACCOUNT',
+        id: row.id,
+        title: row.name,
+        subtitle: row.normalizedDomain,
+        detail:
+          [row.city, row.country]
+            .filter((part): part is string => part !== null && part !== '')
+            .join(', ') || null,
+        status: row.status,
+        archived: false,
+      },
+      matchText: [row.name, row.normalizedDomain]
+        .filter((text): text is string => text !== null)
+        .map((text) => text.toLowerCase()),
+      updatedAt: row.updatedAt,
+    }));
+  }
+
   async assertCanView(
     user: AuthUser,
     id: string,
@@ -361,10 +436,11 @@ export class AccountsService implements OwnedRecords, RecordAccess {
 
   // --- reads ---------------------------------------------------------------
 
-  async list(
+  /** The list's scope, archived rule, filters and search: one code path for the list and its export. */
+  private listWhere(
     user: AuthUser,
     query: ListAccountsDto,
-  ): Promise<Paginated<AccountSummary>> {
+  ): Prisma.AccountWhereInput {
     const and: Prisma.AccountWhereInput[] = [];
     and.push(
       query.archived ? { archivedAt: { not: null } } : { archivedAt: null },
@@ -377,27 +453,19 @@ export class AccountsService implements OwnedRecords, RecordAccess {
     if (query.industries?.length) {
       and.push({ industry: { in: query.industries } });
     }
-    if (query.search) {
-      const or: Prisma.AccountWhereInput[] = [
-        { name: { contains: query.search, mode: 'insensitive' } },
-        {
-          normalizedDomain: {
-            contains: query.search.toLowerCase(),
-            mode: 'insensitive',
-          },
-        },
-      ];
-      if (/^\d+$/.test(query.search)) {
-        or.push({ trn: { startsWith: query.search } });
-      }
-      and.push({ OR: or });
-    }
-    const where: Prisma.AccountWhereInput = {
+    if (query.search) and.push(this.searchClause(query.search));
+    return {
       companyId: user.companyId,
       ...ownerScope(user, MODULE, 'ownerId'),
       AND: and,
     };
+  }
 
+  async list(
+    user: AuthUser,
+    query: ListAccountsDto,
+  ): Promise<Paginated<AccountSummary>> {
+    const where = this.listWhere(user, query);
     try {
       const [total, rows] = await Promise.all([
         this.prisma.account.count({ where }),
@@ -418,6 +486,98 @@ export class AccountsService implements OwnedRecords, RecordAccess {
     } catch (error) {
       throw this.fail('list', error, MSG_LOAD_FAILED);
     }
+  }
+
+  /**
+   * Names of the companies the reader may see among `ids`, for another
+   * module's export About sheet. A company outside the reader's scope is
+   * simply absent.
+   */
+  async namesByIds(
+    user: AuthUser,
+    ids: readonly string[],
+  ): Promise<Map<string, string>> {
+    if (ids.length === 0 || !hasPermission(user, MODULE, 'view')) {
+      return new Map();
+    }
+    const rows = await this.prisma.account.findMany({
+      where: {
+        companyId: user.companyId,
+        ...ownerScope(user, MODULE, 'ownerId'),
+        id: { in: [...ids] },
+      },
+      select: { id: true, name: true },
+    });
+    return new Map(rows.map(({ id, name }) => [id, name]));
+  }
+
+  // --- export (plan 27, B2) ---------------------------------------------------
+
+  /** The list's where-clause with the selected ids ANDed on; ids only narrow. */
+  private exportWhere(
+    user: AuthUser,
+    query: ExportAccountsDto,
+  ): Prisma.AccountWhereInput {
+    const where = this.listWhere(user, query);
+    return query.ids === undefined
+      ? where
+      : { AND: [where, { id: { in: query.ids } }] };
+  }
+
+  async exportCount(
+    user: AuthUser,
+    query: ExportAccountsDto,
+  ): Promise<ExportCount> {
+    assertCanExport(user, MODULE);
+    const where = this.exportWhere(user, query);
+    return countExport({ logger: this.logger }, user, ACCOUNT_EXPORT_SPEC, () =>
+      this.prisma.account.count({ where }),
+    );
+  }
+
+  async exportFile(
+    user: AuthUser,
+    query: ExportAccountsDto,
+  ): Promise<ExportFile> {
+    assertCanExport(user, MODULE);
+    const where = this.exportWhere(user, query);
+    return runExport(
+      { prisma: this.prisma, audit: this.audit, logger: this.logger },
+      {
+        user,
+        spec: ACCOUNT_EXPORT_SPEC,
+        query,
+        reader: {
+          count: (db) => db.account.count({ where }),
+          page: async (db, skip, take) => {
+            const rows = await db.account.findMany({
+              where,
+              orderBy: [SORT_MAP[query.sort], { id: 'asc' }],
+              skip,
+              take,
+              include: LIST_INCLUDE,
+            });
+            return rows.map((row) => ({
+              ...this.toSummary(user, row),
+              trn: row.trn,
+              tradeLicenseNumber: row.tradeLicenseNumber,
+              phone: row.phone,
+              addressLine1: row.addressLine1,
+              addressLine2: row.addressLine2,
+              region: row.region,
+              postalCode: row.postalCode,
+            }));
+          },
+        },
+        describeFilters: () =>
+          describeAccountFilters(query, {
+            users: (ids) => this.users.namesByIds(user, MODULE, ids),
+            tags: (ids) => this.tags.namesByIds(user, ids),
+          }),
+        search: query.search ?? null,
+        sortedBy: sortInWords(query.sort),
+      },
+    );
   }
 
   async get(user: AuthUser, id: string): Promise<AccountDetail> {
@@ -1065,6 +1225,21 @@ export class AccountsService implements OwnedRecords, RecordAccess {
     } catch (error) {
       throw this.fail(method, error, MSG_SAVE_FAILED);
     }
+  }
+
+  /** The list's search: name or domain; digits also match the TRN start. */
+  private searchClause(search: string): Prisma.AccountWhereInput {
+    const or: Prisma.AccountWhereInput[] = [
+      { name: { contains: search, mode: 'insensitive' } },
+      {
+        normalizedDomain: {
+          contains: search.toLowerCase(),
+          mode: 'insensitive',
+        },
+      },
+    ];
+    if (/^\d+$/.test(search)) or.push({ trn: { startsWith: search } });
+    return { OR: or };
   }
 
   private scopeWhere(user: AuthUser): Prisma.AccountWhereInput {

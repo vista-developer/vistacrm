@@ -1,4 +1,6 @@
 import { baseApi } from "@/store/api/baseApi";
+import { exportCountQuery, exportFileQuery } from "@/store/api/exportEndpoints";
+import type { ExportCount, ExportCountParams, ExportParams, ExportedFile } from "@/types";
 import type {
   CheckLeadDuplicatesParams,
   CreateLeadRequest,
@@ -18,6 +20,15 @@ const OWNED = { type: "User", id: "OWNED" } as const;
 
 export const leadsApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
+    exportLeadsCount: builder.query<ExportCount, ExportCountParams<ListLeadsParams>>({
+      query: exportCountQuery<ListLeadsParams>("/leads/export/count"),
+      providesTags: [{ type: "Lead", id: "LIST" }],
+      keepUnusedDataFor: 0,
+    }),
+    exportLeads: builder.mutation<ExportedFile, ExportParams<ListLeadsParams>>({
+      query: exportFileQuery<ListLeadsParams>("/leads/export"),
+      invalidatesTags: ["AuditLog"],
+    }),
     listLeads: builder.query<Paginated<LeadListItem>, ListLeadsParams | void>({
       query: (params) => ({ url: "/leads", params: params ?? undefined }),
       providesTags: (result) => [

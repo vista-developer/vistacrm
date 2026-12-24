@@ -2,6 +2,8 @@ import { fileResponseHandler } from "@/lib/file-response";
 import type { ThunkDispatch, UnknownAction } from "@reduxjs/toolkit";
 import type { RootState } from "@/store";
 import { baseApi } from "@/store/api/baseApi";
+import { exportCountQuery, exportFileQuery } from "@/store/api/exportEndpoints";
+import type { ExportCount, ExportCountParams, ExportParams, ExportedFile } from "@/types";
 import type {
   CompanyBank,
   CreateProformaRequest,
@@ -140,6 +142,15 @@ async function showSaved(
 
 export const proformasApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
+    exportProformasCount: builder.query<ExportCount, ExportCountParams<ListProformasParams>>({
+      query: exportCountQuery<ListProformasParams>("/proformas/export/count"),
+      providesTags: [{ type: "Proforma", id: "LIST" }],
+      keepUnusedDataFor: 0,
+    }),
+    exportProformas: builder.mutation<ExportedFile, ExportParams<ListProformasParams>>({
+      query: exportFileQuery<ListProformasParams>("/proformas/export"),
+      invalidatesTags: ["AuditLog"],
+    }),
     listProformas: builder.query<
       Paginated<ProformaListItem>,
       ListProformasParams | void

@@ -204,34 +204,23 @@ function IndustrySection({
   );
 }
 
-export function AccountFilterPanel({
+/** The filter fields without the panel around them: the list's panel and the export dialog both draw these. */
+export function AccountFilterFields({
   values,
   names,
   showOwnerFilter,
   myId,
-  total,
-  isUpdating,
   setParams,
-  onClearAll,
 }: {
   values: AccountFilterValues;
   names: FilterNames;
   showOwnerFilter: boolean;
   myId: string | undefined;
-  total: number | undefined;
-  isUpdating: boolean;
   setParams: SetParams;
-  onClearAll: () => void;
 }) {
   const fields = useFieldHandlers(setParams, names);
   return (
-    <FilterPanel
-      activeCount={countActiveFilters(values)}
-      total={total}
-      isUpdating={isUpdating}
-      noun={NOUN}
-      onClearAll={onClearAll}
-    >
+    <>
       <MultiFilterSelect
         label="Status"
         allLabel="All statuses"
@@ -270,6 +259,78 @@ export function AccountFilterPanel({
           setParams({ view: next === "archived" ? "archived" : null })
         }
       />
+    </>
+  );
+}
+
+export function AccountFilterPanel({
+  values,
+  names,
+  showOwnerFilter,
+  myId,
+  total,
+  isUpdating,
+  setParams,
+  onClearAll,
+}: {
+  values: AccountFilterValues;
+  names: FilterNames;
+  showOwnerFilter: boolean;
+  myId: string | undefined;
+  total: number | undefined;
+  isUpdating: boolean;
+  setParams: SetParams;
+  onClearAll: () => void;
+}) {
+  return (
+    <FilterPanel
+      activeCount={countActiveFilters(values)}
+      total={total}
+      isUpdating={isUpdating}
+      noun={NOUN}
+      onClearAll={onClearAll}
+    >
+      <AccountFilterFields
+        values={values}
+        names={names}
+        showOwnerFilter={showOwnerFilter}
+        myId={myId}
+        setParams={setParams}
+      />
     </FilterPanel>
   );
+}
+
+import type { AccountSort, ListAccountsParams } from "@/types";
+import { parseSortValue } from "@/lib/list-params";
+
+export const ACCOUNT_SORTS: AccountSort[] = [
+  "name",
+  "-name",
+  "updatedAt",
+  "-updatedAt",
+  "createdAt",
+  "-createdAt",
+];
+export const ACCOUNT_DEFAULT_SORT: AccountSort = "name";
+/** The longest search text the list and its export take. */
+export const ACCOUNT_MAX_SEARCH = 120;
+
+/** The sort in the URL, or the list's default when it is missing or unknown. */
+export function parseAccountSort(value: string | null): AccountSort {
+  return parseSortValue(ACCOUNT_SORTS, value, ACCOUNT_DEFAULT_SORT);
+}
+
+/** The one place the list's query is made from its filters: the page and the export both call it. */
+export function accountListApiParams(
+  filters: AccountFilterValues,
+  search: string,
+  sort: string | null,
+): Omit<ListAccountsParams, "page" | "limit"> {
+  return {
+    search: search || undefined,
+    ...accountFilterApiParams(filters),
+    archived: filters.archived || undefined,
+    sort: parseAccountSort(sort),
+  };
 }

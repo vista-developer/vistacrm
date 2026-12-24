@@ -4983,6 +4983,125 @@ Last updated: 2026-12-24
 
 **Pattern notes:** The list of Tally tax invoices with a summary (`GET /tax-invoices` and `GET /tax-invoices/summary`). Reach needs the BILLING view. The client name uses `engagement.accountId`, as the list filter does. Money is net and VAT per currency, never added across currencies.
 
+### GlobalSearchDialog
+
+Files: `client/src/components/search/GlobalSearchDialog.tsx` (with `GlobalSearchButton.tsx` and `SearchResultRow.tsx` in the same folder; labels, icons and links in `client/src/lib/search.ts`; data from `client/src/store/api/searchApi.ts`)
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `Command` (`ui/command.tsx`, cmdk) inside a dialog; not restated here, read the file |
+| Primary text | Result titles; not restated here, read the file |
+| Secondary text | Module label and detail line per result; not restated here, read the file |
+| Spacing | Touch targets 44 px on phones |
+| Interactive states | Ctrl/Cmd+K opens; results grouped per module; "See all" opens the module's list with `q`; on phones the dialog is full screen with Close at the bottom |
+| Feedback | Skeleton while loading; error Alert with Retry; plain-word messages |
+| Accent | Not restated here, read the file |
+
+**Pattern notes:** The header command palette for global search (`GET /search`). A group appears only when the reader has that module's View, and each group follows the module's own scope, so the dialog never shows more than the module's list. The search button is `GlobalSearchButton`, and `ui/kbd.tsx` (shadcn, unedited) is the shortcut hint. Do not change the 2-character minimum or the 120-character maximum without changing the server rule too (`SEARCH_MIN_LENGTH` and `SEARCH_MAX_LENGTH` in `client/src/lib/constants.ts`). Do not put results outside `CommandList`; the loading and error states sit outside it.
+
+### ExportButton
+
+Files: `client/src/components/common/ExportButton.tsx`
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Toolbar button; see the file |
+| Primary text | Button label; see the file |
+| Secondary text | None |
+| Spacing | Sits in the list toolbar; see the file |
+| Interactive states | Opens `ExportDialog` for the list; see the file |
+| Feedback | Download errors through the dialog; see the file |
+| Accent | None |
+
+**Pattern notes:** One Export button in each list toolbar. It only opens the dialog; the server checks the Export and View rights and the list's scope. The selection path is the SelectionBar `onExport` action on Leads, Companies, Contacts and Deals (row ticking), which opens the same dialog with only the ticked rows.
+
+### ExportDialog and ExportColumnChecklist
+
+Files: `client/src/components/common/ExportDialog.tsx` (`ExportDialog`), `client/src/components/common/ExportColumnChecklist.tsx` (`ExportColumnChecklist`)
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Plain `DialogContent` (not `ScrollDialogContent`) so the footer stays pinned; see the file |
+| Primary text | Dialog title; see the file |
+| Secondary text | Live row count and the 10,000-row cap message; see the file |
+| Spacing | Full screen on phones; see the file |
+| Interactive states | Format (Excel default or CSV); all matching rows or only the ticked rows; editable filters pre-filled from the page; column checklist with All, None and Defaults |
+| Feedback | Live count, debounced; plain-word cap message |
+| Accent | None |
+
+**Pattern notes:** The one export dialog for every list. Each list passes its own config (the `*-export.tsx` file in its area folder). Do not add a second export dialog. New list filters go into the shared filter fields (see "Shared list filter fields"), so the dialog's filters and the page's stay the same.
+
+### ReportTableDownload
+
+Files: `client/src/components/reports/ReportTableDownload.tsx` (`ReportTableDownload`)
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | See the file |
+| Primary text | See the file |
+| Secondary text | None |
+| Spacing | Sits with the report table; see the file |
+| Interactive states | Downloads the table with the report's current period, filters and narrowing |
+| Feedback | See the file |
+| Accent | None |
+
+**Pattern notes:** The download for each report table (Sales, Money with ageing, Service work). It calls `/reports/{sales,money,service-work}/export?table=...` and needs REPORTS export. The file keeps the same narrowing as the page, so the download matches the figures on screen.
+
+### useExportDownload and useExportDialog
+
+Files: `client/src/hooks/useExportDownload.ts` (`useExportDownload`), `client/src/hooks/useExportDialog.ts` (`useExportDialog`)
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Not applicable (hooks) |
+| Primary text | Not applicable |
+| Secondary text | Not applicable |
+| Spacing | Not applicable |
+| Interactive states | `useExportDownload` runs the download; `useExportDialog` holds the dialog state |
+| Feedback | Errors are passed to the dialog; see the file |
+| Accent | Not applicable |
+
+**Pattern notes:** The download mutation returns `{ url, fileName }`. Use these hooks for any new export; do not call the export endpoints directly from a component.
+
+### Export data layer (lib and RTK Query)
+
+Files: `client/src/lib/export.ts`, `client/src/lib/file-response.ts`, `client/src/store/api/exportEndpoints.ts`
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Not applicable (no UI) |
+| Primary text | Not applicable |
+| Secondary text | Not applicable |
+| Spacing | Not applicable |
+| Interactive states | Not applicable |
+| Feedback | Not applicable |
+| Accent | Not applicable |
+
+**Pattern notes:** `exportEndpoints.ts` holds the list export, count and report export endpoints. `export.ts` holds the shared export types and helpers; `file-response.ts` reads the file response. Keep one endpoint per list and report; the dialog and the report download both use them.
+
+### Shared list filter fields (for list and export)
+
+Files: each list's `client/src/components/<area>/<X>Filters.tsx`, which exports `<X>FilterFields`, `<x>ListApiParams(filters, search, sort)` and its sort list and parser. Billing adds `billing/PaymentFilters.tsx` and `billing/TaxInvoiceFilters.tsx`.
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | See the file |
+| Primary text | See the file |
+| Secondary text | See the file |
+| Spacing | See the file |
+| Interactive states | See the file |
+| Feedback | See the file |
+| Accent | None |
+
+**Pattern notes:** The list page and the export read the same filter fields and build the same API params, so an export has the same rows as the list. Change a list's filters here only, never in a second copy for the export.
+
 ## Planned patterns (register when built)
 
 - `StatusBadge` — maps lead/deal/task state to `status-*` tokens

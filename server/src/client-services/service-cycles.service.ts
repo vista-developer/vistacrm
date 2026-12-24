@@ -33,6 +33,19 @@ import {
   type Prisma,
   type ServiceCycleStatus,
 } from '../generated/prisma/client';
+import { CatalogService } from '../catalog/catalog.service';
+import { sortInWords } from '../common/export/export-about';
+import type { ExportCount, ExportFile } from '../common/export/export-columns';
+import {
+  assertCanExport,
+  countExport,
+  runExport,
+} from '../common/export/export-runner';
+import type { ExportServiceCyclesDto } from './dto/export-service-cycles.dto';
+import {
+  describeServiceCycleFilters,
+  SERVICE_CYCLE_EXPORT_SPEC,
+} from './service-cycle-export.columns';
 import { PrismaService } from '../prisma/prisma.service';
 import { DocumentRequestDetailService } from './document-request-detail.service';
 import { closeOpenRequest } from './document-request-close';
@@ -136,9 +149,32 @@ export class ServiceCyclesService {
     private readonly users: UsersService,
     private readonly accounts: AccountsService,
     private readonly requests: DocumentRequestDetailService,
+    private readonly catalog: CatalogService,
   ) {}
 
   // --- reads -------------------------------------------------------------------
+
+  /** The list's scope, filters, search and default statuses: one code path for the list and its export. */
+  private listWhere(
+    user: AuthUser,
+    query: ListServiceCyclesDto,
+  ): Prisma.ServiceCycleWhereInput {
+    const today = companyDay(new Date(), user.company.timezone);
+    // With an `outcomes` filter the outcome decides, so Skipped can be listed.
+    const defaultStatuses: ServiceCycleStatus[] =
+      query.outcomes !== undefined && query.outcomes.length > 0
+        ? [...ALL_STATUSES]
+        : [
+            'NOT_STARTED',
+            'WAITING_DOCUMENTS',
+            'IN_PROGRESS',
+            'IN_REVIEW',
+            'DONE',
+          ];
+    return this.whereOf(user, query, today, {
+      statuses: query.statuses ?? defaultStatuses,
+    });
+  }
 
   async list(
     user: AuthUser,
@@ -146,20 +182,7 @@ export class ServiceCyclesService {
   ): Promise<Paginated<ServiceWorkCard>> {
     try {
       const today = companyDay(new Date(), user.company.timezone);
-      // With an `outcomes` filter the outcome decides, so Skipped can be listed.
-      const defaultStatuses: ServiceCycleStatus[] =
-        query.outcomes !== undefined && query.outcomes.length > 0
-          ? [...ALL_STATUSES]
-          : [
-              'NOT_STARTED',
-              'WAITING_DOCUMENTS',
-              'IN_PROGRESS',
-              'IN_REVIEW',
-              'DONE',
-            ];
-      const where = this.whereOf(user, query, today, {
-        statuses: query.statuses ?? defaultStatuses,
-      });
+      const where = this.listWhere(user, query);
       const [total, rows] = await Promise.all([
         this.prisma.serviceCycle.count({ where }),
         this.prisma.serviceCycle.findMany({
@@ -180,6 +203,65 @@ export class ServiceCyclesService {
     } catch (error) {
       throw this.fail('list', error, MSG_LOAD_FAILED);
     }
+  }
+
+  // --- export (plan 27, B2) ---------------------------------------------------
+
+  async exportCount(
+    user: AuthUser,
+    query: ExportServiceCyclesDto,
+  ): Promise<ExportCount> {
+    assertCanExport(user, CS);
+    const where = this.listWhere(user, query);
+    return countExport(
+      { logger: this.logger },
+      user,
+      SERVICE_CYCLE_EXPORT_SPEC,
+      () => this.prisma.serviceCycle.count({ where }),
+    );
+  }
+
+  async exportFile(
+    user: AuthUser,
+    query: ExportServiceCyclesDto,
+  ): Promise<ExportFile> {
+    assertCanExport(user, CS);
+    const where = this.listWhere(user, query);
+    const today = companyDay(new Date(), user.company.timezone);
+    return runExport(
+      { prisma: this.prisma, audit: this.audit, logger: this.logger },
+      {
+        user,
+        spec: SERVICE_CYCLE_EXPORT_SPEC,
+        query,
+        reader: {
+          count: (db) => db.serviceCycle.count({ where }),
+          page: async (db, skip, take) => {
+            const rows = await db.serviceCycle.findMany({
+              where,
+              orderBy: this.orderOf(user, query),
+              skip,
+              take,
+              select: WORK_SELECT,
+            });
+            const ctx = await this.contextOf(user, today, rows);
+            return rows.map((row) => toCard(row, ctx));
+          },
+        },
+        describeFilters: () =>
+          describeServiceCycleFilters(query, {
+            users: (ids) => this.users.namesByIds(user, CS, ids),
+            accounts: (ids) => this.accounts.namesByIds(user, ids),
+            services: (ids) =>
+              this.catalog.serviceNames(this.prisma, user.companyId, ids),
+          }),
+        search: query.search ?? null,
+        sortedBy: sortInWords(
+          query.order === 'desc' ? `-${query.sort}` : query.sort,
+        ),
+        filterDefaults: { order: 'asc' },
+      },
+    );
   }
 
   /** One read per column; Done holds the last `SERVICE_BOARD_DONE_DAYS` days only. */

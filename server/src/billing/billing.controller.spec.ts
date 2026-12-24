@@ -3,6 +3,10 @@ import { PermissionModule } from '../generated/prisma/client';
 import { REQUIRE_PERMISSION_KEY } from '../common/decorators/require-permission.decorator';
 import { BillingController } from './billing.controller';
 
+jest.mock('../users/users.service', () => ({
+  UsersService: class UsersService {},
+}));
+
 function requirement(method: string): unknown {
   const handler = (
     BillingController.prototype as unknown as Record<string, unknown>
@@ -36,10 +40,10 @@ describe('route permissions of feature 22', () => {
     });
   });
 
-  it('has exactly these 17 handlers', () => {
+  it('has exactly these 23 handlers', () => {
     const names = Object.getOwnPropertyNames(
       BillingController.prototype,
     ).filter((name) => name !== 'constructor');
-    expect(names).toHaveLength(17);
+    expect(names).toHaveLength(23);
   });
 });

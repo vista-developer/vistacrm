@@ -17,6 +17,7 @@ import { SettingsModule } from '../settings/settings.module';
 import { StorageModule } from '../storage/storage.module';
 import { UsersModule } from '../users/users.module';
 import { ActivationService } from './activation.service';
+import { BillingExportNames } from './billing-export-names.service';
 import { BillingController } from './billing.controller';
 import { BillingCyclesService } from './billing-cycles.service';
 import { BillingJobService } from './billing-job.service';
@@ -62,6 +63,7 @@ import { TaxInvoicesService } from './tax-invoices.service';
   controllers: [EngagementsController, BillingController],
   providers: [
     ActivationService,
+    BillingExportNames,
     BillingCyclesService,
     BillingJobService,
     CycleGeneratorService,

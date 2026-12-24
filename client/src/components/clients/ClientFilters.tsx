@@ -128,16 +128,14 @@ export function ClientFilterChips({
   );
 }
 
-export function ClientFilterPanel({
+/** The filter fields without the panel around them: the list's panel and the export dialog both draw these. */
+export function ClientFilterFields({
   values,
   names,
   showOwnerFilter,
   showBillingFilter,
   myId,
-  total,
-  isUpdating,
   setParams,
-  onClearAll,
 }: {
   values: ClientFilterValues;
   names: FilterNames;
@@ -145,20 +143,11 @@ export function ClientFilterPanel({
   /** Needs BILLING view. */
   showBillingFilter: boolean;
   myId: string | undefined;
-  total: number | undefined;
-  isUpdating: boolean;
   setParams: SetParams;
-  onClearAll: () => void;
 }) {
   const fields = useFieldHandlers(setParams, names);
   return (
-    <FilterPanel
-      activeCount={countClientFilters(values)}
-      total={total}
-      isUpdating={isUpdating}
-      noun={NOUN}
-      onClearAll={onClearAll}
-    >
+    <>
       <MultiFilterSelect
         label="Status"
         allLabel="All statuses"
@@ -189,6 +178,94 @@ export function ClientFilterPanel({
           onClear={fields.billing.onClear}
         />
       ) : null}
+    </>
+  );
+}
+
+export function ClientFilterPanel({
+  values,
+  names,
+  showOwnerFilter,
+  showBillingFilter,
+  myId,
+  total,
+  isUpdating,
+  setParams,
+  onClearAll,
+}: {
+  values: ClientFilterValues;
+  names: FilterNames;
+  showOwnerFilter: boolean;
+  /** Needs BILLING view. */
+  showBillingFilter: boolean;
+  myId: string | undefined;
+  total: number | undefined;
+  isUpdating: boolean;
+  setParams: SetParams;
+  onClearAll: () => void;
+}) {
+  return (
+    <FilterPanel
+      activeCount={countClientFilters(values)}
+      total={total}
+      isUpdating={isUpdating}
+      noun={NOUN}
+      onClearAll={onClearAll}
+    >
+      <ClientFilterFields
+        values={values}
+        names={names}
+        showOwnerFilter={showOwnerFilter}
+        showBillingFilter={showBillingFilter}
+        myId={myId}
+        setParams={setParams}
+      />
     </FilterPanel>
   );
+}
+import type { ClientSort, ListClientsParams } from "@/types";
+import { parseSortValue } from "@/lib/list-params";
+
+export const CLIENT_SORTS: ClientSort[] = [
+  "name",
+  "-name",
+  "startDate",
+  "-startDate",
+  "createdAt",
+  "-createdAt",
+];
+export const CLIENT_DEFAULT_SORT: ClientSort = "name";
+/** The longest search text the list and its export take. */
+export const CLIENT_MAX_SEARCH = 120;
+
+/** The sort in the URL, or the default when it is missing or unknown. */
+export function parseClientSort(value: string | null): ClientSort {
+  return parseSortValue(CLIENT_SORTS, value, CLIENT_DEFAULT_SORT);
+}
+
+/** The server takes the field and the direction apart. */
+export function splitClientSort(sort: ClientSort): Pick<ListClientsParams, "sort" | "order"> {
+  return sort.startsWith("-")
+    ? { sort: sort.slice(1) as "name" | "startDate" | "createdAt", order: "desc" }
+    : { sort: sort as "name" | "startDate" | "createdAt", order: "asc" };
+}
+
+/**
+ * The one place the list's query is made from its filters: the page and the export both call it.
+ * Prices are shown only to readers who see billing and deals, so the billing filter needs them.
+ */
+export function clientListApiParams(
+  filters: ClientFilterValues,
+  search: string,
+  sort: string | null,
+  canViewBilling: boolean,
+): Omit<ListClientsParams, "page" | "limit"> {
+  return {
+    search: search || undefined,
+    ...clientFilterApiParams({
+      ...filters,
+      intervals: canViewBilling ? filters.intervals : [],
+    }),
+    ...splitClientSort(parseClientSort(sort)),
+  };
 }

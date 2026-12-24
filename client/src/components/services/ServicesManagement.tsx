@@ -11,7 +11,11 @@ import {
   ListPagination,
   PAGE_SIZE_OPTIONS,
 } from "@/components/common/ListPagination";
+import { ExportButton } from "@/components/common/ExportButton";
+import { ExportDialog } from "@/components/common/ExportDialog";
 import { ListToolbar } from "@/components/common/ListToolbar";
+import { useServiceWorkExportConfig } from "@/components/services/service-export";
+import { useExportDialog } from "@/hooks/useExportDialog";
 import { ListPageLayout } from "@/components/layout/ListPageLayout";
 import { AskForDocumentsDialog } from "@/components/services/AskForDocumentsDialog";
 import { ChangeDueDateDialog } from "@/components/services/ChangeDueDateDialog";
@@ -26,7 +30,6 @@ import {
 } from "@/components/services/ServiceBoard";
 import {
   ServiceCycleTable,
-  type ServiceSortValue,
 } from "@/components/services/ServiceCycleTable";
 import {
   CLEAR_SERVICE_FILTERS,
@@ -34,7 +37,11 @@ import {
   ServiceFilterPanel,
   countServiceFilters,
   readServiceFilters,
-  serviceFilterApiParams,
+  SERVICE_MAX_SEARCH,
+  SERVICE_DEFAULT_SORT,
+  parseServiceSort,
+  serviceSharedApiParams,
+  serviceListApiParams,
 } from "@/components/services/ServiceFilters";
 import {
   serviceActionsId,
@@ -62,40 +69,15 @@ import { useListServiceCyclesQuery } from "@/store/api/clientServicesApi";
 import type {
   ListServiceCyclesParams,
   ServiceBoardStatus,
-  ServiceCycleSort,
   ServiceCycleStatus,
   ServiceWorkCard,
 } from "@/types";
 
 const DEFAULT_PAGE_SIZE = 25;
-const DEFAULT_SORT: ServiceSortValue = "dueDate";
-const SORT_KEYS: ServiceCycleSort[] = [
-  "dueDate",
-  "periodStart",
-  "client",
-  "service",
-  "updatedAt",
-];
-const MAX_SEARCH = 200;
 
 function parseSize(value: string | null): number {
   const n = Number(value);
   return PAGE_SIZE_OPTIONS.some((o) => o === n) ? n : DEFAULT_PAGE_SIZE;
-}
-
-function isSort(value: string | null): value is ServiceSortValue {
-  if (!value) return false;
-  const key = value.startsWith("-") ? value.slice(1) : value;
-  return SORT_KEYS.some((s) => s === key);
-}
-
-function splitSort(sort: ServiceSortValue): {
-  sort: ServiceCycleSort;
-  order: "asc" | "desc";
-} {
-  return sort.startsWith("-")
-    ? { sort: sort.slice(1) as ServiceCycleSort, order: "desc" }
-    : { sort: sort as ServiceCycleSort, order: "asc" };
 }
 
 /**
@@ -126,6 +108,8 @@ export function ServicesManagement() {
   const { searchParams, latestParams, setParams } = useUrlQuery();
   const { data: me } = useGetMeQuery();
   const move = useMoveServiceWork();
+  const exportDialog = useExportDialog();
+  const exportConfig = useServiceWorkExportConfig();
   const canFilterServices = usePermission("CATALOG", "view");
   const canFilterClients = usePermission("ACCOUNTS", "view");
 
@@ -140,11 +124,10 @@ export function ServicesManagement() {
     services: canFilterServices,
     clients: canFilterClients,
   };
-  const urlSearch = (searchParams.get("q") ?? "").slice(0, MAX_SEARCH);
+  const urlSearch = (searchParams.get("q") ?? "").slice(0, SERVICE_MAX_SEARCH);
   const filters = readServiceFilters(searchParams, access);
   const filterValues = readServiceFilters(latestParams, access);
-  const sortParam = searchParams.get("sort");
-  const sort: ServiceSortValue = isSort(sortParam) ? sortParam : DEFAULT_SORT;
+  const sort = parseServiceSort(searchParams.get("sort"));
   const pageSize = parseSize(searchParams.get("size"));
   const page = parsePage(searchParams.get("page"));
 
@@ -163,7 +146,7 @@ export function ServicesManagement() {
 
   const [searchText, setSearchText] = useState(urlSearch);
   const debouncedSearch = useDebouncedValue(
-    searchText.trim().slice(0, MAX_SEARCH),
+    searchText.trim().slice(0, SERVICE_MAX_SEARCH),
     300,
   );
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -220,23 +203,18 @@ export function ServicesManagement() {
 
   useEffect(() => {
     // Only once the debounce has caught up with the box (not a stale value after re-show).
-    if (debouncedSearch !== searchText.trim().slice(0, MAX_SEARCH)) return;
+    if (debouncedSearch !== searchText.trim().slice(0, SERVICE_MAX_SEARCH)) return;
     if (debouncedSearch !== urlSearch)
       setParams({ q: debouncedSearch || null });
     // Only react to the typed value, not to URL changes made elsewhere.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedSearch]);
 
-  const apiFilters = {
-    search: urlSearch || undefined,
-    ...serviceFilterApiParams(filters),
-  };
+  const apiFilters = serviceSharedApiParams(filters, urlSearch);
   const params: ListServiceCyclesParams = {
     page,
     limit: pageSize,
-    ...apiFilters,
-    statuses: filters.statuses.length > 0 ? filters.statuses.join(",") : undefined,
-    ...splitSort(sort),
+    ...serviceListApiParams(filters, urlSearch, sort),
   };
   const { data, currentData, isLoading, isError, isFetching, refetch } =
     useListServiceCyclesQuery(params, { skip: layout !== "list" });
@@ -354,6 +332,13 @@ export function ServicesManagement() {
             <FilterPanelTrigger
               activeCount={countServiceFilters(filterValues, isBoard)}
             />
+            {isBoard ? null : (
+              <ExportButton
+                module="CLIENT_SERVICES"
+                disabled={!data || data.total === 0}
+                onClick={() => exportDialog.show()}
+              />
+            )}
           </ListToolbar>
         </div>
         <ServiceFilterPanel
@@ -503,7 +488,7 @@ export function ServicesManagement() {
         items={data.items}
         sort={sort}
         onSort={(next) =>
-          setParams({ sort: next === DEFAULT_SORT ? null : next })
+          setParams({ sort: next === SERVICE_DEFAULT_SORT ? null : next })
         }
         onOpen={setOpenWork}
       />
@@ -583,6 +568,12 @@ export function ServicesManagement() {
         workId={askDialog.value}
         onClose={askDialog.hide}
         onExited={askDialog.clear}
+      />
+      <ExportDialog
+        config={exportConfig}
+        open={exportDialog.open}
+        onOpenChange={exportDialog.onOpenChange}
+        pageParams={searchParams}
       />
     </>
   );

@@ -43,6 +43,7 @@
     "csv-parse": "^7.0.3",
     "date-fns": "^4.4.0",
     "dotenv": "^18.0.10",
+    "exceljs": "^4.4.0",
     "google-libphonenumber": "^3.2.49",
     "ioredis": "^6.1.1",
     "nodemailer": "^10.6.6",

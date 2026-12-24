@@ -1,5 +1,7 @@
 import { fileResponseHandler } from "@/lib/file-response";
 import { baseApi } from "@/store/api/baseApi";
+import { exportCountQuery, exportFileQuery } from "@/store/api/exportEndpoints";
+import type { ExportCount, ExportCountParams, ExportParams, ExportedFile } from "@/types";
 import { UPLOAD_PROGRESS_HEADER } from "@/lib/upload-fetch";
 import type {
   DealQuotations,
@@ -67,6 +69,15 @@ const ifMatch = (updatedAt: string) => ({ "If-Match": `"${updatedAt}"` });
 
 export const quotationsApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
+    exportQuotationsCount: builder.query<ExportCount, ExportCountParams<ListQuotationsParams>>({
+      query: exportCountQuery<ListQuotationsParams>("/quotations/export/count"),
+      providesTags: [{ type: "Quotation", id: "LIST" }],
+      keepUnusedDataFor: 0,
+    }),
+    exportQuotations: builder.mutation<ExportedFile, ExportParams<ListQuotationsParams>>({
+      query: exportFileQuery<ListQuotationsParams>("/quotations/export"),
+      invalidatesTags: ["AuditLog"],
+    }),
     listQuotations: builder.query<
       Paginated<QuotationListItem>,
       ListQuotationsParams | void

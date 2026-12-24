@@ -96,7 +96,9 @@ describe('audit values', () => {
                           ? 'SERVICE_CYCLE'
                           : prefix === 'TAXINVOICE'
                             ? 'TAX_INVOICE'
-                            : prefix;
+                            : prefix === 'DATAEXPORT'
+                              ? 'DATA_EXPORT'
+                              : prefix;
       expect(ACTION_ENTITY[action]).toBe(entity);
     }
     expect(
@@ -1209,5 +1211,37 @@ describe('quotation actions in audit (plan 19, 5.10)', () => {
     ]);
     expect(row?.after).toEqual({ logo });
     expect(row?.before).toEqual({ logo: null });
+  });
+});
+
+describe('export audit rows (plan 27, B2.6)', () => {
+  const actor = { id: 'actor', companyId: 'tenant' };
+
+  it('maps the action to the DATA_EXPORT entity', () => {
+    expect(ACTION_ENTITY['dataexport.downloaded']).toBe('DATA_EXPORT');
+  });
+
+  it('keeps only the allowed keys, so values, search and ids never land in the log', () => {
+    const rows = buildAuditRows(actor, [
+      {
+        action: 'dataexport.downloaded',
+        entityId: '3f2b8c1e-5a6d-4e7f-8a9b-0c1d2e3f4a5b',
+        after: {
+          list: 'LEADS',
+          format: 'CSV',
+          rows: 3,
+          columns: ['name'],
+          filters: ['status'],
+          selection: 2,
+          search: 'secret',
+          ids: ['x'],
+        } as never,
+      },
+    ]);
+    const after = rows[0]?.after as Record<string, unknown>;
+    expect(Object.keys(after).sort()).toEqual(
+      ['columns', 'filters', 'format', 'list', 'rows', 'selection'].sort(),
+    );
+    expect(after.selection).toBe(2);
   });
 });

@@ -156,34 +156,23 @@ export function QuotationFilterChips({
   );
 }
 
-export function QuotationFilterPanel({
+/** The filter fields without the panel around them: the list's panel and the export dialog both draw these. */
+export function QuotationFilterFields({
   values,
   names,
   showOwnerFilter,
   myId,
-  total,
-  isUpdating,
   setParams,
-  onClearAll,
 }: {
   values: QuotationFilterValues;
   names: QuotationFilterNames;
   showOwnerFilter: boolean;
   myId: string | undefined;
-  total: number | undefined;
-  isUpdating: boolean;
   setParams: SetParams;
-  onClearAll: () => void;
 }) {
   const fields = useFieldHandlers(setParams, names);
   return (
-    <FilterPanel
-      activeCount={countActiveQuotationFilters(values)}
-      total={total}
-      isUpdating={isUpdating}
-      noun={NOUN}
-      onClearAll={onClearAll}
-    >
+    <>
       <MultiFilterSelect
         label="Status"
         allLabel="All statuses"
@@ -219,6 +208,79 @@ export function QuotationFilterPanel({
           setParams({ versions: next === "all" ? "all" : null })
         }
       />
+    </>
+  );
+}
+
+export function QuotationFilterPanel({
+  values,
+  names,
+  showOwnerFilter,
+  myId,
+  total,
+  isUpdating,
+  setParams,
+  onClearAll,
+}: {
+  values: QuotationFilterValues;
+  names: QuotationFilterNames;
+  showOwnerFilter: boolean;
+  myId: string | undefined;
+  total: number | undefined;
+  isUpdating: boolean;
+  setParams: SetParams;
+  onClearAll: () => void;
+}) {
+  return (
+    <FilterPanel
+      activeCount={countActiveQuotationFilters(values)}
+      total={total}
+      isUpdating={isUpdating}
+      noun={NOUN}
+      onClearAll={onClearAll}
+    >
+      <QuotationFilterFields
+        values={values}
+        names={names}
+        showOwnerFilter={showOwnerFilter}
+        myId={myId}
+        setParams={setParams}
+      />
     </FilterPanel>
   );
+}
+
+import type { QuotationSort, ListQuotationsParams } from "@/types";
+import { parseSortValue } from "@/lib/list-params";
+
+export const QUOTATION_SORTS: QuotationSort[] = [
+  "number",
+  "-number",
+  "createdAt",
+  "-createdAt",
+  "validUntil",
+  "-validUntil",
+  "sentAt",
+  "-sentAt",
+];
+export const QUOTATION_DEFAULT_SORT: QuotationSort = "-createdAt";
+/** The longest search text the list and its export take. */
+export const QUOTATION_MAX_SEARCH = 100;
+
+/** The sort in the URL, or the list's default when it is missing or unknown. */
+export function parseQuotationSort(value: string | null): QuotationSort {
+  return parseSortValue(QUOTATION_SORTS, value, QUOTATION_DEFAULT_SORT);
+}
+
+/** The one place the list's query is made from its filters: the page and the export both call it. */
+export function quotationListApiParams(
+  filters: QuotationFilterValues,
+  search: string,
+  sort: string | null,
+): Omit<ListQuotationsParams, "page" | "limit"> {
+  return {
+    search: search || undefined,
+    ...quotationFilterApiParams(filters),
+    sort: parseQuotationSort(sort),
+  };
 }

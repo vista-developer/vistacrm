@@ -8,9 +8,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   ClientFilterChips,
   ClientFilterPanel,
-  clientFilterApiParams,
   countClientFilters,
   readClientFilters,
+  CLIENT_MAX_SEARCH,
+  CLIENT_DEFAULT_SORT,
+  parseClientSort,
+  clientListApiParams,
 } from "@/components/clients/ClientFilters";
 import {
   CLIENT_COLUMNS,
@@ -23,7 +26,11 @@ import {
   ListPagination,
   PAGE_SIZE_OPTIONS,
 } from "@/components/common/ListPagination";
+import { ExportButton } from "@/components/common/ExportButton";
+import { ExportDialog } from "@/components/common/ExportDialog";
 import { ListToolbar } from "@/components/common/ListToolbar";
+import { useClientsExportConfig } from "@/components/clients/client-export";
+import { useExportDialog } from "@/hooks/useExportDialog";
 import { ListPageLayout } from "@/components/layout/ListPageLayout";
 import { useColumnVisibility } from "@/hooks/useColumnVisibility";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
@@ -32,36 +39,12 @@ import { useSelectedFilterNames } from "@/hooks/useSelectedFilterNames";
 import { parsePage, useUrlQuery } from "@/hooks/useUrlQuery";
 import { useGetMeQuery } from "@/store/api/authApi";
 import { useListClientsQuery } from "@/store/api/clientsApi";
-import type { ClientSort, ListClientsParams } from "@/types";
+import type { ListClientsParams } from "@/types";
 
 const DEFAULT_PAGE_SIZE = 25;
-const MAX_SEARCH = 120;
-const SORTS: ClientSort[] = [
-  "name",
-  "-name",
-  "startDate",
-  "-startDate",
-  "createdAt",
-  "-createdAt",
-];
-
-function isSort(value: string | null): value is ClientSort {
-  return SORTS.some((s) => s === value);
-}
-
 function parseSize(value: string | null): number {
   const n = Number(value);
   return PAGE_SIZE_OPTIONS.some((o) => o === n) ? n : DEFAULT_PAGE_SIZE;
-}
-
-/** The server takes the field and the direction apart. */
-function splitSort(sort: ClientSort): Pick<ListClientsParams, "sort" | "order"> {
-  return sort.startsWith("-")
-    ? {
-        sort: sort.slice(1) as "name" | "startDate" | "createdAt",
-        order: "desc",
-      }
-    : { sort: sort as "name" | "startDate" | "createdAt", order: "asc" };
 }
 
 /**
@@ -71,22 +54,23 @@ function splitSort(sort: ClientSort): Pick<ListClientsParams, "sort" | "order"> 
 export function ClientsManagement() {
   const { searchParams, latestParams, setParams } = useUrlQuery();
   const { data: me } = useGetMeQuery();
+  const exportDialog = useExportDialog();
+  const exportConfig = useClientsExportConfig();
   // The server shows prices only to readers who may see both billing and deals.
   const canBilling = usePermission("BILLING", "view");
   const canDeals = usePermission("DEALS", "view");
   const canViewBilling = canBilling && canDeals;
 
-  const urlSearch = (searchParams.get("q") ?? "").slice(0, MAX_SEARCH);
+  const urlSearch = (searchParams.get("q") ?? "").slice(0, CLIENT_MAX_SEARCH);
   const filters = readClientFilters(searchParams);
   const filterValues = readClientFilters(latestParams);
-  const sortParam = searchParams.get("sort");
-  const sort: ClientSort = isSort(sortParam) ? sortParam : "name";
+  const sort = parseClientSort(searchParams.get("sort"));
   const pageSize = parseSize(searchParams.get("size"));
   const page = parsePage(searchParams.get("page"));
 
   const [searchText, setSearchText] = useState(urlSearch);
   const debouncedSearch = useDebouncedValue(
-    searchText.trim().slice(0, MAX_SEARCH),
+    searchText.trim().slice(0, CLIENT_MAX_SEARCH),
     300,
   );
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -106,7 +90,7 @@ export function ClientsManagement() {
   }
 
   useEffect(() => {
-    if (debouncedSearch !== searchText.trim().slice(0, MAX_SEARCH)) return;
+    if (debouncedSearch !== searchText.trim().slice(0, CLIENT_MAX_SEARCH)) return;
     if (debouncedSearch !== urlSearch) setParams({ q: debouncedSearch || null });
     // Only react to the typed value, not to URL changes made elsewhere.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -115,12 +99,7 @@ export function ClientsManagement() {
   const params: ListClientsParams = {
     page,
     limit: pageSize,
-    search: urlSearch || undefined,
-    ...clientFilterApiParams({
-      ...filters,
-      intervals: canViewBilling ? filters.intervals : [],
-    }),
-    ...splitSort(sort),
+    ...clientListApiParams(filters, urlSearch, sort, canViewBilling),
   };
 
   const { data, currentData, isLoading, isError, isFetching, refetch } =
@@ -188,6 +167,11 @@ export function ClientsManagement() {
               onToggle={columns.setVisible}
               onReset={columns.reset}
               isDefault={columns.isDefault}
+            />
+            <ExportButton
+              module="ACCOUNTS"
+              disabled={!data || data.total === 0}
+              onClick={() => exportDialog.show()}
             />
           </ListToolbar>
         </div>
@@ -289,11 +273,17 @@ export function ClientsManagement() {
         <ClientTable
           clients={data.items}
           sort={sort}
-          onSort={(next) => setParams({ sort: next === "name" ? null : next })}
+          onSort={(next) => setParams({ sort: next === CLIENT_DEFAULT_SORT ? null : next })}
           isVisible={columns.isVisible}
           showBilling={canViewBilling}
         />
       ) : null}
+      <ExportDialog
+        config={exportConfig}
+        open={exportDialog.open}
+        onOpenChange={exportDialog.onOpenChange}
+        pageParams={searchParams}
+      />
     </ListPageLayout>
   );
 }

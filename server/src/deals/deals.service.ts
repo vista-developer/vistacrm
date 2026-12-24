@@ -23,6 +23,7 @@ import {
 import { CatalogService } from '../catalog/catalog.service';
 import type { CatalogRefs } from '../catalog/catalog.types';
 import { hasPermission } from '../common/authorization/has-permission';
+import { mergeById, type SearchCandidate } from '../common/types/search';
 import {
   narrowingClauses,
   type ReportNarrowing,
@@ -40,6 +41,7 @@ import {
 } from '../common/authorization/owner-scope';
 import {
   CONTACT_SEARCH_MAX_WORDS,
+  SEARCH_CANDIDATES,
   DEFAULT_TX_OPTIONS,
 } from '../common/constants';
 import { hasCode, isDeadlock, p2002Targets } from '../common/db-helpers';
@@ -71,6 +73,15 @@ import {
   PipelinesService,
 } from '../pipelines/pipelines.service';
 import type { PipelineStage } from '../pipelines/pipelines.types';
+import { sortInWords } from '../common/export/export-about';
+import type { ExportCount, ExportFile } from '../common/export/export-columns';
+import {
+  assertCanExport,
+  countExport,
+  runExport,
+} from '../common/export/export-runner';
+import { DEAL_EXPORT_SPEC, describeDealFilters } from './deal-export.columns';
+import type { ExportDealsDto } from './dto/export-deals.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
 import { currencyDecimals } from '../settings/currencies';
@@ -431,6 +442,68 @@ export class DealsService implements OwnedRecords, RecordAccess, OnModuleInit {
   /** Where-fragment of the deals the reader may see; null without view. */
   viewWhere(user: AuthUser): Prisma.DealWhereInput | null {
     return hasPermission(user, MODULE, 'view') ? this.scopeWhere(user) : null;
+  }
+
+  /**
+   * Global search (plan 27): the list's scope, archived rule and search
+   * clauses. The company name shows, and matches, only for a visible company.
+   * Null without DEALS view, so the group is left out.
+   */
+  async searchCandidates(
+    user: AuthUser,
+    q: string,
+    take: number,
+  ): Promise<SearchCandidate[] | null> {
+    if (!hasPermission(user, MODULE, 'view')) return null;
+    const base: Prisma.DealWhereInput = {
+      ...this.scopeWhere(user),
+      archivedAt: null,
+    };
+    const select = {
+      id: true,
+      title: true,
+      updatedAt: true,
+      stage: { select: { name: true, type: true } },
+      account: { select: { name: true, ownerId: true } },
+    } satisfies Prisma.DealSelect;
+    const [prefix, matches] = await Promise.all([
+      this.prisma.deal.findMany({
+        where: {
+          AND: [base, { title: { startsWith: q, mode: 'insensitive' } }],
+        },
+        orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
+        take,
+        select,
+      }),
+      this.prisma.deal.findMany({
+        where: { AND: [base, ...this.searchClauses(user, q)] },
+        orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
+        take: SEARCH_CANDIDATES,
+        select,
+      }),
+    ]);
+    return mergeById(prefix, matches).map((row) => {
+      const company =
+        this.canSeeAccounts(user) &&
+        isInScope(user, ACCOUNTS_MODULE, row.account.ownerId)
+          ? row.account.name
+          : null;
+      return {
+        hit: {
+          kind: 'DEAL',
+          id: row.id,
+          title: row.title,
+          subtitle: company,
+          detail: null,
+          status: { name: row.stage.name, type: row.stage.type },
+          archived: false,
+        },
+        matchText: [row.title, company]
+          .filter((text): text is string => text !== null)
+          .map((text) => text.toLowerCase()),
+        updatedAt: row.updatedAt,
+      };
+    });
   }
 
   async assertCanView(
@@ -999,6 +1072,66 @@ export class DealsService implements OwnedRecords, RecordAccess, OnModuleInit {
     } catch (error) {
       throw this.fail('list', error, MSG_LOAD_FAILED);
     }
+  }
+
+  // --- export (plan 27, B2) ---------------------------------------------------
+
+  /** The list's where-clause with the selected ids ANDed on; ids only narrow. */
+  private exportWhere(
+    user: AuthUser,
+    query: ExportDealsDto,
+  ): Prisma.DealWhereInput {
+    const where = this.listWhere(user, query);
+    return query.ids === undefined
+      ? where
+      : { AND: [where, { id: { in: query.ids } }] };
+  }
+
+  async exportCount(
+    user: AuthUser,
+    query: ExportDealsDto,
+  ): Promise<ExportCount> {
+    assertCanExport(user, MODULE);
+    const where = this.exportWhere(user, query);
+    return countExport({ logger: this.logger }, user, DEAL_EXPORT_SPEC, () =>
+      this.prisma.deal.count({ where }),
+    );
+  }
+
+  async exportFile(user: AuthUser, query: ExportDealsDto): Promise<ExportFile> {
+    assertCanExport(user, MODULE);
+    const where = this.exportWhere(user, query);
+    return runExport(
+      { prisma: this.prisma, audit: this.audit, logger: this.logger },
+      {
+        user,
+        spec: DEAL_EXPORT_SPEC,
+        query,
+        reader: {
+          count: (db) => db.deal.count({ where }),
+          page: async (db, skip, take) => {
+            const rows = await db.deal.findMany({
+              where,
+              orderBy: [SORT_MAP[query.sort], { id: 'asc' }],
+              skip,
+              take,
+              include: LIST_INCLUDE,
+            });
+            const refs = await this.catalogRefs(db, user, rows);
+            return rows.map((row) => this.toListItem(user, row, refs));
+          },
+        },
+        describeFilters: () =>
+          describeDealFilters(query, {
+            users: (ids) => this.users.namesByIds(user, MODULE, ids),
+            tags: (ids) => this.tags.namesByIds(user, ids),
+            accounts: (ids) => this.accounts.namesByIds(user, ids),
+            stages: (ids) => this.pipelines.stageNamesByIds(user, ids),
+          }),
+        search: query.search ?? null,
+        sortedBy: sortInWords(query.sort),
+      },
+    );
   }
 
   /**

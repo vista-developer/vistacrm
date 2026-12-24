@@ -9,7 +9,13 @@ import {
   Patch,
   Post,
   Query,
+  StreamableFile,
+  Res,
 } from '@nestjs/common';
+import type { Response } from 'express';
+import type { ExportCount } from '../common/export/export-columns';
+import { sendExportFile } from '../common/export/export-response';
+import { ExportServiceCyclesDto } from './dto/export-service-cycles.dto';
 import { EmptyBodyDto } from '../auth/dto/empty-body.dto';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { RequirePermission } from '../common/decorators/require-permission.decorator';
@@ -55,6 +61,26 @@ export class ServiceCyclesController {
     @Query() query: ListServiceCyclesDto,
   ): Promise<Paginated<ServiceWorkCard>> {
     return this.work.list(user, query);
+  }
+
+  // Declared before ':id' so "export" is never read as an id.
+  @Get('export/count')
+  @RequirePermission(PermissionModule.CLIENT_SERVICES, 'export')
+  exportCount(
+    @CurrentUser() user: AuthUser,
+    @Query() query: ExportServiceCyclesDto,
+  ): Promise<ExportCount> {
+    return this.work.exportCount(user, query);
+  }
+
+  @Get('export')
+  @RequirePermission(PermissionModule.CLIENT_SERVICES, 'export')
+  async exportFile(
+    @CurrentUser() user: AuthUser,
+    @Query() query: ExportServiceCyclesDto,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<StreamableFile> {
+    return sendExportFile(await this.work.exportFile(user, query), response);
   }
 
   // Static paths come before ':id'.

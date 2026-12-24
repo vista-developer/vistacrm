@@ -1,4 +1,6 @@
 import { baseApi } from "@/store/api/baseApi";
+import { exportCountQuery, exportFileQuery } from "@/store/api/exportEndpoints";
+import type { ExportCount, ExportCountParams, ExportParams, ExportedFile } from "@/types";
 import type {
   ClientDetail,
   ClientListItem,
@@ -9,6 +11,15 @@ import type {
 
 export const clientsApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
+    exportClientsCount: builder.query<ExportCount, ExportCountParams<ListClientsParams>>({
+      query: exportCountQuery<ListClientsParams>("/clients/export/count"),
+      providesTags: [{ type: "Client", id: "LIST" }],
+      keepUnusedDataFor: 0,
+    }),
+    exportClients: builder.mutation<ExportedFile, ExportParams<ListClientsParams>>({
+      query: exportFileQuery<ListClientsParams>("/clients/export"),
+      invalidatesTags: ["AuditLog"],
+    }),
     listClients: builder.query<
       Paginated<ClientListItem>,
       ListClientsParams | void

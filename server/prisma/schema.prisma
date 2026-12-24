@@ -470,6 +470,7 @@ enum AuditEntity {
   TAX_INVOICE
   CLIENT_SERVICE
   SERVICE_CYCLE
+  DATA_EXPORT
 }
 
 // Sources that code must be able to find whatever they are renamed to.

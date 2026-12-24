@@ -10,9 +10,12 @@ import { AccountFormSheet } from "@/components/accounts/AccountFormSheet";
 import {
   AccountFilterChips,
   AccountFilterPanel,
-  accountFilterApiParams,
   countActiveFilters,
   readAccountFilters,
+  ACCOUNT_MAX_SEARCH,
+  ACCOUNT_DEFAULT_SORT,
+  parseAccountSort,
+  accountListApiParams,
 } from "@/components/accounts/AccountFilters";
 import {
   ACCOUNT_COLUMNS,
@@ -32,7 +35,12 @@ import { ListPageLayout } from "@/components/layout/ListPageLayout";
 import { ListToolbar } from "@/components/common/ListToolbar";
 import { ReassignDialog } from "@/components/ownership/ReassignDialog";
 import { ownerSnapshot, type ReassignSnapshot } from "@/lib/ownership";
+import { ExportButton } from "@/components/common/ExportButton";
+import { ExportDialog } from "@/components/common/ExportDialog";
 import { SelectionBar } from "@/components/common/SelectionBar";
+import { ACCOUNTS_EXPORT_CONFIG } from "@/components/accounts/account-export";
+import { useExportDialog } from "@/hooks/useExportDialog";
+import { usePermission } from "@/hooks/usePermission";
 import { useRowSelection } from "@/hooks/useRowSelection";
 import { useExitableDialog } from "@/hooks/useExitableDialog";
 import { useColumnVisibility } from "@/hooks/useColumnVisibility";
@@ -42,45 +50,33 @@ import { useSelectedFilterNames } from "@/hooks/useSelectedFilterNames";
 import { parsePage, useUrlQuery } from "@/hooks/useUrlQuery";
 import { useListAccountsQuery } from "@/store/api/accountsApi";
 import { useGetMeQuery } from "@/store/api/authApi";
-import type { AccountSort, AccountSummary, ListAccountsParams } from "@/types";
+import type { AccountSummary, ListAccountsParams } from "@/types";
 
 const DEFAULT_PAGE_SIZE = 25;
-const SORTS: AccountSort[] = [
-  "name",
-  "-name",
-  "updatedAt",
-  "-updatedAt",
-  "createdAt",
-  "-createdAt",
-];
 
 function parseSize(value: string | null): number {
   const n = Number(value);
   return PAGE_SIZE_OPTIONS.some((o) => o === n) ? n : DEFAULT_PAGE_SIZE;
-}
-const MAX_SEARCH = 120;
-
-function isSort(value: string | null): value is AccountSort {
-  return SORTS.some((s) => s === value);
 }
 
 export function AccountsManagement() {
   const { searchParams, latestParams, setParams } = useUrlQuery();
   const { data: me } = useGetMeQuery();
   const { unarchive } = useUnarchiveAccount();
+  const canExport = usePermission("ACCOUNTS", "export");
+  const exportDialog = useExportDialog();
 
-  const urlSearch = (searchParams.get("q") ?? "").slice(0, MAX_SEARCH);
+  const urlSearch = (searchParams.get("q") ?? "").slice(0, ACCOUNT_MAX_SEARCH);
   // The query uses committed values; the filter panel uses the latest ones, so ticks show at once.
   const filters = readAccountFilters(searchParams);
   const filterValues = readAccountFilters(latestParams);
-  const sortParam = searchParams.get("sort");
-  const sort: AccountSort = isSort(sortParam) ? sortParam : "name";
+  const sort = parseAccountSort(searchParams.get("sort"));
   const pageSize = parseSize(searchParams.get("size"));
   const page = parsePage(searchParams.get("page"));
 
   const [searchText, setSearchText] = useState(urlSearch);
   const debouncedSearch = useDebouncedValue(
-    searchText.trim().slice(0, MAX_SEARCH),
+    searchText.trim().slice(0, ACCOUNT_MAX_SEARCH),
     300,
   );
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -119,7 +115,7 @@ export function AccountsManagement() {
   // Push the debounced search into the URL.
   useEffect(() => {
     // Only once the debounce has caught up with the box (not a stale value after re-show).
-    if (debouncedSearch !== searchText.trim().slice(0, MAX_SEARCH)) return;
+    if (debouncedSearch !== searchText.trim().slice(0, ACCOUNT_MAX_SEARCH)) return;
     if (debouncedSearch !== urlSearch)
       setParams({ q: debouncedSearch || null });
     // Only react to the typed value, not to URL changes made elsewhere.
@@ -129,17 +125,18 @@ export function AccountsManagement() {
   const params: ListAccountsParams = {
     page,
     limit: pageSize,
-    search: urlSearch || undefined,
-    ...accountFilterApiParams(filters),
-    archived: filters.archived || undefined,
-    sort,
+    ...accountListApiParams(filters, urlSearch, sort),
   };
 
   const { data, currentData, isLoading, isError, isFetching, refetch } =
     useListAccountsQuery(params);
+  // With the Export right every row can be ticked; Reassign then acts only on the rows that allow it.
   const selectable =
-    currentData?.items.filter((row) => row.actions.reassign) ?? [];
+    (canExport
+      ? currentData?.items
+      : currentData?.items.filter((row) => row.actions.reassign)) ?? [];
   const selection = useRowSelection(selectable, JSON.stringify(params));
+  const reassignRows = selection.selected.filter((row) => row.actions.reassign);
 
   // A page past the end (archived the last row, or ?page=9): go to the last valid page.
   const pastEnd = Boolean(
@@ -185,11 +182,12 @@ export function AccountsManagement() {
             <SelectionBar
               count={selection.count}
               onClear={selection.clear}
+              reassignable={reassignRows.length}
               onChangeOwner={() =>
-                reassignDialog.show(
-                  ownerSnapshot("ACCOUNTS", selection.selected),
-                )
+                reassignDialog.show(ownerSnapshot("ACCOUNTS", reassignRows))
               }
+              onExport={() => exportDialog.show("selected")}
+              exportModule="ACCOUNTS"
             />
           ) : (
             <ListToolbar
@@ -228,6 +226,11 @@ export function AccountsManagement() {
                 onToggle={columns.setVisible}
                 onReset={columns.reset}
                 isDefault={columns.isDefault}
+              />
+              <ExportButton
+                module="ACCOUNTS"
+                disabled={!data || data.total === 0}
+                onClick={() => exportDialog.show()}
               />
             </ListToolbar>
           )}
@@ -343,7 +346,7 @@ export function AccountsManagement() {
             }
             sort={sort}
             onSort={(next) =>
-              setParams({ sort: next === "name" ? null : next })
+              setParams({ sort: next === ACCOUNT_DEFAULT_SORT ? null : next })
             }
             onEdit={(account) => formDialog.show({ accountId: account.id })}
             onArchive={(account) => archiveDialog.show(account)}
@@ -362,6 +365,14 @@ export function AccountsManagement() {
         onExited={formDialog.clear}
       />
       <ReassignDialog dialog={reassignDialog} onMoved={selection.clear} />
+      <ExportDialog
+        config={ACCOUNTS_EXPORT_CONFIG}
+        open={exportDialog.open}
+        onOpenChange={exportDialog.onOpenChange}
+        pageParams={searchParams}
+        selectedIds={selection.selected.map((row) => row.id)}
+        initialRows={exportDialog.rows}
+      />
       <ArchiveAccountDialog
         open={archiveDialog.open}
         account={archiveDialog.value}

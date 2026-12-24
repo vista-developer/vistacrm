@@ -222,6 +222,7 @@ Before installing anything: does shadcn/ui, NestJS or Next.js already cover it? 
 - `bullmq`, `@nestjs/bullmq`, `ioredis` (installed, unused: reminders use a database-polled timer since feature 17; for imports or more servers later)
 - `@nestjs/platform-socket.io`, `socket.io` (live notifications, later; the bell polls every minute today)
 - `date-fns`
+- `exceljs` (Excel .xlsx export with formats, frozen header, filters and data validation lists, and .xlsx import; server only; developer decision, 2026-12-24, feature 27)
 - `csv-parse` (CSV import), `google-libphonenumber` with `@types/google-libphonenumber` (phone validation and E.164 normalization, server and client; developer decision, 2026-12-15)
 - `@nestjs/event-emitter` (domain events; installed, unused until a feature needs it)
 - `nodemailer` with `@types/nodemailer` (SMTP email)
@@ -237,6 +238,7 @@ Before installing anything: does shadcn/ui, NestJS or Next.js already cover it? 
 - `react-day-picker` (the shadcn `Calendar`, used through our `DatePicker`; developer decision, 2026-12-17)
 - `recharts`, `date-fns`, `zod` with `react-hook-form` and `@hookform/resolvers`
 - Bklit charts (the `@bklit` shadcn registry, `https://ui.bklit.com/r/{name}.json`): its source lives in `client/src/components/charts/`, and its packages are `motion`, `@visx/group`, `@visx/responsive`, `@visx/shape` and `@number-flow/react`. Used for the dashboard's animated ring and funnel charts, as in the developer's vistamanage app (developer decision, 2026-12-24, feature 26)
+- `cmdk` (through the shadcn `command` component, for the global search dialog; developer decision, 2026-12-24, feature 27)
 - `@dnd-kit/core`, `@dnd-kit/sortable` (Deals kanban, sortable settings lists)
 - `socket.io-client`
 

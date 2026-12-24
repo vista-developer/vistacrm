@@ -8,7 +8,13 @@ import {
   Patch,
   Post,
   Query,
+  StreamableFile,
+  Res,
 } from '@nestjs/common';
+import type { Response } from 'express';
+import type { ExportCount } from '../common/export/export-columns';
+import { sendExportFile } from '../common/export/export-response';
+import { ExportContactsDto } from './dto/export-contacts.dto';
 import { EmptyBodyDto } from '../auth/dto/empty-body.dto';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { RequirePermission } from '../common/decorators/require-permission.decorator';
@@ -36,6 +42,29 @@ export class ContactsController {
     @Query() query: ListContactsDto,
   ): Promise<Paginated<ContactSummary>> {
     return this.contacts.list(user, query);
+  }
+
+  // Declared before ':id' so "export" is never read as an id.
+  @Get('export/count')
+  @RequirePermission(PermissionModule.CONTACTS, 'export')
+  exportCount(
+    @CurrentUser() user: AuthUser,
+    @Query() query: ExportContactsDto,
+  ): Promise<ExportCount> {
+    return this.contacts.exportCount(user, query);
+  }
+
+  @Get('export')
+  @RequirePermission(PermissionModule.CONTACTS, 'export')
+  async exportFile(
+    @CurrentUser() user: AuthUser,
+    @Query() query: ExportContactsDto,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<StreamableFile> {
+    return sendExportFile(
+      await this.contacts.exportFile(user, query),
+      response,
+    );
   }
 
   @Get('duplicates')

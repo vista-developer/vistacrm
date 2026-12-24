@@ -112,34 +112,23 @@ export function ProformaFilterChips({
   );
 }
 
-export function ProformaFilterPanel({
+/** The filter fields without the panel around them: the list's panel and the export dialog both draw these. */
+export function ProformaFilterFields({
   values,
   names,
   showOwnerFilter,
   myId,
-  total,
-  isUpdating,
   setParams,
-  onClearAll,
 }: {
   values: ProformaFilterValues;
   names: ProformaFilterNames;
   showOwnerFilter: boolean;
   myId: string | undefined;
-  total: number | undefined;
-  isUpdating: boolean;
   setParams: SetParams;
-  onClearAll: () => void;
 }) {
   const fields = useFieldHandlers(setParams, names);
   return (
-    <FilterPanel
-      activeCount={countActiveProformaFilters(values)}
-      total={total}
-      isUpdating={isUpdating}
-      noun={NOUN}
-      onClearAll={onClearAll}
-    >
+    <>
       <MultiFilterSelect
         label="Status"
         allLabel="All statuses"
@@ -159,6 +148,79 @@ export function ProformaFilterPanel({
           onClear={fields.owner.onClear}
         />
       ) : null}
+    </>
+  );
+}
+
+export function ProformaFilterPanel({
+  values,
+  names,
+  showOwnerFilter,
+  myId,
+  total,
+  isUpdating,
+  setParams,
+  onClearAll,
+}: {
+  values: ProformaFilterValues;
+  names: ProformaFilterNames;
+  showOwnerFilter: boolean;
+  myId: string | undefined;
+  total: number | undefined;
+  isUpdating: boolean;
+  setParams: SetParams;
+  onClearAll: () => void;
+}) {
+  return (
+    <FilterPanel
+      activeCount={countActiveProformaFilters(values)}
+      total={total}
+      isUpdating={isUpdating}
+      noun={NOUN}
+      onClearAll={onClearAll}
+    >
+      <ProformaFilterFields
+        values={values}
+        names={names}
+        showOwnerFilter={showOwnerFilter}
+        myId={myId}
+        setParams={setParams}
+      />
     </FilterPanel>
   );
+}
+
+import type { ProformaSort, ListProformasParams } from "@/types";
+import { parseSortValue } from "@/lib/list-params";
+
+export const PROFORMA_SORTS: ProformaSort[] = [
+  "number",
+  "-number",
+  "createdAt",
+  "-createdAt",
+  "dueOn",
+  "-dueOn",
+  "sentAt",
+  "-sentAt",
+];
+export const PROFORMA_DEFAULT_SORT: ProformaSort = "-createdAt";
+/** The longest search text the list and its export take. */
+export const PROFORMA_MAX_SEARCH = 100;
+
+/** The sort in the URL, or the list's default when it is missing or unknown. */
+export function parseProformaSort(value: string | null): ProformaSort {
+  return parseSortValue(PROFORMA_SORTS, value, PROFORMA_DEFAULT_SORT);
+}
+
+/** The one place the list's query is made from its filters: the page and the export both call it. */
+export function proformaListApiParams(
+  filters: ProformaFilterValues,
+  search: string,
+  sort: string | null,
+): Omit<ListProformasParams, "page" | "limit"> {
+  return {
+    search: search || undefined,
+    ...proformaFilterApiParams(filters),
+    sort: parseProformaSort(sort),
+  };
 }

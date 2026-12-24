@@ -48,6 +48,18 @@ import {
   fillTaxInvoicePlaceholders,
   taxInvoiceEmail,
 } from '../mail/templates/tax-invoice.template';
+import type { ExportCount, ExportFile } from '../common/export/export-columns';
+import {
+  assertCanExport,
+  countExport,
+  runExport,
+} from '../common/export/export-runner';
+import {
+  describeTaxInvoiceFilters,
+  TAX_INVOICE_EXPORT_SPEC,
+} from './billing-export.columns';
+import { BillingExportNames } from './billing-export-names.service';
+import type { ExportTaxInvoicesDto } from './dto/export-billing.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { dateOnly, toDate } from '../sales-documents/dates';
 import { currencyDecimals } from '../settings/currencies';
@@ -123,6 +135,36 @@ async function readAll(opened: OpenedFile): Promise<Buffer> {
  * the total is always worked out here with `Decimal`. Lock order: the deal,
  * then the invoice row. No storage or mail call happens inside a transaction.
  */
+/** What a tax invoices list row reads (plan 26 B, BQ1). */
+const TAX_INVOICE_LIST_SELECT = {
+  id: true,
+  invoiceNumber: true,
+  issueDate: true,
+  currency: true,
+  subtotal: true,
+  vatAmount: true,
+  total: true,
+  billingCycleId: true,
+  billingCycle: {
+    select: {
+      engagement: {
+        select: {
+          account: { select: { id: true, name: true } },
+          deal: {
+            select: {
+              id: true,
+              title: true,
+              owner: {
+                select: { id: true, name: true, isActive: true },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+} satisfies Prisma.TaxInvoiceSelect;
+
 @Injectable()
 export class TaxInvoicesService implements OnModuleInit {
   private readonly logger = new Logger(TaxInvoicesService.name);
@@ -141,6 +183,7 @@ export class TaxInvoicesService implements OnModuleInit {
     @Inject(ACCOUNTING_PROVIDER)
     private readonly accounting: AccountingProvider,
     @Inject(STORAGE_PROVIDER) private readonly storage: StorageProvider,
+    private readonly names: BillingExportNames,
   ) {}
 
   onModuleInit(): void {
@@ -414,8 +457,7 @@ export class TaxInvoicesService implements OnModuleInit {
         page: query.page,
         limit: query.limit,
       };
-      if (!this.canReadMoney(user)) return empty;
-      const where = this.liveInvoicedWhere(user, query);
+      const where = this.listWhere(user, query);
       const total = await this.prisma.taxInvoice.count({ where });
       const skip = (query.page - 1) * query.limit;
       if (skip >= total) return { ...empty, total };
@@ -424,59 +466,10 @@ export class TaxInvoicesService implements OnModuleInit {
         orderBy: [{ issueDate: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
         skip,
         take: query.limit,
-        select: {
-          id: true,
-          invoiceNumber: true,
-          issueDate: true,
-          currency: true,
-          subtotal: true,
-          vatAmount: true,
-          total: true,
-          billingCycleId: true,
-          billingCycle: {
-            select: {
-              engagement: {
-                select: {
-                  account: { select: { id: true, name: true } },
-                  deal: {
-                    select: {
-                      id: true,
-                      title: true,
-                      owner: {
-                        select: { id: true, name: true, isActive: true },
-                      },
-                    },
-                  },
-                },
-              },
-            },
-          },
-        },
+        select: TAX_INVOICE_LIST_SELECT,
       });
       return {
-        items: rows.map((row) => {
-          const { deal, account } = row.billingCycle.engagement;
-          return {
-            id: row.id,
-            invoiceNumber: row.invoiceNumber,
-            issueDate: dateOnly(row.issueDate),
-            currency: row.currency,
-            subtotal: fixed(row.subtotal, row.currency),
-            vatAmount: fixed(row.vatAmount, row.currency),
-            total: fixed(row.total, row.currency),
-            client: { id: account.id, name: account.name },
-            deal: {
-              id: deal.id,
-              title: deal.title,
-              owner: {
-                id: deal.owner.id,
-                name: deal.owner.name,
-                active: deal.owner.isActive,
-              },
-            },
-            billingCycleId: row.billingCycleId,
-          };
-        }),
+        items: rows.map((row) => this.toTaxInvoiceListRow(row)),
         total,
         page: query.page,
         limit: query.limit,
@@ -484,6 +477,97 @@ export class TaxInvoicesService implements OnModuleInit {
     } catch (error) {
       throw this.fail('list', error, MSG_LIST_FAILED);
     }
+  }
+
+  // --- export (plan 27, B2) ---------------------------------------------------
+
+  /** The list's rows; a reader without Billing and Deals View sees (and exports) nothing. */
+  private listWhere(
+    user: AuthUser,
+    query: ListTaxInvoicesDto | ExportTaxInvoicesDto,
+  ): Prisma.TaxInvoiceWhereInput {
+    return this.canReadMoney(user)
+      ? this.liveInvoicedWhere(user, query)
+      : { id: { in: [] } };
+  }
+
+  async exportCount(
+    user: AuthUser,
+    query: ExportTaxInvoicesDto,
+  ): Promise<ExportCount> {
+    assertCanExport(user, BILLING);
+    const where = this.listWhere(user, query);
+    return countExport(
+      { logger: this.logger },
+      user,
+      TAX_INVOICE_EXPORT_SPEC,
+      () => this.prisma.taxInvoice.count({ where }),
+    );
+  }
+
+  async exportFile(
+    user: AuthUser,
+    query: ExportTaxInvoicesDto,
+  ): Promise<ExportFile> {
+    assertCanExport(user, BILLING);
+    const where = this.listWhere(user, query);
+    return runExport(
+      { prisma: this.prisma, audit: this.audit, logger: this.logger },
+      {
+        user,
+        spec: TAX_INVOICE_EXPORT_SPEC,
+        query,
+        reader: {
+          count: (db) => db.taxInvoice.count({ where }),
+          page: async (db, skip, take) => {
+            const rows = await db.taxInvoice.findMany({
+              where,
+              orderBy: [
+                { issueDate: 'desc' },
+                { createdAt: 'desc' },
+                { id: 'asc' },
+              ],
+              skip,
+              take,
+              select: TAX_INVOICE_LIST_SELECT,
+            });
+            return rows.map((row) => this.toTaxInvoiceListRow(row));
+          },
+        },
+        describeFilters: () =>
+          describeTaxInvoiceFilters(query, this.names.lookups(user)),
+        search: null,
+        sortedBy: 'Issue date, newest first',
+      },
+    );
+  }
+
+  private toTaxInvoiceListRow(
+    row: Prisma.TaxInvoiceGetPayload<{
+      select: typeof TAX_INVOICE_LIST_SELECT;
+    }>,
+  ): TaxInvoiceListRow {
+    const { deal, account } = row.billingCycle.engagement;
+    return {
+      id: row.id,
+      invoiceNumber: row.invoiceNumber,
+      issueDate: dateOnly(row.issueDate),
+      currency: row.currency,
+      subtotal: fixed(row.subtotal, row.currency),
+      vatAmount: fixed(row.vatAmount, row.currency),
+      total: fixed(row.total, row.currency),
+      client: { id: account.id, name: account.name },
+      deal: {
+        id: deal.id,
+        title: deal.title,
+        owner: {
+          id: deal.owner.id,
+          name: deal.owner.name,
+          active: deal.owner.isActive,
+        },
+      },
+      billingCycleId: row.billingCycleId,
+    };
   }
 
   /** `GET /tax-invoices/summary`: net, VAT and total per currency over the same filters. */

@@ -9,13 +9,16 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   BillingFilterChips,
   BillingFilterPanel,
-  billingFilterApiParams,
   countBillingFilters,
   readBillingFilters,
+  BILLING_MAX_SEARCH,
+  BILLING_DEFAULT_SORT,
+  parseBillingSort,
+  billingSummaryApiParams,
+  billingListApiParams,
 } from "@/components/billing/BillingFilters";
 import {
   BillingCycleTable,
-  type BillingSortValue,
 } from "@/components/billing/BillingCycleTable";
 import { BillingCycleSheet } from "@/components/billing/BillingCycleSheet";
 import { ReceivablesStrip } from "@/components/billing/ReceivablesStrip";
@@ -25,7 +28,11 @@ import {
   ListPagination,
   PAGE_SIZE_OPTIONS,
 } from "@/components/common/ListPagination";
+import { ExportButton } from "@/components/common/ExportButton";
+import { ExportDialog } from "@/components/common/ExportDialog";
 import { ListToolbar } from "@/components/common/ListToolbar";
+import { useBillingExportConfig } from "@/components/billing/billing-export";
+import { useExportDialog } from "@/hooks/useExportDialog";
 import { ListPageLayout } from "@/components/layout/ListPageLayout";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useSelectedFilterNames } from "@/hooks/useSelectedFilterNames";
@@ -35,36 +42,13 @@ import {
   useGetReceivablesSummaryQuery,
   useListBillingCyclesQuery,
 } from "@/store/api/billingApi";
-import type { BillingCycleSort, ListBillingCyclesParams } from "@/types";
+import type { ListBillingCyclesParams } from "@/types";
 
 const DEFAULT_PAGE_SIZE = 25;
-const DEFAULT_SORT: BillingSortValue = "dueDate";
-const SORT_KEYS: BillingCycleSort[] = [
-  "dueDate",
-  "amount",
-  "outstanding",
-  "company",
-];
-const MAX_SEARCH = 200;
 
 function parseSize(value: string | null): number {
   const n = Number(value);
   return PAGE_SIZE_OPTIONS.some((o) => o === n) ? n : DEFAULT_PAGE_SIZE;
-}
-
-function isSort(value: string | null): value is BillingSortValue {
-  if (!value) return false;
-  const key = value.startsWith("-") ? value.slice(1) : value;
-  return SORT_KEYS.some((s) => s === key);
-}
-
-function splitSort(sort: BillingSortValue): {
-  sort: BillingCycleSort;
-  order: "asc" | "desc";
-} {
-  return sort.startsWith("-")
-    ? { sort: sort.slice(1) as BillingCycleSort, order: "desc" }
-    : { sort: sort as BillingCycleSort, order: "asc" };
 }
 
 const CLEAR_FILTERS = {
@@ -84,22 +68,23 @@ const CLEAR_FILTERS = {
 export function BillingManagement() {
   const { searchParams, latestParams, setParams } = useUrlQuery();
   const { data: me } = useGetMeQuery();
+  const exportDialog = useExportDialog();
+  const exportConfig = useBillingExportConfig();
 
   const scope = me?.isSuperAdmin ? "COMPANY" : me?.permissions.BILLING?.scope;
   const showOwnerFilter = scope !== undefined && scope !== "OWN";
   const myId = me?.user.id;
 
-  const urlSearch = (searchParams.get("q") ?? "").slice(0, MAX_SEARCH);
+  const urlSearch = (searchParams.get("q") ?? "").slice(0, BILLING_MAX_SEARCH);
   const filters = readBillingFilters(searchParams, showOwnerFilter);
   const filterValues = readBillingFilters(latestParams, showOwnerFilter);
-  const sortParam = searchParams.get("sort");
-  const sort: BillingSortValue = isSort(sortParam) ? sortParam : DEFAULT_SORT;
+  const sort = parseBillingSort(searchParams.get("sort"));
   const pageSize = parseSize(searchParams.get("size"));
   const page = parsePage(searchParams.get("page"));
 
   const [searchText, setSearchText] = useState(urlSearch);
   const debouncedSearch = useDebouncedValue(
-    searchText.trim().slice(0, MAX_SEARCH),
+    searchText.trim().slice(0, BILLING_MAX_SEARCH),
     300,
   );
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -123,21 +108,17 @@ export function BillingManagement() {
   }
 
   useEffect(() => {
-    if (debouncedSearch !== searchText.trim().slice(0, MAX_SEARCH)) return;
+    if (debouncedSearch !== searchText.trim().slice(0, BILLING_MAX_SEARCH)) return;
     if (debouncedSearch !== urlSearch) setParams({ q: debouncedSearch || null });
     // Only react to the typed value, not to URL changes made elsewhere.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedSearch]);
 
-  const apiFilters = {
-    search: urlSearch || undefined,
-    ...billingFilterApiParams(filters),
-  };
+  const apiFilters = billingSummaryApiParams(filters, urlSearch);
   const params: ListBillingCyclesParams = {
     page,
     limit: pageSize,
-    ...apiFilters,
-    ...splitSort(sort),
+    ...billingListApiParams(filters, urlSearch, sort),
   };
   const { data, currentData, isLoading, isError, isFetching, refetch } =
     useListBillingCyclesQuery(params);
@@ -214,6 +195,11 @@ export function BillingManagement() {
             }
           >
             <FilterPanelTrigger activeCount={countBillingFilters(filterValues)} />
+            <ExportButton
+              module="BILLING"
+              disabled={!data || data.total === 0}
+              onClick={() => exportDialog.show()}
+            />
           </ListToolbar>
         </div>
         <BillingFilterPanel
@@ -335,7 +321,7 @@ export function BillingManagement() {
           cycles={data.items}
           sort={sort}
           onSort={(next) =>
-            setParams({ sort: next === DEFAULT_SORT ? null : next })
+            setParams({ sort: next === BILLING_DEFAULT_SORT ? null : next })
           }
           onOpen={setOpenCycle}
         />
@@ -361,6 +347,12 @@ export function BillingManagement() {
           // Take the link out of the address so Back and a refresh do not open it again.
           if (cycleParam) setParams({ cycle: null, page: page > 1 ? String(page) : null });
         }}
+      />
+      <ExportDialog
+        config={exportConfig}
+        open={exportDialog.open}
+        onOpenChange={exportDialog.onOpenChange}
+        pageParams={searchParams}
       />
     </ListPageLayout>
   );

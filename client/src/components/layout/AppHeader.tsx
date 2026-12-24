@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { BrandMark } from "@/components/layout/BrandMark";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
+import { GlobalSearchButton } from "@/components/search/GlobalSearchButton";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { UserMenu } from "@/components/layout/UserMenu";
 import { getPageMeta } from "@/lib/navigation";
@@ -27,6 +28,7 @@ export function AppHeader() {
         </h1>
       </div>
       <div className="flex shrink-0 items-center gap-2">
+        <GlobalSearchButton />
         <NotificationBell />
         <ThemeToggle />
         <UserMenu />

@@ -3657,3 +3657,103 @@ export type TaxInvoicesSummary = {
     invoices: number;
   }[];
 };
+
+// ---------------------------------------------------------------------------
+// Global search (feature 27, part A)
+// ---------------------------------------------------------------------------
+
+export type SearchKind =
+  | "LEAD"
+  | "ACCOUNT"
+  | "CONTACT"
+  | "DEAL"
+  | "QUOTATION"
+  | "PROFORMA";
+
+type SearchHitBase = {
+  id: string;
+  title: string;
+  subtitle: string | null;
+  detail: string | null;
+  archived: false;
+};
+
+export type SearchHit =
+  | (SearchHitBase & { kind: "LEAD"; status: LeadStatus })
+  | (SearchHitBase & { kind: "ACCOUNT"; status: AccountStatus })
+  | (SearchHitBase & { kind: "CONTACT"; status: null })
+  | (SearchHitBase & {
+      kind: "DEAL";
+      status: { name: string; type: PipelineStageType };
+    })
+  | (SearchHitBase & { kind: "QUOTATION"; status: QuotationStatus })
+  | (SearchHitBase & { kind: "PROFORMA"; status: ProformaState });
+
+export type SearchGroup = {
+  kind: SearchKind;
+  items: SearchHit[];
+  more: boolean;
+};
+
+export type SearchResult = { q: string; groups: SearchGroup[] };
+
+// ---------------------------------------------------------------------------
+// Export (feature 27, part B). Mirrors B2.1 to B2.3 of plans/27-search-import-export-audit.md.
+// ---------------------------------------------------------------------------
+
+export type ExportFormat = "csv" | "xlsx";
+
+export type ExportColumnType =
+  | "text"
+  | "number"
+  | "money"
+  | "date"
+  | "datetime"
+  | "enum"
+  | "phone"
+  | "email";
+
+export type ExportColumnInfo = {
+  key: string;
+  label: string;
+  type: ExportColumnType;
+  defaultOn: boolean;
+  /** Money columns: the column that always comes with it. */
+  currencyKey: string | null;
+};
+
+export type ExportCount = {
+  rows: number;
+  /** The most rows one file may hold. */
+  max: number;
+  /** In registry order. */
+  columns: ExportColumnInfo[];
+};
+
+/** What a list's own filters, search and sort send, without the page. */
+export type ExportListParams<P> = Omit<P, "page" | "limit">;
+
+/** `GET /<list>/export/count`: the list's filters, plus the ticked ids on lists with selection. */
+export type ExportCountParams<P> = ExportListParams<P> & { ids?: string };
+
+/** `GET /<list>/export`: lists and ids are comma-joined. */
+export type ExportParams<P> = ExportListParams<P> & {
+  format: ExportFormat;
+  columns?: string;
+  ids?: string;
+};
+
+/** A downloaded file: an object URL the caller revokes, and the server's file name when it sent one. */
+export type ExportedFile = { url: string; fileName: string | null };
+
+export type ReportExportTab = "sales" | "money" | "service-work";
+
+/** `GET /reports/<tab>/export/count`: one table of a report tab, with the page's own period and people. */
+export type ReportTableCountArgs = SalesReportArgs &
+  MoneyReportArgs &
+  ServiceWorkReportArgs & { tab: ReportExportTab; table: string };
+
+export type ReportTableExportArgs = ReportTableCountArgs & {
+  format: ExportFormat;
+  columns?: string;
+};

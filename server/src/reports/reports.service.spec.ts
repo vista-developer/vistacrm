@@ -10,6 +10,10 @@ import type { PermissionScope } from '../generated/prisma/client';
 import type { AuthUser, PermissionEntry } from '../common/types/auth-user';
 import { ReportsService } from './reports.service';
 
+jest.mock('../users/users.service', () => ({
+  UsersService: class UsersService {},
+}));
+
 const ME = 'user-me';
 const PERIOD = { from: '2026-12-01', to: '2026-12-24' };
 

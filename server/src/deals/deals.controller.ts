@@ -9,7 +9,13 @@ import {
   Patch,
   Post,
   Query,
+  StreamableFile,
+  Res,
 } from '@nestjs/common';
+import type { Response } from 'express';
+import type { ExportCount } from '../common/export/export-columns';
+import { sendExportFile } from '../common/export/export-response';
+import { ExportDealsDto } from './dto/export-deals.dto';
 import { HistoryQueryDto } from '../audit/dto/history-query.dto';
 import { EmptyBodyDto } from '../auth/dto/empty-body.dto';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -47,6 +53,26 @@ export class DealsController {
   }
 
   // Declared before ':id' so "board" is never read as an id.
+  // Declared before ':id' so "export" is never read as an id.
+  @Get('export/count')
+  @RequirePermission(PermissionModule.DEALS, 'export')
+  exportCount(
+    @CurrentUser() user: AuthUser,
+    @Query() query: ExportDealsDto,
+  ): Promise<ExportCount> {
+    return this.deals.exportCount(user, query);
+  }
+
+  @Get('export')
+  @RequirePermission(PermissionModule.DEALS, 'export')
+  async exportFile(
+    @CurrentUser() user: AuthUser,
+    @Query() query: ExportDealsDto,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<StreamableFile> {
+    return sendExportFile(await this.deals.exportFile(user, query), response);
+  }
+
   @Get('board')
   @RequirePermission(PermissionModule.DEALS, 'view')
   board(

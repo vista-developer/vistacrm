@@ -5,6 +5,10 @@ import { MultiFilterSelect } from "@/components/common/MultiFilterSelect";
 import { OwnerFilterSelect } from "@/components/common/OwnerFilterSelect";
 import { ReportToolbar } from "@/components/reports/ReportFilters";
 import {
+  ReportTableDownload,
+  type ReportExportArgs,
+} from "@/components/reports/ReportTableDownload";
+import {
   periodMessageFrom,
   ReportInexactNote,
   ReportPanel,
@@ -60,13 +64,14 @@ export function ServiceWorkReportView() {
   const services = canCatalog ? parseListParam(searchParams.get("service"), isUuid) : [];
   const latestServices = canCatalog ? parseListParam(latestParams.get("service"), isUuid) : [];
 
+  const args = {
+    from: period.from,
+    to: period.to,
+    assigneeIds: joinListParam(who),
+    serviceIds: joinListParam(services),
+  };
   const query = useGetServiceWorkReportQuery(
-    {
-      from: period.from,
-      to: period.to,
-      assigneeIds: joinListParam(who),
-      serviceIds: joinListParam(services),
-    },
+    args,
     { skip: clientError !== null || !me, refetchOnMountOrArgChange: true },
   );
 
@@ -155,7 +160,7 @@ export function ServiceWorkReportView() {
       />
       {clientError ? null : (
         <ReportStatus query={query} loadingLabel="Loading the service work report">
-          {(report) => <ServiceBody report={report} period={period} serviceIds={services} />}
+          {(report) => <ServiceBody report={report} period={period} serviceIds={services} args={args} />}
         </ReportStatus>
       )}
     </div>
@@ -166,17 +171,30 @@ function ServiceBody({
   report,
   period,
   serviceIds,
+  args,
 }: {
   report: ServiceWorkReport;
   period: { from: string; to: string };
   serviceIds: string[];
+  args: ReportExportArgs;
 }) {
   const links = serviceLinks(period, report.links, serviceIds);
   return (
     <>
       <ReportInexactNote show={!report.links.exact} />
       <ReportStatRow cards={serviceStatCards(report, period, serviceIds)} />
-      <ReportPanel id="report-work-months" title="By month">
+      <ReportPanel
+        id="report-work-months"
+        title="By month"
+        actions={
+          <ReportTableDownload
+            tab="service-work"
+            table="months"
+            title="Service work by month"
+            args={args}
+          />
+        }
+      >
         <ServiceWorkChart
           months={report.months}
           linkFor={(month, outcome) =>
@@ -185,7 +203,18 @@ function ServiceBody({
         />
       </ReportPanel>
       <div className="grid gap-4 md:gap-6 xl:grid-cols-2">
-        <ReportPanel id="report-by-service" title="By service">
+        <ReportPanel
+          id="report-by-service"
+          title="By service"
+          actions={
+            <ReportTableDownload
+              tab="service-work"
+              table="by-service"
+              title="Service work by service"
+              args={args}
+            />
+          }
+        >
           <ServiceOutcomeTable
             nameHeader="Service"
             emptyText="No service work due in this period."
@@ -198,7 +227,18 @@ function ServiceBody({
           />
         </ReportPanel>
         {report.reach === "OWN" ? null : (
-          <ReportPanel id="report-by-person" title="By person">
+          <ReportPanel
+            id="report-by-person"
+            title="By person"
+            actions={
+              <ReportTableDownload
+                tab="service-work"
+                table="by-person"
+                title="Service work by person"
+                args={args}
+              />
+            }
+          >
             <ServiceOutcomeTable
               nameHeader="Person"
               emptyText="No service work due in this period."

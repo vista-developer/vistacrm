@@ -4,6 +4,10 @@ import { PermissionModule } from '../generated/prisma/client';
 import { ClientServicesController } from './client-services.controller';
 import { ServiceCyclesController } from './service-cycles.controller';
 
+jest.mock('../users/users.service', () => ({
+  UsersService: class UsersService {},
+}));
+
 function requirement(controller: object, method: string): unknown {
   const handler = (controller as Record<string, unknown>)[method];
   return Reflect.getMetadata(REQUIRE_PERMISSION_KEY, handler as object);
@@ -52,6 +56,6 @@ describe('route permissions of feature 24', () => {
       Object.getOwnPropertyNames(controller).filter((n) => n !== 'constructor')
         .length;
     expect(count(ClientServicesController.prototype)).toBe(9);
-    expect(count(ServiceCyclesController.prototype)).toBe(12);
+    expect(count(ServiceCyclesController.prototype)).toBe(14);
   });
 });

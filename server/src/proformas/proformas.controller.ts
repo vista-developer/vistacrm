@@ -14,6 +14,9 @@ import {
   Res,
   StreamableFile,
 } from '@nestjs/common';
+import type { ExportCount } from '../common/export/export-columns';
+import { sendExportFile } from '../common/export/export-response';
+import { ExportProformasDto } from './dto/export-proformas.dto';
 import type { Response } from 'express';
 import { EmptyBodyDto } from '../auth/dto/empty-body.dto';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -80,6 +83,29 @@ export class ProformasController {
     @Body() dto: PreviewQuotationTotalsDto,
   ): Promise<QuotationTotalsView> {
     return this.proformas.previewTotals(user, dto);
+  }
+
+  // Declared before ':id' so "export" is never read as an id.
+  @Get('proformas/export/count')
+  @RequirePermission(PermissionModule.PROFORMAS, 'export')
+  exportCount(
+    @CurrentUser() user: AuthUser,
+    @Query() query: ExportProformasDto,
+  ): Promise<ExportCount> {
+    return this.proformas.exportCount(user, query);
+  }
+
+  @Get('proformas/export')
+  @RequirePermission(PermissionModule.PROFORMAS, 'export')
+  async exportFile(
+    @CurrentUser() user: AuthUser,
+    @Query() query: ExportProformasDto,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<StreamableFile> {
+    return sendExportFile(
+      await this.proformas.exportFile(user, query),
+      response,
+    );
   }
 
   @Get('settings/proformas')

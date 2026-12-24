@@ -10,14 +10,21 @@ import {
   ListPagination,
   PAGE_SIZE_OPTIONS,
 } from "@/components/common/ListPagination";
+import { ExportButton } from "@/components/common/ExportButton";
+import { ExportDialog } from "@/components/common/ExportDialog";
 import { ListToolbar } from "@/components/common/ListToolbar";
+import { useProformasExportConfig } from "@/components/proformas/proforma-export";
+import { useExportDialog } from "@/hooks/useExportDialog";
 import { ListPageLayout } from "@/components/layout/ListPageLayout";
 import {
   ProformaFilterChips,
   ProformaFilterPanel,
   countActiveProformaFilters,
-  proformaFilterApiParams,
   readProformaFilters,
+  PROFORMA_MAX_SEARCH,
+  PROFORMA_DEFAULT_SORT,
+  parseProformaSort,
+  proformaListApiParams,
 } from "@/components/proformas/ProformaFilters";
 import { ProformaTable } from "@/components/proformas/ProformaTable";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
@@ -25,29 +32,13 @@ import { useSelectedFilterNames } from "@/hooks/useSelectedFilterNames";
 import { parsePage, useUrlQuery } from "@/hooks/useUrlQuery";
 import { useGetMeQuery } from "@/store/api/authApi";
 import { useListProformasQuery } from "@/store/api/proformasApi";
-import type { ListProformasParams, ProformaSort } from "@/types";
+import type { ListProformasParams } from "@/types";
 
 const DEFAULT_PAGE_SIZE = 25;
-const DEFAULT_SORT: ProformaSort = "-createdAt";
-const SORTS: ProformaSort[] = [
-  "number",
-  "-number",
-  "createdAt",
-  "-createdAt",
-  "dueOn",
-  "-dueOn",
-  "sentAt",
-  "-sentAt",
-];
-const MAX_SEARCH = 100;
 
 function parseSize(value: string | null): number {
   const n = Number(value);
   return PAGE_SIZE_OPTIONS.some((o) => o === n) ? n : DEFAULT_PAGE_SIZE;
-}
-
-function isSort(value: string | null): value is ProformaSort {
-  return SORTS.some((s) => s === value);
 }
 
 const CLEAR_FILTERS = {
@@ -59,23 +50,24 @@ const CLEAR_FILTERS = {
 export function ProformasManagement() {
   const { searchParams, latestParams, setParams } = useUrlQuery();
   const { data: me } = useGetMeQuery();
+  const exportDialog = useExportDialog();
+  const exportConfig = useProformasExportConfig();
 
   const scope = me?.isSuperAdmin ? "COMPANY" : me?.permissions.PROFORMAS?.scope;
   const showOwnerFilter = scope !== undefined && scope !== "OWN";
   const myId = me?.user.id;
 
-  const urlSearch = (searchParams.get("q") ?? "").slice(0, MAX_SEARCH);
+  const urlSearch = (searchParams.get("q") ?? "").slice(0, PROFORMA_MAX_SEARCH);
   // The query uses committed values; the filter panel uses the latest ones, so ticks show at once.
   const filters = readProformaFilters(searchParams, showOwnerFilter);
   const filterValues = readProformaFilters(latestParams, showOwnerFilter);
-  const sortParam = searchParams.get("sort");
-  const sort: ProformaSort = isSort(sortParam) ? sortParam : DEFAULT_SORT;
+  const sort = parseProformaSort(searchParams.get("sort"));
   const pageSize = parseSize(searchParams.get("size"));
   const page = parsePage(searchParams.get("page"));
 
   const [searchText, setSearchText] = useState(urlSearch);
   const debouncedSearch = useDebouncedValue(
-    searchText.trim().slice(0, MAX_SEARCH),
+    searchText.trim().slice(0, PROFORMA_MAX_SEARCH),
     300,
   );
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -92,7 +84,7 @@ export function ProformasManagement() {
 
   // Push the debounced search into the URL.
   useEffect(() => {
-    if (debouncedSearch !== searchText.trim().slice(0, MAX_SEARCH)) return;
+    if (debouncedSearch !== searchText.trim().slice(0, PROFORMA_MAX_SEARCH)) return;
     if (debouncedSearch !== urlSearch) setParams({ q: debouncedSearch || null });
     // Only react to the typed value, not to URL changes made elsewhere.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -101,9 +93,7 @@ export function ProformasManagement() {
   const params: ListProformasParams = {
     page,
     limit: pageSize,
-    search: urlSearch || undefined,
-    ...proformaFilterApiParams(filters),
-    sort,
+    ...proformaListApiParams(filters, urlSearch, sort),
   };
   const { data, currentData, isLoading, isError, isFetching, refetch } =
     useListProformasQuery(params);
@@ -153,6 +143,11 @@ export function ProformasManagement() {
           >
             <FilterPanelTrigger
               activeCount={countActiveProformaFilters(filterValues)}
+            />
+            <ExportButton
+              module="PROFORMAS"
+              disabled={!data || data.total === 0}
+              onClick={() => exportDialog.show()}
             />
           </ListToolbar>
         </div>
@@ -274,7 +269,7 @@ export function ProformasManagement() {
           proformas={data.items}
           sort={sort}
           onSort={(next) =>
-            setParams({ sort: next === DEFAULT_SORT ? null : next })
+            setParams({ sort: next === PROFORMA_DEFAULT_SORT ? null : next })
           }
         />
       </>
@@ -286,6 +281,12 @@ export function ProformasManagement() {
   return (
     <ListPageLayout toolbar={toolbar} footer={footer} stickyToolbar>
       {content}
+      <ExportDialog
+        config={exportConfig}
+        open={exportDialog.open}
+        onOpenChange={exportDialog.onOpenChange}
+        pageParams={searchParams}
+      />
     </ListPageLayout>
   );
 }

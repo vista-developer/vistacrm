@@ -1,6 +1,8 @@
 import { fileResponseHandler } from "@/lib/file-response";
 import { UPLOAD_PROGRESS_HEADER } from "@/lib/upload-fetch";
 import { baseApi } from "@/store/api/baseApi";
+import { exportCountQuery, exportFileQuery } from "@/store/api/exportEndpoints";
+import type { ExportCount, ExportCountParams, ExportParams, ExportedFile } from "@/types";
 import type {
   AttachPaymentRequest,
   BillingCycleDetail,
@@ -93,6 +95,33 @@ const progressHeader = (progressKey: string | undefined) =>
 
 export const billingApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
+    exportBillingCyclesCount: builder.query<ExportCount, ExportCountParams<ListBillingCyclesParams>>({
+      query: exportCountQuery<ListBillingCyclesParams>("/billing-cycles/export/count"),
+      providesTags: [{ type: "BillingCycle", id: "LIST" }],
+      keepUnusedDataFor: 0,
+    }),
+    exportBillingCycles: builder.mutation<ExportedFile, ExportParams<ListBillingCyclesParams>>({
+      query: exportFileQuery<ListBillingCyclesParams>("/billing-cycles/export"),
+      invalidatesTags: ["AuditLog"],
+    }),
+    exportPaymentsCount: builder.query<ExportCount, ExportCountParams<ListPaymentsParams>>({
+      query: exportCountQuery<ListPaymentsParams>("/payments/export/count"),
+      providesTags: [{ type: "Payment", id: "LIST" }],
+      keepUnusedDataFor: 0,
+    }),
+    exportPayments: builder.mutation<ExportedFile, ExportParams<ListPaymentsParams>>({
+      query: exportFileQuery<ListPaymentsParams>("/payments/export"),
+      invalidatesTags: ["AuditLog"],
+    }),
+    exportTaxInvoicesCount: builder.query<ExportCount, ExportCountParams<ListTaxInvoicesParams>>({
+      query: exportCountQuery<ListTaxInvoicesParams>("/tax-invoices/export/count"),
+      providesTags: [{ type: "TaxInvoice", id: "LIST" }],
+      keepUnusedDataFor: 0,
+    }),
+    exportTaxInvoices: builder.mutation<ExportedFile, ExportParams<ListTaxInvoicesParams>>({
+      query: exportFileQuery<ListTaxInvoicesParams>("/tax-invoices/export"),
+      invalidatesTags: ["AuditLog"],
+    }),
     getOnboardingStart: builder.query<OnboardingStart, string>({
       query: (dealId) => `/deals/${dealId}/onboarding`,
       providesTags: (_result, _error, dealId) => [dealTag(dealId)],

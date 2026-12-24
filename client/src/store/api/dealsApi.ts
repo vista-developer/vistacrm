@@ -1,4 +1,6 @@
 import { baseApi } from "@/store/api/baseApi";
+import { exportCountQuery, exportFileQuery } from "@/store/api/exportEndpoints";
+import type { ExportCount, ExportCountParams, ExportParams, ExportedFile } from "@/types";
 import type {
   CreateDealRequest,
   DealBoard,
@@ -38,6 +40,15 @@ function usageTags(link: { serviceId?: unknown; packageId?: unknown } | undefine
 
 export const dealsApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
+    exportDealsCount: builder.query<ExportCount, ExportCountParams<ListDealsParams>>({
+      query: exportCountQuery<ListDealsParams>("/deals/export/count"),
+      providesTags: [{ type: "Deal", id: "LIST" }],
+      keepUnusedDataFor: 0,
+    }),
+    exportDeals: builder.mutation<ExportedFile, ExportParams<ListDealsParams>>({
+      query: exportFileQuery<ListDealsParams>("/deals/export"),
+      invalidatesTags: ["AuditLog"],
+    }),
     listDeals: builder.query<Paginated<DealListItem>, ListDealsParams | void>({
       query: (params) => ({ url: "/deals", params: params ?? undefined }),
       providesTags: (result) => [

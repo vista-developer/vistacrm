@@ -25,6 +25,7 @@ import {
   CONTACT_SEARCH_MAX_WORDS,
   DEFAULT_TX_OPTIONS,
   LEAD_DUPLICATES_MAX,
+  SEARCH_CANDIDATES,
 } from '../common/constants';
 import { hasCode, isDeadlock, p2002Targets } from '../common/db-helpers';
 import { describeError } from '../common/errors/describe-error';
@@ -41,6 +42,8 @@ import type { AuthUser } from '../common/types/auth-user';
 import type { Paginated } from '../common/types/paginated';
 import type { RecordAccess } from '../common/types/record-access';
 import { ContactsService } from '../contacts/contacts.service';
+import type { SearchCandidate } from '../common/types/search';
+import { mergeById } from '../common/types/search';
 import { DealsService } from '../deals/deals.service';
 import { FollowUpPlanService } from '../follow-up-plan/follow-up-plan.service';
 import { LeadSourcesService } from '../lead-sources/lead-sources.service';
@@ -61,6 +64,15 @@ import {
   MSG_UNDO_LEAD_ARCHIVED,
   type UndoKind,
 } from '../common/undo';
+import type { ExportCount, ExportFile } from '../common/export/export-columns';
+import { sortInWords } from '../common/export/export-about';
+import {
+  assertCanExport,
+  countExport,
+  runExport,
+} from '../common/export/export-runner';
+import type { ExportLeadsDto } from './dto/export-leads.dto';
+import { describeLeadFilters, LEAD_EXPORT_SPEC } from './lead-export.columns';
 import { PrismaService } from '../prisma/prisma.service';
 import { toTagRef } from '../tags/tag-color';
 import { TagsService } from '../tags/tags.service';
@@ -206,6 +218,69 @@ export class LeadsService implements OwnedRecords, RecordAccess {
   /** Where-fragment of the leads the reader may see; null without view. */
   viewWhere(user: AuthUser): Prisma.LeadWhereInput | null {
     return hasPermission(user, MODULE, 'view') ? this.scopeWhere(user) : null;
+  }
+
+  /**
+   * Global search (plan 27): the list's scope, archived rule and search
+   * clauses. Null without LEADS view, so the group is left out.
+   */
+  async searchCandidates(
+    user: AuthUser,
+    q: string,
+    take: number,
+  ): Promise<SearchCandidate[] | null> {
+    if (!hasPermission(user, MODULE, 'view')) return null;
+    const base: Prisma.LeadWhereInput = {
+      ...this.scopeWhere(user),
+      archivedAt: null,
+    };
+    const select = {
+      id: true,
+      name: true,
+      companyName: true,
+      email: true,
+      phone: true,
+      normalizedPhone: true,
+      status: true,
+      updatedAt: true,
+    } satisfies Prisma.LeadSelect;
+    const [prefix, matches] = await Promise.all([
+      this.prisma.lead.findMany({
+        where: {
+          AND: [base, { name: { startsWith: q, mode: 'insensitive' } }],
+        },
+        orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
+        take,
+        select,
+      }),
+      this.prisma.lead.findMany({
+        where: { AND: [base, ...this.searchClauses(q)] },
+        orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
+        take: SEARCH_CANDIDATES,
+        select,
+      }),
+    ]);
+    return mergeById(prefix, matches).map((row) => ({
+      hit: {
+        kind: 'LEAD',
+        id: row.id,
+        title: row.name,
+        subtitle: row.companyName,
+        detail: row.email ?? row.phone,
+        status: row.status,
+        archived: false,
+      },
+      matchText: [
+        row.name,
+        row.companyName,
+        row.email,
+        row.normalizedPhone,
+        row.phone,
+      ]
+        .filter((text): text is string => text !== null)
+        .map((text) => text.toLowerCase()),
+      updatedAt: row.updatedAt,
+    }));
   }
 
   async assertCanView(
@@ -473,10 +548,11 @@ export class LeadsService implements OwnedRecords, RecordAccess {
 
   // --- reads -----------------------------------------------------------------
 
-  async list(
+  /** The list's scope, archived rule, filters and search: one code path for the list and its export. */
+  private listWhere(
     user: AuthUser,
     query: ListLeadsDto,
-  ): Promise<Paginated<LeadListItem>> {
+  ): Prisma.LeadWhereInput {
     const and: Prisma.LeadWhereInput[] = [
       query.archived ? { archivedAt: { not: null } } : { archivedAt: null },
     ];
@@ -501,10 +577,17 @@ export class LeadsService implements OwnedRecords, RecordAccess {
     if (created !== null) and.push(created);
     if (query.search) and.push(...this.searchClauses(query.search));
 
-    const where: Prisma.LeadWhereInput = {
+    return {
       ...this.scopeWhere(user),
       AND: and,
     };
+  }
+
+  async list(
+    user: AuthUser,
+    query: ListLeadsDto,
+  ): Promise<Paginated<LeadListItem>> {
+    const where = this.listWhere(user, query);
     try {
       const [total, rows] = await Promise.all([
         this.prisma.lead.count({ where }),
@@ -525,6 +608,67 @@ export class LeadsService implements OwnedRecords, RecordAccess {
     } catch (error) {
       throw this.fail('list', error, MSG_LOAD_FAILED);
     }
+  }
+
+  // --- export (plan 27, B2) ---------------------------------------------------
+
+  /** The list's where-clause with the selected ids ANDed on; ids only narrow. */
+  private exportWhere(
+    user: AuthUser,
+    query: ExportLeadsDto,
+  ): Prisma.LeadWhereInput {
+    const where = this.listWhere(user, query);
+    return query.ids === undefined
+      ? where
+      : { AND: [where, { id: { in: query.ids } }] };
+  }
+
+  async exportCount(
+    user: AuthUser,
+    query: ExportLeadsDto,
+  ): Promise<ExportCount> {
+    assertCanExport(user, MODULE);
+    const where = this.exportWhere(user, query);
+    return countExport({ logger: this.logger }, user, LEAD_EXPORT_SPEC, () =>
+      this.prisma.lead.count({ where }),
+    );
+  }
+
+  async exportFile(user: AuthUser, query: ExportLeadsDto): Promise<ExportFile> {
+    assertCanExport(user, MODULE);
+    const where = this.exportWhere(user, query);
+    return runExport(
+      { prisma: this.prisma, audit: this.audit, logger: this.logger },
+      {
+        user,
+        spec: LEAD_EXPORT_SPEC,
+        query,
+        reader: {
+          count: (db) => db.lead.count({ where }),
+          page: async (db, skip, take) => {
+            const rows = await db.lead.findMany({
+              where,
+              orderBy: [SORT_MAP[query.sort], { id: 'asc' }],
+              skip,
+              take,
+              include: LIST_INCLUDE,
+            });
+            return rows.map((row) => ({
+              ...this.toListItem(user, row),
+              requirement: row.requirement,
+            }));
+          },
+        },
+        describeFilters: () =>
+          describeLeadFilters(query, {
+            users: (ids) => this.users.namesByIds(user, MODULE, ids),
+            tags: (ids) => this.tags.namesByIds(user, ids),
+            sources: (ids) => this.sources.namesByIds(user, ids),
+          }),
+        search: query.search ?? null,
+        sortedBy: sortInWords(query.sort),
+      },
+    );
   }
 
   /**

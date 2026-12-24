@@ -20,6 +20,20 @@ import {
   Prisma,
   type BillingCycleStatus,
 } from '../generated/prisma/client';
+import { sortInWords } from '../common/export/export-about';
+import type { ExportCount, ExportFile } from '../common/export/export-columns';
+import {
+  assertCanExport,
+  countExport,
+  runExport,
+} from '../common/export/export-runner';
+import {
+  BILLING_CYCLE_EXPORT_SPEC,
+  describeBillingCycleFilters,
+} from './billing-export.columns';
+import { BillingExportNames } from './billing-export-names.service';
+import type { ExportBillingCyclesDto } from './dto/export-billing.dto';
+import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProformasService } from '../proformas/proformas.service';
 import { ReminderHistoryService } from '../reminders/reminder-history.service';
@@ -163,6 +177,8 @@ export class BillingCyclesService {
     private readonly proformas: ProformasService,
     private readonly periodDocuments: PeriodDocumentRegistry,
     private readonly history: ReminderHistoryService,
+    private readonly audit: AuditService,
+    private readonly names: BillingExportNames,
   ) {}
 
   async list(
@@ -176,8 +192,7 @@ export class BillingCyclesService {
         page: query.page,
         limit: query.limit,
       };
-      if (!hasPermission(user, DEALS, 'view')) return empty;
-      const where = this.listWhere(user, query);
+      const where = this.readableWhere(user, query);
       const total = await this.prisma.billingCycle.count({ where });
       const skip = (query.page - 1) * query.limit;
       if (skip >= total) return { ...empty, total };
@@ -205,6 +220,109 @@ export class BillingCyclesService {
     } catch (error) {
       throw this.fail('list', error);
     }
+  }
+
+  // --- export (plan 27, B2) ---------------------------------------------------
+
+  /** The list's rows; a reader without Deals View sees (and exports) nothing. */
+  private readableWhere(
+    user: AuthUser,
+    query: ListBillingCyclesDto | ExportBillingCyclesDto,
+  ): Prisma.BillingCycleWhereInput {
+    return hasPermission(user, DEALS, 'view')
+      ? this.listWhere(user, query)
+      : { id: { in: [] } };
+  }
+
+  async exportCount(
+    user: AuthUser,
+    query: ExportBillingCyclesDto,
+  ): Promise<ExportCount> {
+    assertCanExport(user, BILLING);
+    const where = this.readableWhere(user, query);
+    return countExport(
+      { logger: this.logger },
+      user,
+      BILLING_CYCLE_EXPORT_SPEC,
+      () => this.prisma.billingCycle.count({ where }),
+    );
+  }
+
+  async exportFile(
+    user: AuthUser,
+    query: ExportBillingCyclesDto,
+  ): Promise<ExportFile> {
+    assertCanExport(user, BILLING);
+    const where = this.readableWhere(user, query);
+    let byOutstanding: string[] | null = null;
+    return runExport(
+      { prisma: this.prisma, audit: this.audit, logger: this.logger },
+      {
+        user,
+        spec: BILLING_CYCLE_EXPORT_SPEC,
+        query,
+        reader: {
+          count: (db) => db.billingCycle.count({ where }),
+          page: async (db, skip, take) => {
+            if (query.sort === 'outstanding') {
+              // Still-to-pay is worked out, so the order is made here.
+              byOutstanding ??= await this.allIdsByOutstanding(
+                db,
+                where,
+                query.order,
+              );
+              const ids = byOutstanding.slice(skip, skip + take);
+              const found = await db.billingCycle.findMany({
+                where: { id: { in: ids }, companyId: user.companyId },
+                select: CYCLE_ROW_SELECT,
+              });
+              const byId = new Map(found.map((row) => [row.id, row]));
+              return this.toRows(
+                user,
+                ids.flatMap((id) => byId.get(id) ?? []),
+              );
+            }
+            const rows = await db.billingCycle.findMany({
+              where,
+              orderBy: this.orderBy(query),
+              skip,
+              take,
+              select: CYCLE_ROW_SELECT,
+            });
+            return this.toRows(user, rows);
+          },
+        },
+        describeFilters: () =>
+          describeBillingCycleFilters(query, this.names.lookups(user)),
+        search: query.search ?? null,
+        sortedBy: sortInWords(
+          query.order === 'desc' ? `-${query.sort}` : query.sort,
+        ),
+        filterDefaults: { order: 'asc' },
+      },
+    );
+  }
+
+  /** Every id of the matching periods, ordered by still-to-pay. */
+  private async allIdsByOutstanding(
+    db: Prisma.TransactionClient,
+    where: Prisma.BillingCycleWhereInput,
+    order: 'asc' | 'desc',
+  ): Promise<string[]> {
+    const light = await db.billingCycle.findMany({
+      where,
+      select: { id: true, amount: true, paidAmount: true },
+    });
+    const sign = order === 'asc' ? 1 : -1;
+    return light
+      .map((row) => ({
+        id: row.id,
+        left: outstandingOf(row.amount, row.paidAmount),
+      }))
+      .sort(
+        (a, b) => sign * a.left.comparedTo(b.left) || a.id.localeCompare(b.id),
+      )
+      .map((row) => row.id);
   }
 
   async summary(

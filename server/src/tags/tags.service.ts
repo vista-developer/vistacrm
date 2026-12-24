@@ -93,6 +93,19 @@ export class TagsService {
     private readonly audit: AuditService,
   ) {}
 
+  /** Current names of the given tags in the caller's company (export About sheet). */
+  async namesByIds(
+    user: AuthUser,
+    ids: readonly string[],
+  ): Promise<Map<string, string>> {
+    if (ids.length === 0) return new Map();
+    const rows = await this.prisma.tag.findMany({
+      where: { companyId: user.companyId, id: { in: [...ids] } },
+      select: { id: true, name: true },
+    });
+    return new Map(rows.map(({ id, name }) => [id, name]));
+  }
+
   // --- reading ---------------------------------------------------------------
 
   async options(

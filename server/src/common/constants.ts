@@ -522,3 +522,20 @@ export const AGEING_BUCKETS = [
   'LATE_OVER_90',
 ] as const;
 export type AgeingBucket = (typeof AGEING_BUCKETS)[number];
+
+/** Global search (plan 27, Part A). */
+export const SEARCH_MIN_LENGTH = 2;
+export const SEARCH_MAX_LENGTH = 120;
+export const SEARCH_DEFAULT_LIMIT = 5;
+export const SEARCH_GROUP_MAX_LIMIT = 10;
+export const SEARCH_CANDIDATES = 20;
+
+/** Export (plan 27, Part B and B2). */
+export const EXPORT_FORMATS = ['csv', 'xlsx'] as const;
+export type ExportFormat = (typeof EXPORT_FORMATS)[number];
+export const EXPORT_MAX_ROWS = 10_000;
+export const EXPORT_PAGE_SIZE = 1_000;
+export const EXPORT_TX_TIMEOUT_MS = 30_000;
+export const EXPORT_MAX_IDS = 100;
+export const EXPORT_MAX_COLUMNS = 60;
+export const EXPORT_XLSX_TEXT_MAX = 32_767;

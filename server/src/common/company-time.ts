@@ -147,3 +147,16 @@ export function startOfDay(date: string, timeZone: string): Date {
 export function startOfNextDay(now: Date, timeZone: string): Date {
   return startOfDay(addLocalDays(companyDay(now, timeZone), 1), timeZone);
 }
+
+/**
+ * A `Date` whose UTC fields read the company's local date and time at
+ * `instant`. For spreadsheet cells, which have no zone: Excel serials are
+ * taken from the UTC fields.
+ */
+export function companyWallClock(
+  instant: Date | number,
+  timeZone: string,
+): Date {
+  const ms = typeof instant === 'number' ? instant : instant.getTime();
+  return new Date(wallClockMs(ms, timeZone));
+}

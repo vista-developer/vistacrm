@@ -358,6 +358,28 @@ export class UsersService {
     }
   }
 
+  /**
+   * Names of people for an export's About sheet: only users inside the
+   * caller's scope for `module` (the same set as its owner filter), so an id
+   * outside it reads as unknown (plan 27, B2.5).
+   */
+  async namesByIds(
+    user: AuthUser,
+    module: PermissionModule,
+    ids: readonly string[],
+  ): Promise<Map<string, string>> {
+    if (ids.length === 0) return new Map();
+    const rows = await this.prisma.user.findMany({
+      where: {
+        companyId: user.companyId,
+        id: { in: [...ids] },
+        ...ownerScope(user, module, 'id'),
+      },
+      select: { id: true, name: true },
+    });
+    return new Map(rows.map(({ id, name }) => [id, name]));
+  }
+
   async roleOptions(user: AuthUser): Promise<Paginated<RoleOption>> {
     try {
       const assignable = await this.roles.listAssignableRoles(user);

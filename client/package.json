@@ -21,6 +21,7 @@
     "@visx/responsive": "^4.0.1-alpha.0",
     "@visx/shape": "^4.0.1-alpha.0",
     "class-variance-authority": "^0.7.1",
+    "cmdk": "^1.1.1",
     "cn": "^0.5.2",
     "date-fns": "^4.4.0",
     "google-libphonenumber": "^3.2.49",

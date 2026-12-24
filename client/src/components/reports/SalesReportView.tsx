@@ -12,6 +12,10 @@ import { SourceRows } from "@/components/dashboard/RankLists";
 import { ClosedDealsCard } from "@/components/reports/ClosedDealsCard";
 import { ReportToolbar } from "@/components/reports/ReportFilters";
 import {
+  ReportTableDownload,
+  type ReportExportArgs,
+} from "@/components/reports/ReportTableDownload";
+import {
   periodMessageFrom,
   ReportHidden,
   ReportInexactNote,
@@ -70,13 +74,14 @@ export function SalesReportView() {
   const reach = reachOf(me, [...(canLeads ? ["LEADS" as const] : []), ...(canDeals ? ["DEALS" as const] : [])]);
   const showOwnerFilter = reach !== undefined && reach !== "OWN";
 
+  const args = {
+    from: period.from,
+    to: period.to,
+    ownerIds: joinListParam(showOwnerFilter ? owners : []),
+    sourceIds: joinListParam(sources),
+  };
   const query = useGetSalesReportQuery(
-    {
-      from: period.from,
-      to: period.to,
-      ownerIds: joinListParam(showOwnerFilter ? owners : []),
-      sourceIds: joinListParam(sources),
-    },
+    args,
     { skip: clientError !== null || !me, refetchOnMountOrArgChange: true },
   );
 
@@ -174,7 +179,7 @@ export function SalesReportView() {
       />
       {clientError ? null : (
         <ReportStatus query={query} loadingLabel="Loading the sales report">
-          {(report) => <SalesBody report={report} period={period} sourceIds={sources} />}
+          {(report) => <SalesBody report={report} period={period} sourceIds={sources} args={args} />}
         </ReportStatus>
       )}
     </div>
@@ -185,10 +190,12 @@ function SalesBody({
   report,
   period,
   sourceIds,
+  args,
 }: {
   report: SalesReport;
   period: { from: string; to: string };
   sourceIds: string[];
+  args: ReportExportArgs;
 }) {
   const { leads, closedDeals, openDeals } = report;
   const leadLinks = leads ? salesLinks(period, leads.links, sourceIds) : null;
@@ -228,9 +235,19 @@ function SalesBody({
             id="report-sources"
             title="Where leads came from"
             controls={
-              <p className="text-sm text-muted-foreground">
-                Leads received, and how many were converted.
-              </p>
+              <>
+                <p className="text-sm text-muted-foreground">
+                  Leads received, and how many were converted.
+                </p>
+                <span className="ms-auto">
+                  <ReportTableDownload
+                    tab="sales"
+                    table="leads-by-source"
+                    title="Where leads came from"
+                    args={args}
+                  />
+                </span>
+              </>
             }
             state={leads.bySource.length === 0 ? "empty" : "ready"}
             empty="No leads received in this period."
@@ -257,6 +274,14 @@ function SalesBody({
           id="report-staff"
           title="Leads by staff"
           note="Where each lead is now"
+          actions={
+            <ReportTableDownload
+              tab="sales"
+              table="leads-by-staff"
+              title="Leads by staff"
+              args={args}
+            />
+          }
         >
           {leads.byOwner.length === 0 ? (
             <ChartEmpty>No leads received in this period.</ChartEmpty>
@@ -271,7 +296,30 @@ function SalesBody({
         </ReportPanel>
       ) : null}
       <div className="grid gap-4 md:gap-6 xl:grid-cols-2">
-        <ReportPanel id="report-closed" title="Deals won and lost">
+        <ReportPanel
+          id="report-closed"
+          title="Deals won and lost"
+          actions={
+            closedDeals ? (
+              <div className="flex items-center">
+                {closedDeals.reach !== "OWN" ? (
+                  <ReportTableDownload
+                    tab="sales"
+                    table="closed-by-staff"
+                    title="Deals won and lost by staff"
+                    args={args}
+                  />
+                ) : null}
+                <ReportTableDownload
+                  tab="sales"
+                  table="lost-reasons"
+                  title="Lost reasons"
+                  args={args}
+                />
+              </div>
+            ) : null
+          }
+        >
           {closedDeals && dealLinks ? (
             <ClosedDealsCard
               data={closedDeals}
@@ -282,7 +330,21 @@ function SalesBody({
             <ReportHidden>You can&apos;t see deals</ReportHidden>
           )}
         </ReportPanel>
-        <ReportPanel id="report-open-deals" title="Open deals by stage" note="Today">
+        <ReportPanel
+          id="report-open-deals"
+          title="Open deals by stage"
+          note="Today"
+          actions={
+            openDeals ? (
+              <ReportTableDownload
+                tab="sales"
+                table="open-by-stage"
+                title="Open deals by stage"
+                args={args}
+              />
+            ) : null
+          }
+        >
           {openDeals ? (
             <DealStageChart
               pipeline={openDeals}

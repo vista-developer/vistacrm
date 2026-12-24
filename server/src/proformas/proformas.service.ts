@@ -20,9 +20,10 @@ import {
   type CatalogUsageIds,
 } from '../catalog/catalog-usage.registry';
 import { hasPermission } from '../common/authorization/has-permission';
-import { isInScope } from '../common/authorization/owner-scope';
+import { mergeById, type SearchCandidate } from '../common/types/search';
+import { isInScope, ownerScope } from '../common/authorization/owner-scope';
 import { companyDay } from '../common/company-time';
-import { DEFAULT_TX_OPTIONS } from '../common/constants';
+import { DEFAULT_TX_OPTIONS, SEARCH_CANDIDATES } from '../common/constants';
 import { hasCode, isDeadlock, p2002Targets } from '../common/db-helpers';
 import {
   describeError,
@@ -39,6 +40,19 @@ import { PermissionModule, Prisma } from '../generated/prisma/client';
 import { BillingMoneyRegistry } from '../online-payments/billing-money.registry';
 import { OnlinePaymentsService } from '../online-payments/online-payments.service';
 import type { FirstPaymentState } from '../online-payments/online-payments.types';
+import { sortInWords } from '../common/export/export-about';
+import type { ExportCount, ExportFile } from '../common/export/export-columns';
+import {
+  assertCanExport,
+  countExport,
+  runExport,
+} from '../common/export/export-runner';
+import { UsersService } from '../users/users.service';
+import type { ExportProformasDto } from './dto/export-proformas.dto';
+import {
+  describeProformaFilters,
+  PROFORMA_EXPORT_SPEC,
+} from './proforma-export.columns';
 import { PrismaService } from '../prisma/prisma.service';
 import type { PreviewQuotationTotalsDto } from '../quotations/dto/quotation-fields.dto';
 import {
@@ -276,6 +290,7 @@ export class ProformasService implements OnModuleInit {
     private readonly links: ProformaLinksService,
     private readonly billingMoney: BillingMoneyRegistry,
     @Inject(STORAGE_PROVIDER) private readonly storage: StorageProvider,
+    private readonly users: UsersService,
   ) {}
 
   onModuleInit(): void {
@@ -333,39 +348,41 @@ export class ProformasService implements OnModuleInit {
 
   // --- reads -----------------------------------------------------------------
 
+  /** The list's scope, filters and search: one code path for the list and its export. */
+  private listWhere(
+    user: AuthUser,
+    query: ListProformasDto,
+  ): Prisma.ProformaInvoiceWhereInput {
+    const today = companyDay(new Date(), user.company.timezone);
+    const and: Prisma.ProformaInvoiceWhereInput[] = [proformaScope(user)];
+    if (query.search) {
+      and.push({
+        OR: [
+          { number: { contains: query.search, mode: 'insensitive' } },
+          {
+            deal: { title: { contains: query.search, mode: 'insensitive' } },
+          },
+          ...this.visibleCompanyNameClause(user, query.search),
+        ],
+      });
+    }
+    if (query.states && query.states.length > 0) {
+      and.push({
+        OR: query.states.map((state) => this.stateWhere(state, today)),
+      });
+    }
+    if (query.ownerIds && query.ownerIds.length > 0) {
+      and.push({ deal: { ownerId: { in: query.ownerIds } } });
+    }
+    return { AND: and };
+  }
+
   async list(
     user: AuthUser,
     query: ListProformasDto,
   ): Promise<Paginated<ProformaListItem>> {
     try {
-      const today = companyDay(new Date(), user.company.timezone);
-      const and: Prisma.ProformaInvoiceWhereInput[] = [proformaScope(user)];
-      if (query.search) {
-        and.push({
-          OR: [
-            { number: { contains: query.search, mode: 'insensitive' } },
-            {
-              deal: { title: { contains: query.search, mode: 'insensitive' } },
-            },
-            {
-              deal: {
-                account: {
-                  name: { contains: query.search, mode: 'insensitive' },
-                },
-              },
-            },
-          ],
-        });
-      }
-      if (query.states && query.states.length > 0) {
-        and.push({
-          OR: query.states.map((state) => this.stateWhere(state, today)),
-        });
-      }
-      if (query.ownerIds && query.ownerIds.length > 0) {
-        and.push({ deal: { ownerId: { in: query.ownerIds } } });
-      }
-      const where: Prisma.ProformaInvoiceWhereInput = { AND: and };
+      const where = this.listWhere(user, query);
       const [total, rows] = await Promise.all([
         this.prisma.proformaInvoice.count({ where }),
         this.prisma.proformaInvoice.findMany({
@@ -385,6 +402,57 @@ export class ProformasService implements OnModuleInit {
     } catch (error) {
       throw this.fail('list', error, MSG_LOAD_FAILED);
     }
+  }
+
+  // --- export (plan 27, B2) ---------------------------------------------------
+
+  async exportCount(
+    user: AuthUser,
+    query: ExportProformasDto,
+  ): Promise<ExportCount> {
+    assertCanExport(user, MODULE);
+    const where = this.listWhere(user, query);
+    return countExport(
+      { logger: this.logger },
+      user,
+      PROFORMA_EXPORT_SPEC,
+      () => this.prisma.proformaInvoice.count({ where }),
+    );
+  }
+
+  async exportFile(
+    user: AuthUser,
+    query: ExportProformasDto,
+  ): Promise<ExportFile> {
+    assertCanExport(user, MODULE);
+    const where = this.listWhere(user, query);
+    return runExport(
+      { prisma: this.prisma, audit: this.audit, logger: this.logger },
+      {
+        user,
+        spec: PROFORMA_EXPORT_SPEC,
+        query,
+        reader: {
+          count: (db) => db.proformaInvoice.count({ where }),
+          page: async (db, skip, take) => {
+            const rows = await db.proformaInvoice.findMany({
+              where,
+              orderBy: [...orderOf(query.sort), { id: 'asc' }],
+              skip,
+              take,
+              select: LIST,
+            });
+            return this.view.listItems(user, rows);
+          },
+        },
+        describeFilters: () =>
+          describeProformaFilters(query, {
+            users: (ids) => this.users.namesByIds(user, MODULE, ids),
+          }),
+        search: query.search ?? null,
+        sortedBy: sortInWords(query.sort),
+      },
+    );
   }
 
   /**
@@ -460,6 +528,80 @@ export class ProformasService implements OnModuleInit {
         return unreachable;
       }
     }
+  }
+
+  /**
+   * Global search (plan 27): the list's scope, matched on the number only (the
+   * deal title and company name belong to the deals and companies groups).
+   * Null without PROFORMAS view, so the group is left out.
+   */
+  async searchCandidates(
+    user: AuthUser,
+    q: string,
+    take: number,
+  ): Promise<SearchCandidate[] | null> {
+    if (!hasPermission(user, MODULE, 'view')) return null;
+    const scope = proformaScope(user);
+    const select = { ...LIST, updatedAt: true };
+    const [prefix, matches] = await Promise.all([
+      this.prisma.proformaInvoice.findMany({
+        where: {
+          AND: [scope, { number: { startsWith: q, mode: 'insensitive' } }],
+        },
+        orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
+        take,
+        select,
+      }),
+      this.prisma.proformaInvoice.findMany({
+        where: {
+          AND: [scope, { number: { contains: q, mode: 'insensitive' } }],
+        },
+        orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
+        take: SEARCH_CANDIDATES,
+        select,
+      }),
+    ]);
+    const rows = mergeById(prefix, matches);
+    const items = await this.view.listItems(user, rows);
+    return rows.flatMap((row, index): SearchCandidate[] => {
+      const item = items[index];
+      if (item === undefined) return [];
+      return [
+        {
+          hit: {
+            kind: 'PROFORMA',
+            id: row.id,
+            title: row.number,
+            subtitle: item.deal.title,
+            detail: null,
+            status: item.state,
+            archived: false,
+          },
+          matchText: [row.number.toLowerCase()],
+          updatedAt: row.updatedAt,
+        },
+      ];
+    });
+  }
+
+  /** The company name matches only for a company the reader may see (ACCOUNTS view and scope). */
+  private visibleCompanyNameClause(
+    user: AuthUser,
+    search: string,
+  ): Prisma.ProformaInvoiceWhereInput[] {
+    if (!hasPermission(user, PermissionModule.ACCOUNTS, 'view')) return [];
+    return [
+      {
+        deal: {
+          account: {
+            is: {
+              ...ownerScope(user, PermissionModule.ACCOUNTS, 'ownerId'),
+              name: { contains: search, mode: 'insensitive' },
+            },
+          },
+        },
+      },
+    ];
   }
 
   async get(user: AuthUser, id: string): Promise<ProformaDetail> {

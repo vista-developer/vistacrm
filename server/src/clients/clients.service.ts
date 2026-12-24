@@ -13,6 +13,20 @@ import { describeError } from '../common/errors/describe-error';
 import type { AuthUser } from '../common/types/auth-user';
 import type { Paginated } from '../common/types/paginated';
 import { PermissionModule, type Prisma } from '../generated/prisma/client';
+import { AuditService } from '../audit/audit.service';
+import { sortInWords } from '../common/export/export-about';
+import type { ExportCount, ExportFile } from '../common/export/export-columns';
+import {
+  assertCanExport,
+  countExport,
+  runExport,
+} from '../common/export/export-runner';
+import { UsersService } from '../users/users.service';
+import {
+  CLIENT_EXPORT_SPEC,
+  describeClientFilters,
+} from './client-export.columns';
+import type { ExportClientsDto } from './dto/export-clients.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { dateOnly } from '../sales-documents/dates';
 import { currencyDecimals } from '../settings/currencies';
@@ -60,6 +74,23 @@ function fullName(first: string, last: string | null): string {
   return last ? `${first} ${last}` : first;
 }
 
+/** Start date and set-up date order, in memory; companies with no date go last either way. */
+export function sortByDates(
+  items: ClientListItem[],
+  query: Pick<ListClientsDto, 'sort' | 'order'>,
+): void {
+  const key = (item: ClientListItem): string =>
+    query.sort === 'startDate' ? (item.startDate ?? '') : item.createdAt;
+  const sign = query.order === 'asc' ? 1 : -1;
+  items.sort((a, b) => {
+    const left = key(a);
+    const right = key(b);
+    if (left === '' && right !== '') return 1;
+    if (right === '' && left !== '') return -1;
+    return sign * left.localeCompare(right) || a.name.localeCompare(b.name);
+  });
+}
+
 /**
  * Clients (plan 21, 5.8): read-only. A company is a client when it is not
  * archived, is in the reader's ACCOUNTS scope, and either is Active, Paused or
@@ -74,6 +105,8 @@ export class ClientsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly engagementsService: EngagementsService,
+    private readonly audit: AuditService,
+    private readonly users: UsersService,
   ) {}
 
   async list(
@@ -114,17 +147,7 @@ export class ClientsService {
         }),
       ]);
       const items = all.flatMap((row) => this.toItem(row, user, canBilling));
-      const key = (item: ClientListItem): string =>
-        query.sort === 'startDate' ? (item.startDate ?? '') : item.createdAt;
-      const sign = direction === 'asc' ? 1 : -1;
-      items.sort((a, b) => {
-        const left = key(a);
-        const right = key(b);
-        // Companies with no date go last either way.
-        if (left === '' && right !== '') return 1;
-        if (right === '' && left !== '') return -1;
-        return sign * left.localeCompare(right) || a.name.localeCompare(b.name);
-      });
+      sortByDates(items, query);
       const from = (query.page - 1) * query.limit;
       return {
         items: items.slice(from, from + query.limit),
@@ -135,6 +158,73 @@ export class ClientsService {
     } catch (error) {
       throw this.fail('list', error);
     }
+  }
+
+  // --- export (plan 27, B2) ---------------------------------------------------
+
+  async exportCount(
+    user: AuthUser,
+    query: ExportClientsDto,
+  ): Promise<ExportCount> {
+    assertCanExport(user, ACCOUNTS);
+    const where = this.listWhere(user, query);
+    return countExport({ logger: this.logger }, user, CLIENT_EXPORT_SPEC, () =>
+      this.prisma.account.count({ where }),
+    );
+  }
+
+  async exportFile(
+    user: AuthUser,
+    query: ExportClientsDto,
+  ): Promise<ExportFile> {
+    assertCanExport(user, ACCOUNTS);
+    const where = this.listWhere(user, query);
+    const canBilling = this.canSeeBilling(user);
+    let sorted: ClientListItem[] | null = null;
+    return runExport(
+      { prisma: this.prisma, audit: this.audit, logger: this.logger },
+      {
+        user,
+        spec: CLIENT_EXPORT_SPEC,
+        query,
+        reader: {
+          count: (db) => db.account.count({ where }),
+          page: async (db, skip, take) => {
+            if (query.sort === 'name') {
+              const rows = await db.account.findMany({
+                where,
+                orderBy: [{ name: query.order }, { id: 'asc' }],
+                skip,
+                take,
+                select: ROW_SELECT,
+              });
+              return rows.flatMap((row) => this.toItem(row, user, canBilling));
+            }
+            // Start date and set-up date come from the setups: sorted here,
+            // over every matching company (at most the export cap).
+            if (sorted === null) {
+              const all = await db.account.findMany({
+                where,
+                orderBy: [{ name: 'asc' }, { id: 'asc' }],
+                select: ROW_SELECT,
+              });
+              sorted = all.flatMap((row) => this.toItem(row, user, canBilling));
+              sortByDates(sorted, query);
+            }
+            return sorted.slice(skip, skip + take);
+          },
+        },
+        describeFilters: () =>
+          describeClientFilters(query, {
+            users: (ids) => this.users.namesByIds(user, ACCOUNTS, ids),
+          }),
+        search: query.search ?? null,
+        sortedBy: sortInWords(
+          query.order === 'desc' ? `-${query.sort}` : query.sort,
+        ),
+        filterDefaults: { order: 'asc' },
+      },
+    );
   }
 
   /**

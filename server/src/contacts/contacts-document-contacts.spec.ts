@@ -21,6 +21,7 @@ function build(marked: string[], primary: string | null) {
     {} as never,
     {} as never,
     {} as never,
+    {} as never,
   );
   return { service, findMany, findFirst };
 }

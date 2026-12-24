@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { AUDIT_INSERT_CHUNK } from '../common/constants';
 import type { AuthUser } from '../common/types/auth-user';
 import type { AuditEntity, Prisma } from '../generated/prisma/client';
@@ -22,6 +23,7 @@ import {
   type AuditActor,
   type AuditEntry,
   type AuditRowInput,
+  type ExportAuditValues,
   type HistoryEntity,
   type HistoryItem,
 } from './audit.types';
@@ -179,6 +181,30 @@ export class AuditService {
       );
       throw new AuditWriteError(code);
     }
+  }
+
+  /**
+   * One row for one export (plan 27, B2.6): the list, the format, the row
+   * count, the column keys, the names of the filters that were set and how many
+   * ids were selected. Never a filter value, search text or id. A failure
+   * throws, so no file is sent.
+   */
+  async recordExport(user: AuthUser, input: ExportAuditValues): Promise<void> {
+    await this.record(this.prisma, user, [
+      {
+        action: 'dataexport.downloaded',
+        entityId: randomUUID(),
+        after: {
+          list: input.list,
+          format: input.format,
+          rows: input.rows,
+          columns: input.columns,
+          filters: input.filters,
+          selection: input.selection,
+          ...(input.table === undefined ? {} : { table: input.table }),
+        },
+      },
+    ]);
   }
 
   /**

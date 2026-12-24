@@ -8,7 +8,13 @@ import {
   Patch,
   Post,
   Query,
+  StreamableFile,
+  Res,
 } from '@nestjs/common';
+import type { Response } from 'express';
+import type { ExportCount } from '../common/export/export-columns';
+import { sendExportFile } from '../common/export/export-response';
+import { ExportAccountsDto } from './dto/export-accounts.dto';
 import { EmptyBodyDto } from '../auth/dto/empty-body.dto';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { RequirePermission } from '../common/decorators/require-permission.decorator';
@@ -38,6 +44,29 @@ export class AccountsController {
     @Query() query: ListAccountsDto,
   ): Promise<Paginated<AccountSummary>> {
     return this.accounts.list(user, query);
+  }
+
+  // Declared before ':id' so "export" is never read as an id.
+  @Get('export/count')
+  @RequirePermission(PermissionModule.ACCOUNTS, 'export')
+  exportCount(
+    @CurrentUser() user: AuthUser,
+    @Query() query: ExportAccountsDto,
+  ): Promise<ExportCount> {
+    return this.accounts.exportCount(user, query);
+  }
+
+  @Get('export')
+  @RequirePermission(PermissionModule.ACCOUNTS, 'export')
+  async exportFile(
+    @CurrentUser() user: AuthUser,
+    @Query() query: ExportAccountsDto,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<StreamableFile> {
+    return sendExportFile(
+      await this.accounts.exportFile(user, query),
+      response,
+    );
   }
 
   @Get('duplicates')

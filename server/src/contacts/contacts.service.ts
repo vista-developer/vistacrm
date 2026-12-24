@@ -21,6 +21,7 @@ import {
   type RecordOwner,
 } from '../ownership/ownership.types';
 import { hasPermission } from '../common/authorization/has-permission';
+import { mergeById, type SearchCandidate } from '../common/types/search';
 import {
   isInScope,
   ownerScope,
@@ -29,6 +30,7 @@ import {
 import {
   CONTACT_DUPLICATES_MAX,
   CONTACT_SEARCH_MAX_WORDS,
+  SEARCH_CANDIDATES,
   DEFAULT_TX_OPTIONS,
 } from '../common/constants';
 import { hasCode, isDeadlock, p2002Targets } from '../common/db-helpers';
@@ -48,6 +50,19 @@ import type { RecordAccess } from '../common/types/record-access';
 import type { Paginated } from '../common/types/paginated';
 import type { ConversionRef } from '../leads/leads.types';
 import { PermissionModule, Prisma } from '../generated/prisma/client';
+import { sortInWords } from '../common/export/export-about';
+import type { ExportCount, ExportFile } from '../common/export/export-columns';
+import {
+  assertCanExport,
+  countExport,
+  runExport,
+} from '../common/export/export-runner';
+import { UsersService } from '../users/users.service';
+import {
+  CONTACT_EXPORT_SPEC,
+  describeContactFilters,
+} from './contact-export.columns';
+import type { ExportContactsDto } from './dto/export-contacts.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { TagsService } from '../tags/tags.service';
 import type {
@@ -158,6 +173,7 @@ export class ContactsService implements OwnedRecords, RecordAccess {
     private readonly prisma: PrismaService,
     private readonly accounts: AccountsService,
     private readonly tags: TagsService,
+    private readonly users: UsersService,
     private readonly audit: AuditService,
   ) {}
 
@@ -810,10 +826,11 @@ export class ContactsService implements OwnedRecords, RecordAccess {
 
   // --- reads ---------------------------------------------------------------
 
-  async list(
+  /** The list's scope, archived rule, filters and search: one code path for the list and its export. */
+  private listWhere(
     user: AuthUser,
     query: ListContactsDto,
-  ): Promise<Paginated<ContactSummary>> {
+  ): Prisma.ContactWhereInput {
     const and: Prisma.ContactWhereInput[] = [
       query.archived ? { archivedAt: { not: null } } : { archivedAt: null },
     ];
@@ -847,11 +864,17 @@ export class ContactsService implements OwnedRecords, RecordAccess {
 
     if (query.search) and.push(...this.searchClauses(user, query.search));
 
-    const where: Prisma.ContactWhereInput = {
+    return {
       ...this.scopeWhere(user),
       AND: and,
     };
+  }
 
+  async list(
+    user: AuthUser,
+    query: ListContactsDto,
+  ): Promise<Paginated<ContactSummary>> {
+    const where = this.listWhere(user, query);
     try {
       const [total, rows] = await Promise.all([
         this.prisma.contact.count({ where }),
@@ -872,6 +895,135 @@ export class ContactsService implements OwnedRecords, RecordAccess {
     } catch (error) {
       throw this.fail('list', error, MSG_LOAD_FAILED);
     }
+  }
+
+  // --- export (plan 27, B2) ---------------------------------------------------
+
+  /** The list's where-clause with the selected ids ANDed on; ids only narrow. */
+  private exportWhere(
+    user: AuthUser,
+    query: ExportContactsDto,
+  ): Prisma.ContactWhereInput {
+    const where = this.listWhere(user, query);
+    return query.ids === undefined
+      ? where
+      : { AND: [where, { id: { in: query.ids } }] };
+  }
+
+  async exportCount(
+    user: AuthUser,
+    query: ExportContactsDto,
+  ): Promise<ExportCount> {
+    assertCanExport(user, MODULE);
+    const where = this.exportWhere(user, query);
+    return countExport({ logger: this.logger }, user, CONTACT_EXPORT_SPEC, () =>
+      this.prisma.contact.count({ where }),
+    );
+  }
+
+  async exportFile(
+    user: AuthUser,
+    query: ExportContactsDto,
+  ): Promise<ExportFile> {
+    assertCanExport(user, MODULE);
+    const where = this.exportWhere(user, query);
+    return runExport(
+      { prisma: this.prisma, audit: this.audit, logger: this.logger },
+      {
+        user,
+        spec: CONTACT_EXPORT_SPEC,
+        query,
+        reader: {
+          count: (db) => db.contact.count({ where }),
+          page: async (db, skip, take) => {
+            const rows = await db.contact.findMany({
+              where,
+              orderBy: [...SORT_MAP[query.sort], { id: 'asc' }],
+              skip,
+              take,
+              include: LIST_INCLUDE,
+            });
+            return rows.map((row) => this.toSummary(user, row));
+          },
+        },
+        describeFilters: () =>
+          describeContactFilters(query, {
+            users: (ids) => this.users.namesByIds(user, MODULE, ids),
+            tags: (ids) => this.tags.namesByIds(user, ids),
+            accounts: (ids) => this.accounts.namesByIds(user, ids),
+          }),
+        search: query.search ?? null,
+        sortedBy: sortInWords(query.sort),
+      },
+    );
+  }
+
+  /**
+   * Global search (plan 27): the list's scope, archived rule and search
+   * clauses. The company name shows, and matches, only for a visible company.
+   * Null without CONTACTS view, so the group is left out.
+   */
+  async searchCandidates(
+    user: AuthUser,
+    q: string,
+    take: number,
+  ): Promise<SearchCandidate[] | null> {
+    if (!hasPermission(user, MODULE, 'view')) return null;
+    const base: Prisma.ContactWhereInput = {
+      ...this.scopeWhere(user),
+      archivedAt: null,
+    };
+    const [prefix, matches] = await Promise.all([
+      this.prisma.contact.findMany({
+        where: {
+          AND: [
+            base,
+            {
+              OR: [
+                { firstName: { startsWith: q, mode: 'insensitive' } },
+                { lastName: { startsWith: q, mode: 'insensitive' } },
+              ],
+            },
+          ],
+        },
+        orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
+        take,
+        include: LIST_INCLUDE,
+      }),
+      this.prisma.contact.findMany({
+        where: { AND: [base, ...this.searchClauses(user, q)] },
+        orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
+        take: SEARCH_CANDIDATES,
+        include: LIST_INCLUDE,
+      }),
+    ]);
+    return mergeById(prefix, matches).map((row) => {
+      const company = this.resolveAccount(user, row.account).account;
+      const name = fullName(row.firstName, row.lastName);
+      return {
+        hit: {
+          kind: 'CONTACT',
+          id: row.id,
+          title: name,
+          subtitle: company?.name ?? null,
+          detail: row.email ?? row.phone,
+          status: null,
+          archived: false,
+        },
+        matchText: [
+          name,
+          row.firstName,
+          row.lastName,
+          row.email,
+          row.normalizedPhone,
+          row.phone,
+          company?.name ?? null,
+        ]
+          .filter((text): text is string => text !== null)
+          .map((text) => text.toLowerCase()),
+        updatedAt: row.updatedAt,
+      };
+    });
   }
 
   async get(user: AuthUser, id: string): Promise<ContactDetail> {

@@ -17,7 +17,10 @@ import {
   PAGE_SIZE_OPTIONS,
 } from "@/components/common/ListPagination";
 import { ListToolbar } from "@/components/common/ListToolbar";
+import { ExportButton } from "@/components/common/ExportButton";
+import { ExportDialog } from "@/components/common/ExportDialog";
 import { SelectionBar } from "@/components/common/SelectionBar";
+import { useDealsExportConfig } from "@/components/deals/deal-export";
 import { ArchiveDealDialog } from "@/components/deals/ArchiveDealDialog";
 import {
   dealActionsId,
@@ -30,6 +33,10 @@ import {
   countActiveFilters,
   dealFilterApiParams,
   readDealFilters,
+  DEAL_MAX_SEARCH,
+  DEAL_DEFAULT_SORT,
+  parseDealSort,
+  dealListApiParams,
 } from "@/components/deals/DealFilters";
 import { DealFormSheet } from "@/components/deals/DealFormSheet";
 import {
@@ -46,6 +53,7 @@ import { useDealBoard } from "@/hooks/useDealBoard";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useExitableDialog } from "@/hooks/useExitableDialog";
 import { useMoveDealStage } from "@/hooks/useMoveDealStage";
+import { useExportDialog } from "@/hooks/useExportDialog";
 import { usePermission } from "@/hooks/usePermission";
 import { useRowSelection } from "@/hooks/useRowSelection";
 import { useSelectedFilterNames } from "@/hooks/useSelectedFilterNames";
@@ -66,23 +74,11 @@ import { useListStageOptionsQuery } from "@/store/api/pipelinesApi";
 import type {
   DealDetail,
   DealListItem,
-  DealSort,
   ListDealsParams,
   StageRef,
 } from "@/types";
 
 const DEFAULT_PAGE_SIZE = 25;
-const SORTS: DealSort[] = [
-  "title",
-  "-title",
-  "expectedCloseDate",
-  "-expectedCloseDate",
-  "updatedAt",
-  "-updatedAt",
-  "createdAt",
-  "-createdAt",
-];
-const MAX_SEARCH = 120;
 
 function parseSize(value: string | null): number {
   const n = Number(value);
@@ -92,10 +88,6 @@ function parseSize(value: string | null): number {
 /** The reassign dialog names records by `name`; a deal's is its title. */
 function reassignRows(deals: DealListItem[]) {
   return deals.map(({ id, title, owner }) => ({ id, name: title, owner }));
-}
-
-function isSort(value: string | null): value is DealSort {
-  return SORTS.some((s) => s === value);
 }
 
 /**
@@ -124,15 +116,17 @@ export function DealsManagement() {
   const { unarchive } = useUnarchiveDeal();
   const moveStage = useMoveDealStage();
   const canFilterByCompany = usePermission("ACCOUNTS", "view");
+  const canExport = usePermission("DEALS", "export");
+  const exportDialog = useExportDialog();
+  const exportConfig = useDealsExportConfig();
   const stageOptions = useListStageOptionsQuery();
   const stages = stageOptions.data ?? [];
 
-  const urlSearch = (searchParams.get("q") ?? "").slice(0, MAX_SEARCH);
+  const urlSearch = (searchParams.get("q") ?? "").slice(0, DEAL_MAX_SEARCH);
   // The query uses committed values; the filter panel uses the latest ones, so ticks show at once.
   const filters = readDealFilters(searchParams, canFilterByCompany);
   const filterValues = readDealFilters(latestParams, canFilterByCompany);
-  const sortParam = searchParams.get("sort");
-  const sort: DealSort = isSort(sortParam) ? sortParam : "-createdAt";
+  const sort = parseDealSort(searchParams.get("sort"));
   const pageSize = parseSize(searchParams.get("size"));
   const page = parsePage(searchParams.get("page"));
 
@@ -150,7 +144,7 @@ export function DealsManagement() {
 
   const [searchText, setSearchText] = useState(urlSearch);
   const debouncedSearch = useDebouncedValue(
-    searchText.trim().slice(0, MAX_SEARCH),
+    searchText.trim().slice(0, DEAL_MAX_SEARCH),
     300,
   );
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -202,7 +196,7 @@ export function DealsManagement() {
   // Push the debounced search into the URL.
   useEffect(() => {
     // Only once the debounce has caught up with the box (not a stale value after re-show).
-    if (debouncedSearch !== searchText.trim().slice(0, MAX_SEARCH)) return;
+    if (debouncedSearch !== searchText.trim().slice(0, DEAL_MAX_SEARCH)) return;
     if (debouncedSearch !== urlSearch)
       setParams({ q: debouncedSearch || null });
     // Only react to the typed value, not to URL changes made elsewhere.
@@ -213,10 +207,7 @@ export function DealsManagement() {
   const params: ListDealsParams = {
     page,
     limit: pageSize,
-    search: urlSearch || undefined,
-    ...apiFilters,
-    archived: filters.archived || undefined,
-    sort,
+    ...dealListApiParams(filters, urlSearch, sort),
   };
 
   const { data, currentData, isLoading, isError, isFetching, refetch } =
@@ -232,9 +223,13 @@ export function DealsManagement() {
       sort,
     },
   });
+  // With the Export right every row can be ticked; Reassign then acts only on the rows that allow it.
   const selectable =
-    currentData?.items.filter((row) => row.actions.reassign) ?? [];
+    (canExport
+      ? currentData?.items
+      : currentData?.items.filter((row) => row.actions.reassign)) ?? [];
   const selection = useRowSelection(selectable, JSON.stringify(params));
+  const reassignable = selection.selected.filter((row) => row.actions.reassign);
 
   // A page past the end (archived the last row, or ?page=9): go to the last valid page.
   const pastEnd = Boolean(
@@ -347,9 +342,12 @@ export function DealsManagement() {
             <SelectionBar
               count={selection.count}
               onClear={selection.clear}
+              reassignable={reassignable.length}
               onChangeOwner={() =>
-                reassignDialog.show(ownerSnapshot("DEALS", reassignRows(selection.selected)))
+                reassignDialog.show(ownerSnapshot("DEALS", reassignRows(reassignable)))
               }
+              onExport={() => exportDialog.show("selected")}
+              exportModule="DEALS"
             />
           ) : (
             <ListToolbar
@@ -396,6 +394,13 @@ export function DealsManagement() {
                   onToggle={columns.setVisible}
                   onReset={columns.reset}
                   isDefault={columns.isDefault}
+                />
+              )}
+              {layout === "board" ? null : (
+                <ExportButton
+                  module="DEALS"
+                  disabled={!data || data.total === 0}
+                  onClick={() => exportDialog.show()}
                 />
               )}
             </ListToolbar>
@@ -593,7 +598,7 @@ export function DealsManagement() {
         selection={selection}
         sort={sort}
         onSort={(next) =>
-          setParams({ sort: next === "-createdAt" ? null : next })
+          setParams({ sort: next === DEAL_DEFAULT_SORT ? null : next })
         }
         {...rowHandlers}
         isVisible={columns.isVisible}
@@ -619,6 +624,14 @@ export function DealsManagement() {
         onCreated={(created: DealDetail) => router.push(`/deals/${created.id}`)}
       />
       <ReassignDialog dialog={reassignDialog} onMoved={selection.clear} />
+      <ExportDialog
+        config={exportConfig}
+        open={exportDialog.open}
+        onOpenChange={exportDialog.onOpenChange}
+        pageParams={searchParams}
+        selectedIds={selection.selected.map((row) => row.id)}
+        initialRows={exportDialog.rows}
+      />
       <LoseDealDialog
         open={loseDialog.open}
         session={loseDialog.session}

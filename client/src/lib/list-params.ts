@@ -104,3 +104,12 @@ export function listFieldHandlers(
     onClear: () => setParams({ [key]: null }),
   };
 }
+
+/** The value when it is one of `allowed`, else `fallback`: a sort read from the URL. */
+export function parseSortValue<T extends string>(
+  allowed: readonly T[],
+  value: string | null,
+  fallback: T,
+): T {
+  return allowed.find((s) => s === value) ?? fallback;
+}

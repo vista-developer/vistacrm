@@ -1,4 +1,6 @@
 import { baseApi } from "@/store/api/baseApi";
+import { exportCountQuery, exportFileQuery } from "@/store/api/exportEndpoints";
+import type { ExportCount, ExportCountParams, ExportParams, ExportedFile } from "@/types";
 import type {
   AccountDetail,
   AccountDuplicates,
@@ -27,6 +29,15 @@ const TAG_OPTIONS = { type: "Tag", id: "OPTIONS" } as const;
 
 export const accountsApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
+    exportAccountsCount: builder.query<ExportCount, ExportCountParams<ListAccountsParams>>({
+      query: exportCountQuery<ListAccountsParams>("/accounts/export/count"),
+      providesTags: [{ type: "Account", id: "LIST" }],
+      keepUnusedDataFor: 0,
+    }),
+    exportAccounts: builder.mutation<ExportedFile, ExportParams<ListAccountsParams>>({
+      query: exportFileQuery<ListAccountsParams>("/accounts/export"),
+      invalidatesTags: ["AuditLog"],
+    }),
     listAccounts: builder.query<
       Paginated<AccountSummary>,
       ListAccountsParams | void

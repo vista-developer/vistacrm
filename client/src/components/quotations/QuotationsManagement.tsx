@@ -10,14 +10,21 @@ import {
   ListPagination,
   PAGE_SIZE_OPTIONS,
 } from "@/components/common/ListPagination";
+import { ExportButton } from "@/components/common/ExportButton";
+import { ExportDialog } from "@/components/common/ExportDialog";
 import { ListToolbar } from "@/components/common/ListToolbar";
+import { useQuotationsExportConfig } from "@/components/quotations/quotation-export";
+import { useExportDialog } from "@/hooks/useExportDialog";
 import { ListPageLayout } from "@/components/layout/ListPageLayout";
 import {
   QuotationFilterChips,
   QuotationFilterPanel,
   countActiveQuotationFilters,
-  quotationFilterApiParams,
   readQuotationFilters,
+  QUOTATION_MAX_SEARCH,
+  QUOTATION_DEFAULT_SORT,
+  parseQuotationSort,
+  quotationListApiParams,
 } from "@/components/quotations/QuotationFilters";
 import { QuotationTable } from "@/components/quotations/QuotationTable";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
@@ -25,29 +32,13 @@ import { useSelectedFilterNames } from "@/hooks/useSelectedFilterNames";
 import { parsePage, useUrlQuery } from "@/hooks/useUrlQuery";
 import { useGetMeQuery } from "@/store/api/authApi";
 import { useListQuotationsQuery } from "@/store/api/quotationsApi";
-import type { ListQuotationsParams, QuotationSort } from "@/types";
+import type { ListQuotationsParams } from "@/types";
 
 const DEFAULT_PAGE_SIZE = 25;
-const DEFAULT_SORT: QuotationSort = "-createdAt";
-const SORTS: QuotationSort[] = [
-  "number",
-  "-number",
-  "createdAt",
-  "-createdAt",
-  "validUntil",
-  "-validUntil",
-  "sentAt",
-  "-sentAt",
-];
-const MAX_SEARCH = 100;
 
 function parseSize(value: string | null): number {
   const n = Number(value);
   return PAGE_SIZE_OPTIONS.some((o) => o === n) ? n : DEFAULT_PAGE_SIZE;
-}
-
-function isSort(value: string | null): value is QuotationSort {
-  return SORTS.some((s) => s === value);
 }
 
 const CLEAR_FILTERS = {
@@ -61,23 +52,24 @@ const CLEAR_FILTERS = {
 export function QuotationsManagement() {
   const { searchParams, latestParams, setParams } = useUrlQuery();
   const { data: me } = useGetMeQuery();
+  const exportDialog = useExportDialog();
+  const exportConfig = useQuotationsExportConfig();
 
   const scope = me?.isSuperAdmin ? "COMPANY" : me?.permissions.QUOTATIONS?.scope;
   const showOwnerFilter = scope !== undefined && scope !== "OWN";
   const myId = me?.user.id;
 
-  const urlSearch = (searchParams.get("q") ?? "").slice(0, MAX_SEARCH);
+  const urlSearch = (searchParams.get("q") ?? "").slice(0, QUOTATION_MAX_SEARCH);
   // The query uses committed values; the filter panel uses the latest ones, so ticks show at once.
   const filters = readQuotationFilters(searchParams, showOwnerFilter);
   const filterValues = readQuotationFilters(latestParams, showOwnerFilter);
-  const sortParam = searchParams.get("sort");
-  const sort: QuotationSort = isSort(sortParam) ? sortParam : DEFAULT_SORT;
+  const sort = parseQuotationSort(searchParams.get("sort"));
   const pageSize = parseSize(searchParams.get("size"));
   const page = parsePage(searchParams.get("page"));
 
   const [searchText, setSearchText] = useState(urlSearch);
   const debouncedSearch = useDebouncedValue(
-    searchText.trim().slice(0, MAX_SEARCH),
+    searchText.trim().slice(0, QUOTATION_MAX_SEARCH),
     300,
   );
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -94,7 +86,7 @@ export function QuotationsManagement() {
 
   // Push the debounced search into the URL.
   useEffect(() => {
-    if (debouncedSearch !== searchText.trim().slice(0, MAX_SEARCH)) return;
+    if (debouncedSearch !== searchText.trim().slice(0, QUOTATION_MAX_SEARCH)) return;
     if (debouncedSearch !== urlSearch) setParams({ q: debouncedSearch || null });
     // Only react to the typed value, not to URL changes made elsewhere.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -103,9 +95,7 @@ export function QuotationsManagement() {
   const params: ListQuotationsParams = {
     page,
     limit: pageSize,
-    search: urlSearch || undefined,
-    ...quotationFilterApiParams(filters),
-    sort,
+    ...quotationListApiParams(filters, urlSearch, sort),
   };
   const { data, currentData, isLoading, isError, isFetching, refetch } =
     useListQuotationsQuery(params);
@@ -155,6 +145,11 @@ export function QuotationsManagement() {
           >
             <FilterPanelTrigger
               activeCount={countActiveQuotationFilters(filterValues)}
+            />
+            <ExportButton
+              module="QUOTATIONS"
+              disabled={!data || data.total === 0}
+              onClick={() => exportDialog.show()}
             />
           </ListToolbar>
         </div>
@@ -276,7 +271,7 @@ export function QuotationsManagement() {
           quotations={data.items}
           sort={sort}
           onSort={(next) =>
-            setParams({ sort: next === DEFAULT_SORT ? null : next })
+            setParams({ sort: next === QUOTATION_DEFAULT_SORT ? null : next })
           }
         />
       </>
@@ -288,6 +283,12 @@ export function QuotationsManagement() {
   return (
     <ListPageLayout toolbar={toolbar} footer={footer} stickyToolbar>
       {content}
+      <ExportDialog
+        config={exportConfig}
+        open={exportDialog.open}
+        onOpenChange={exportDialog.onOpenChange}
+        pageParams={searchParams}
+      />
     </ListPageLayout>
   );
 }

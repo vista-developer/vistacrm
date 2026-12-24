@@ -195,35 +195,24 @@ export function FollowUpFilterChips({
   );
 }
 
-export function FollowUpFilterPanel({
+/** The filter fields without the panel around them: the list's panel and the export dialog both draw these. */
+export function FollowUpFilterFields({
   values,
   names,
   showAssigneeFilter,
   myId,
-  total,
-  isUpdating,
   setParams,
-  onClearAll,
 }: {
   values: FollowUpFilterValues;
   names: FilterNames;
   /** Only when the person's scope is wider than their own follow-ups. */
   showAssigneeFilter: boolean;
   myId: string | undefined;
-  total: number | undefined;
-  isUpdating: boolean;
   setParams: SetParams;
-  onClearAll: () => void;
 }) {
   const fields = useFieldHandlers(setParams, names);
   return (
-    <FilterPanel
-      activeCount={countActiveFilters(values)}
-      total={total}
-      isUpdating={isUpdating}
-      noun={NOUN}
-      onClearAll={onClearAll}
-    >
+    <>
       <FilterSelect
         label="Show"
         options={VIEW_OPTIONS}
@@ -258,6 +247,75 @@ export function FollowUpFilterPanel({
           onClear={fields.assignee.onClear}
         />
       ) : null}
+    </>
+  );
+}
+
+export function FollowUpFilterPanel({
+  values,
+  names,
+  showAssigneeFilter,
+  myId,
+  total,
+  isUpdating,
+  setParams,
+  onClearAll,
+}: {
+  values: FollowUpFilterValues;
+  names: FilterNames;
+  /** Only when the person's scope is wider than their own follow-ups. */
+  showAssigneeFilter: boolean;
+  myId: string | undefined;
+  total: number | undefined;
+  isUpdating: boolean;
+  setParams: SetParams;
+  onClearAll: () => void;
+}) {
+  return (
+    <FilterPanel
+      activeCount={countActiveFilters(values)}
+      total={total}
+      isUpdating={isUpdating}
+      noun={NOUN}
+      onClearAll={onClearAll}
+    >
+      <FollowUpFilterFields
+        values={values}
+        names={names}
+        showAssigneeFilter={showAssigneeFilter}
+        myId={myId}
+        setParams={setParams}
+      />
     </FilterPanel>
   );
+}
+import type { FollowUpSort, ListFollowUpsParams } from "@/types";
+
+const SORTS_OPEN: FollowUpSort[] = ["dueAt", "-dueAt"];
+const SORTS_DONE: FollowUpSort[] = ["closedAt", "-closedAt"];
+/** The longest search text the list and its export take. */
+export const FOLLOW_UP_MAX_SEARCH = 120;
+
+/** Open follow-ups sort by due time, finished ones by when they were closed. */
+export function defaultFollowUpSort(view: FollowUpView): FollowUpSort {
+  return view === "DONE" ? "-closedAt" : "dueAt";
+}
+
+/** The sort in the URL, or the view's default when it is missing or does not fit the view. */
+export function parseFollowUpSort(value: string | null, view: FollowUpView): FollowUpSort {
+  const allowed = view === "DONE" ? SORTS_DONE : SORTS_OPEN;
+  return allowed.find((s) => s === value) ?? defaultFollowUpSort(view);
+}
+
+/** The one place the list's query is made from its filters: the page and the export both call it. */
+export function followUpListApiParams(
+  filters: FollowUpFilterValues,
+  search: string,
+  sort: string | null,
+): Omit<ListFollowUpsParams, "page" | "limit"> {
+  return {
+    search: search || undefined,
+    ...followUpFilterApiParams(filters),
+    sort: parseFollowUpSort(sort, filters.view),
+  };
 }

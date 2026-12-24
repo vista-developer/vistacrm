@@ -23,9 +23,12 @@ import {
   ContactFilterChips,
   ContactFilterPanel,
   NO_COMPANY,
-  contactFilterApiParams,
   countActiveFilters,
   readContactFilters,
+  CONTACT_MAX_SEARCH,
+  CONTACT_DEFAULT_SORT,
+  parseContactSort,
+  contactListApiParams,
 } from "@/components/contacts/ContactFilters";
 import {
   CONTACT_COLUMNS,
@@ -36,7 +39,11 @@ import { useColumnVisibility } from "@/hooks/useColumnVisibility";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { ReassignDialog } from "@/components/ownership/ReassignDialog";
 import { ownerSnapshot, type ReassignSnapshot } from "@/lib/ownership";
+import { ExportButton } from "@/components/common/ExportButton";
+import { ExportDialog } from "@/components/common/ExportDialog";
 import { SelectionBar } from "@/components/common/SelectionBar";
+import { useContactsExportConfig } from "@/components/contacts/contact-export";
+import { useExportDialog } from "@/hooks/useExportDialog";
 import { useRowSelection } from "@/hooks/useRowSelection";
 import { useExitableDialog } from "@/hooks/useExitableDialog";
 import { usePermission } from "@/hooks/usePermission";
@@ -47,29 +54,15 @@ import { useGetMeQuery } from "@/store/api/authApi";
 import { useListContactsQuery } from "@/store/api/contactsApi";
 import type {
   ContactDetail,
-  ContactSort,
   ContactSummary,
   ListContactsParams,
 } from "@/types";
 
 const DEFAULT_PAGE_SIZE = 25;
-const SORTS: ContactSort[] = [
-  "name",
-  "-name",
-  "updatedAt",
-  "-updatedAt",
-  "createdAt",
-  "-createdAt",
-];
 
 function parseSize(value: string | null): number {
   const n = Number(value);
   return PAGE_SIZE_OPTIONS.some((o) => o === n) ? n : DEFAULT_PAGE_SIZE;
-}
-const MAX_SEARCH = 120;
-
-function isSort(value: string | null): value is ContactSort {
-  return SORTS.some((s) => s === value);
 }
 
 export function ContactsManagement() {
@@ -78,19 +71,21 @@ export function ContactsManagement() {
   const { data: me } = useGetMeQuery();
   const { unarchive } = useUnarchiveContact();
   const canViewAccounts = usePermission("ACCOUNTS", "view");
+  const canExport = usePermission("CONTACTS", "export");
+  const exportDialog = useExportDialog();
+  const exportConfig = useContactsExportConfig();
 
-  const urlSearch = (searchParams.get("q") ?? "").slice(0, MAX_SEARCH);
+  const urlSearch = (searchParams.get("q") ?? "").slice(0, CONTACT_MAX_SEARCH);
   // The query uses committed values; the filter panel uses the latest ones, so ticks show at once.
   const filters = readContactFilters(searchParams, canViewAccounts);
   const filterValues = readContactFilters(latestParams, canViewAccounts);
-  const sortParam = searchParams.get("sort");
-  const sort: ContactSort = isSort(sortParam) ? sortParam : "name";
+  const sort = parseContactSort(searchParams.get("sort"));
   const pageSize = parseSize(searchParams.get("size"));
   const page = parsePage(searchParams.get("page"));
 
   const [searchText, setSearchText] = useState(urlSearch);
   const debouncedSearch = useDebouncedValue(
-    searchText.trim().slice(0, MAX_SEARCH),
+    searchText.trim().slice(0, CONTACT_MAX_SEARCH),
     300,
   );
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -129,7 +124,7 @@ export function ContactsManagement() {
   // Push the debounced search into the URL.
   useEffect(() => {
     // Only once the debounce has caught up with the box (not a stale value after re-show).
-    if (debouncedSearch !== searchText.trim().slice(0, MAX_SEARCH)) return;
+    if (debouncedSearch !== searchText.trim().slice(0, CONTACT_MAX_SEARCH)) return;
     if (debouncedSearch !== urlSearch)
       setParams({ q: debouncedSearch || null });
     // Only react to the typed value, not to URL changes made elsewhere.
@@ -139,17 +134,18 @@ export function ContactsManagement() {
   const params: ListContactsParams = {
     page,
     limit: pageSize,
-    search: urlSearch || undefined,
-    ...contactFilterApiParams(filters),
-    archived: filters.archived || undefined,
-    sort,
+    ...contactListApiParams(filters, urlSearch, sort),
   };
 
   const { data, currentData, isLoading, isError, isFetching, refetch } =
     useListContactsQuery(params);
+  // With the Export right every row can be ticked; Reassign then acts only on the rows that allow it.
   const selectable =
-    currentData?.items.filter((row) => row.actions.reassign) ?? [];
+    (canExport
+      ? currentData?.items
+      : currentData?.items.filter((row) => row.actions.reassign)) ?? [];
   const selection = useRowSelection(selectable, JSON.stringify(params));
+  const reassignRows = selection.selected.filter((row) => row.actions.reassign);
 
   // A page past the end (archived the last row, or ?page=9): go to the last valid page.
   const pastEnd = Boolean(
@@ -197,11 +193,12 @@ export function ContactsManagement() {
             <SelectionBar
               count={selection.count}
               onClear={selection.clear}
+              reassignable={reassignRows.length}
               onChangeOwner={() =>
-                reassignDialog.show(
-                  ownerSnapshot("CONTACTS", selection.selected),
-                )
+                reassignDialog.show(ownerSnapshot("CONTACTS", reassignRows))
               }
+              onExport={() => exportDialog.show("selected")}
+              exportModule="CONTACTS"
             />
           ) : (
             <ListToolbar
@@ -242,6 +239,11 @@ export function ContactsManagement() {
                 onToggle={columns.setVisible}
                 onReset={columns.reset}
                 isDefault={columns.isDefault}
+              />
+              <ExportButton
+                module="CONTACTS"
+                disabled={!data || data.total === 0}
+                onClick={() => exportDialog.show()}
               />
             </ListToolbar>
           )}
@@ -361,7 +363,7 @@ export function ContactsManagement() {
             }
             sort={sort}
             onSort={(next) =>
-              setParams({ sort: next === "name" ? null : next })
+              setParams({ sort: next === CONTACT_DEFAULT_SORT ? null : next })
             }
             onEdit={(contact) => formDialog.show({ contactId: contact.id })}
             onArchive={(contact) => archiveDialog.show(contact)}
@@ -383,6 +385,14 @@ export function ContactsManagement() {
         }
       />
       <ReassignDialog dialog={reassignDialog} onMoved={selection.clear} />
+      <ExportDialog
+        config={exportConfig}
+        open={exportDialog.open}
+        onOpenChange={exportDialog.onOpenChange}
+        pageParams={searchParams}
+        selectedIds={selection.selected.map((row) => row.id)}
+        initialRows={exportDialog.rows}
+      />
       <ArchiveContactDialog
         open={archiveDialog.open}
         contact={archiveDialog.value}

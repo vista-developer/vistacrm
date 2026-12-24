@@ -20,32 +20,32 @@ import {
   listFilterChips,
   type FilterChip,
 } from "@/components/common/ActiveFilterChips";
-import {
-  DateRangeFilter,
-  dateRangeText,
-  readDateRange,
-} from "@/components/common/DateRangeFilter";
+import { dateRangeText } from "@/components/common/DateRangeFilter";
 import { FilterPanel, FilterPanelTrigger } from "@/components/common/FilterPanel";
 import { ListPagination, PAGE_SIZE_OPTIONS } from "@/components/common/ListPagination";
+import { ExportButton } from "@/components/common/ExportButton";
+import { ExportDialog } from "@/components/common/ExportDialog";
 import { ListToolbar } from "@/components/common/ListToolbar";
+import { useTaxInvoicesExportConfig } from "@/components/billing/billing-export";
+import { useExportDialog } from "@/hooks/useExportDialog";
 import { MoneyValue } from "@/components/common/MoneyValue";
-import { MultiFilterSelect } from "@/components/common/MultiFilterSelect";
-import { OwnerFilterSelect } from "@/components/common/OwnerFilterSelect";
 import {
   TABLE_EDGE_END as EDGE_END,
   TABLE_EDGE_START as EDGE_START,
   TABLE_HEAD as HEAD,
 } from "@/components/common/SortHead";
+import { isCurrency } from "@/components/billing/PaymentFilters";
+import {
+  TaxInvoiceFilterFields,
+  countTaxInvoiceFilters,
+  readTaxInvoiceFilters,
+  taxInvoiceApiParams,
+} from "@/components/billing/TaxInvoiceFilters";
 import { ListPageLayout } from "@/components/layout/ListPageLayout";
 import { useSelectedFilterNames } from "@/hooks/useSelectedFilterNames";
 import { parsePage, useUrlQuery } from "@/hooks/useUrlQuery";
 import { shortDay } from "@/lib/engagements";
-import {
-  isUuid,
-  joinListParam,
-  listFieldHandlers,
-  parseListParam,
-} from "@/lib/list-params";
+import { isUuid, listFieldHandlers } from "@/lib/list-params";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { useGetMeQuery } from "@/store/api/authApi";
@@ -53,7 +53,6 @@ import {
   useGetTaxInvoicesSummaryQuery,
   useListTaxInvoicesQuery,
 } from "@/store/api/billingApi";
-import { useListCurrencyOptionsQuery } from "@/store/api/settingsApi";
 import type { PermissionScope, TaxInvoiceListRow } from "@/types";
 
 const DEFAULT_PAGE_SIZE = 25;
@@ -70,8 +69,6 @@ function narrower(
   return SCOPE_RANK[a] <= SCOPE_RANK[b] ? a : b;
 }
 
-const isCurrency = (value: string) => /^[A-Z]{3}$/.test(value);
-
 function parseSize(value: string | null): number {
   const n = Number(value);
   return PAGE_SIZE_OPTIONS.some((o) => o === n) ? n : DEFAULT_PAGE_SIZE;
@@ -87,6 +84,8 @@ export function TaxInvoicesManagement() {
   const router = useRouter();
   const { searchParams, latestParams, setParams } = useUrlQuery();
   const { data: me } = useGetMeQuery();
+  const exportDialog = useExportDialog();
+  const exportConfig = useTaxInvoicesExportConfig();
 
   // The list's real reach is the narrower of the Billing and Deals scopes.
   const scope = me?.isSuperAdmin
@@ -95,26 +94,15 @@ export function TaxInvoicesManagement() {
   const showOwnerFilter = scope !== undefined && scope !== "OWN";
   const myId = me?.user.id;
 
-  const read = (params: URLSearchParams) => ({
-    issued: readDateRange(params.get("issued")),
-    currencies: parseListParam(params.get("currency"), isCurrency),
-    owners: showOwnerFilter ? parseListParam(params.get("owner"), isUuid) : [],
-    companies: parseListParam(params.get("company"), isUuid),
-  });
+  const read = (params: URLSearchParams) =>
+    readTaxInvoiceFilters(params, showOwnerFilter);
   const filters = read(searchParams);
   const filterValues = read(latestParams);
   const pageSize = parseSize(searchParams.get("size"));
   const page = parsePage(searchParams.get("page"));
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const currencyOptions = useListCurrencyOptionsQuery();
 
-  const params = {
-    issuedFrom: filters.issued.from || undefined,
-    issuedTo: filters.issued.to || undefined,
-    currencies: joinListParam(filters.currencies),
-    ownerIds: joinListParam(filters.owners),
-    accountIds: joinListParam(filters.companies),
-  };
+  const params = taxInvoiceApiParams(filters);
   const { data, currentData, isLoading, isError, isFetching, refetch } =
     useListTaxInvoicesQuery({ ...params, page, limit: pageSize });
   const summary = useGetTaxInvoicesSummaryQuery(params);
@@ -138,11 +126,7 @@ export function TaxInvoicesManagement() {
     }),
   };
 
-  const count =
-    (filterValues.issued.from || filterValues.issued.to ? 1 : 0) +
-    (filterValues.currencies.length > 0 ? 1 : 0) +
-    (filterValues.owners.length > 0 ? 1 : 0) +
-    (filterValues.companies.length > 0 ? 1 : 0);
+  const count = countTaxInvoiceFilters(filterValues);
   const clearFilters = () => setParams({ ...CLEAR_FILTERS, page: null });
   // A company is chosen from a report's link, not from a picker here, so its chip names it from
   // the rows when it can and otherwise says how many companies are chosen.
@@ -196,6 +180,11 @@ export function TaxInvoicesManagement() {
             isRefreshing={isFetching}
           >
             <FilterPanelTrigger activeCount={count} />
+            <ExportButton
+              module="BILLING"
+              disabled={!data || data.total === 0}
+              onClick={() => exportDialog.show()}
+            />
           </ListToolbar>
         </div>
         <FilterPanel
@@ -205,37 +194,13 @@ export function TaxInvoicesManagement() {
           noun={NOUN}
           onClearAll={clearFilters}
         >
-          <DateRangeFilter
-            title="Issued between"
-            verb="Issued"
-            param="issued"
-            from={filterValues.issued.from}
-            to={filterValues.issued.to}
+          <TaxInvoiceFilterFields
+            values={filterValues}
+            names={names}
+            showOwnerFilter={showOwnerFilter}
+            myId={myId}
             setParams={setParams}
           />
-          <MultiFilterSelect
-            label="Currency"
-            allLabel="All currencies"
-            options={(currencyOptions.data?.active ?? []).map((code) => ({
-              value: code,
-              label: code,
-            }))}
-            selected={filterValues.currencies}
-            nameOf={(v) => v}
-            onToggle={fields.currency.onToggle}
-            onClear={fields.currency.onClear}
-          />
-          {showOwnerFilter ? (
-            <OwnerFilterSelect
-              module="BILLING"
-              label="Deal owner"
-              selected={filterValues.owners}
-              myId={myId}
-              nameOf={names.ownerName}
-              onToggle={fields.owner.onToggle}
-              onClear={fields.owner.onClear}
-            />
-          ) : null}
         </FilterPanel>
       </Collapsible>
       {filtersOpen ? null : (
@@ -427,6 +392,12 @@ export function TaxInvoicesManagement() {
     <ListPageLayout toolbar={toolbar} footer={footer} stickyToolbar>
       {strip}
       {content}
+      <ExportDialog
+        config={exportConfig}
+        open={exportDialog.open}
+        onOpenChange={exportDialog.onOpenChange}
+        pageParams={searchParams}
+      />
     </ListPageLayout>
   );
 }

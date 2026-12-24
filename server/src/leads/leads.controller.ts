@@ -9,13 +9,19 @@ import {
   Patch,
   Post,
   Query,
+  Res,
+  StreamableFile,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { EmptyBodyDto } from '../auth/dto/empty-body.dto';
+import type { ExportCount } from '../common/export/export-columns';
+import { sendExportFile } from '../common/export/export-response';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { RequirePermission } from '../common/decorators/require-permission.decorator';
 import type { AuthUser } from '../common/types/auth-user';
 import { PermissionModule } from '../generated/prisma/client';
 import { CheckLeadDuplicatesDto } from './dto/check-lead-duplicates.dto';
+import { ExportLeadsDto } from './dto/export-leads.dto';
 import { CreateLeadDto, UpdateLeadDto } from './dto/lead-fields.dto';
 import { ListLeadsDto } from './dto/list-leads.dto';
 import { LeadsService } from './leads.service';
@@ -37,6 +43,26 @@ export class LeadsController {
     @Query() query: ListLeadsDto,
   ): Promise<Paginated<LeadListItem>> {
     return this.leads.list(user, query);
+  }
+
+  // Declared before ':id' so "export" is never read as an id.
+  @Get('export/count')
+  @RequirePermission(PermissionModule.LEADS, 'export')
+  exportCount(
+    @CurrentUser() user: AuthUser,
+    @Query() query: ExportLeadsDto,
+  ): Promise<ExportCount> {
+    return this.leads.exportCount(user, query);
+  }
+
+  @Get('export')
+  @RequirePermission(PermissionModule.LEADS, 'export')
+  async exportFile(
+    @CurrentUser() user: AuthUser,
+    @Query() query: ExportLeadsDto,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<StreamableFile> {
+    return sendExportFile(await this.leads.exportFile(user, query), response);
   }
 
   // Declared before ':id' so "duplicates" is never read as an id.

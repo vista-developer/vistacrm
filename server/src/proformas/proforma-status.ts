@@ -9,15 +9,13 @@ import type {
   ProformaStatus,
 } from '../generated/prisma/client';
 
-export const PROFORMA_STATES = [
-  'DRAFT',
-  'DUE',
-  'OVERDUE',
-  'PROCESSING',
-  'PAID',
-  'CANCELLED',
-] as const;
-export type ProformaState = (typeof PROFORMA_STATES)[number];
+import {
+  PROFORMA_STATES,
+  type ProformaState,
+} from '../common/types/proforma-state';
+
+export { PROFORMA_STATES };
+export type { ProformaState };
 
 export const MSG_DEAL_ARCHIVED = 'Unarchive the deal first';
 export const MSG_DEAL_LOST = 'This deal is lost';

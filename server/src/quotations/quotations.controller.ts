@@ -16,6 +16,9 @@ import {
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
+import type { ExportCount } from '../common/export/export-columns';
+import { sendExportFile } from '../common/export/export-response';
+import { ExportQuotationsDto } from './dto/export-quotations.dto';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { EmptyBodyDto } from '../auth/dto/empty-body.dto';
@@ -73,6 +76,29 @@ export class QuotationsController {
     @Query() query: ListQuotationsDto,
   ): Promise<Paginated<QuotationListItem>> {
     return this.quotations.list(user, query);
+  }
+
+  // Declared before ':id' so "export" is never read as an id.
+  @Get('quotations/export/count')
+  @RequirePermission(PermissionModule.QUOTATIONS, 'export')
+  exportCount(
+    @CurrentUser() user: AuthUser,
+    @Query() query: ExportQuotationsDto,
+  ): Promise<ExportCount> {
+    return this.quotations.exportCount(user, query);
+  }
+
+  @Get('quotations/export')
+  @RequirePermission(PermissionModule.QUOTATIONS, 'export')
+  async exportFile(
+    @CurrentUser() user: AuthUser,
+    @Query() query: ExportQuotationsDto,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<StreamableFile> {
+    return sendExportFile(
+      await this.quotations.exportFile(user, query),
+      response,
+    );
   }
 
   @Post('quotations/preview-totals')

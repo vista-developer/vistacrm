@@ -637,7 +637,36 @@ export type AuditPayloads = FileAuditPayloads & {
       deals: number;
     };
   };
+  'dataexport.downloaded': { after: ExportAuditValues };
 };
+
+/** What one export leaves in the log: names and counts, never values (plan 27, B2.6). */
+export type ExportAuditValues = {
+  list: ExportListName;
+  format: 'CSV' | 'XLSX';
+  rows: number;
+  columns: string[];
+  filters: string[];
+  selection: number | null;
+  table?: string;
+};
+
+export type ExportListName =
+  | 'LEADS'
+  | 'ACCOUNTS'
+  | 'CONTACTS'
+  | 'DEALS'
+  | 'QUOTATIONS'
+  | 'PROFORMAS'
+  | 'BILLING_CYCLES'
+  | 'PAYMENTS'
+  | 'TAX_INVOICES'
+  | 'CLIENTS'
+  | 'SERVICE_WORK'
+  | 'FOLLOW_UPS'
+  | 'REPORT_SALES'
+  | 'REPORT_MONEY'
+  | 'REPORT_SERVICE_WORK';
 
 export type AuditAction = keyof AuditPayloads;
 
@@ -807,6 +836,7 @@ export const ACTION_ENTITY: Record<AuditAction, AuditEntity> = {
   'tag.updated': AuditEntity.TAG,
   'tag.merged': AuditEntity.TAG,
   'tag.deleted': AuditEntity.TAG,
+  'dataexport.downloaded': AuditEntity.DATA_EXPORT,
 };
 
 const REMINDER_RULE_FIELDS: readonly string[] = [
@@ -1018,6 +1048,15 @@ export const AUDIT_FIELD_ALLOW_LIST: Partial<
   'quotation.sent': ['byEmail', 'contactIds', 'resend', 'total', 'vatRate'],
   'quotation.accepted': ['note', 'via'],
   'quotation.rejected': ['note'],
+  'dataexport.downloaded': [
+    'list',
+    'format',
+    'rows',
+    'columns',
+    'filters',
+    'selection',
+    'table',
+  ],
   'quotation.signed_copy_added': ['kind', 'replaced'],
   'quotation.payment_switched': ['allowPayment'],
   'quotation.payment_received': [

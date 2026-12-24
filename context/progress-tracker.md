@@ -36,6 +36,70 @@ Newest entries first. Each entry: date, what changed, validation performed (test
 - Validation: tests run, typecheck/lint/build results, manual checks. State explicitly what was NOT verified.
 ```
 
+## 2026-12-24 - Feature 27: Export, Part B (not committed)
+
+- Built Part B of feature 27 (plan `context/plans/27-search-import-export-audit.md`, section B2): CSV and Excel export of 12 lists and of the three report tables. Parts C (import) and D (audit log viewer) are not built. Feature 27 stays `[~]`. Nothing of feature 27 is committed.
+- Migration `20261228090000_add_data_export_audit_entity` adds `AuditEntity.DATA_EXPORT`. It was hand-written and applied with `migrate deploy`, because `migrate dev` shows the known deferred `QuotationLink.allowPayment` drift, still the only diff.
+- Server: `exceljs` ^4.4.0 and `csv-writer` added. `server/src/common/export/*` holds the formula guard, columns and `resolveColumns`, cell writing, the XLSX writer (frozen header, autofilter, column widths, number and date formats, enum validation lists on a veryHidden Lists sheet, About sheet), and the export file builder, response headers and options (including `ExportIdsRefused`). `companyWallClock` added. Scope-aware name lookups added to the Users, Tags, Pipelines, Accounts and Catalog services for the About sheet.
+- Server routes: `GET /<list>/export` and `GET /<list>/export/count` for leads, accounts, contacts, deals, quotations, proformas, billing-cycles, payments, tax-invoices, clients (ACCOUNTS), service-cycles (CLIENT_SERVICES) and follow-ups (TASKS). Reports: `GET /reports/{sales,money,service-work}/export[/count]?table=...` (REPORTS export, same narrowing as the report page). Each list needs its Export right and its View right.
+- Client: `ExportButton` in each list toolbar; `ExportDialog` (Excel by default or CSV; all matching rows or only the ticked rows; editable filters pre-filled; column checklist with All, None and Defaults; live debounced count; 10,000-row cap message; full screen on phones); `ExportColumnChecklist`; `ReportTableDownload` on the report tables; SelectionBar `onExport` and row ticking on Leads, Companies, Contacts and Deals; `useExportDownload`, `useExportDialog`; `client/src/lib/export.ts`, `client/src/lib/file-response.ts`, `client/src/store/api/exportEndpoints.ts`. Ten per-list `*-export.tsx` files sit in the area folders (for example `components/leads/lead-export.tsx`); they were not described in the build report and are not registered in `ui-registry.md`. Each list's `*Filters.tsx` now exports `<X>FilterFields`, `<x>ListApiParams(filters, search, sort)` and its sort list and parser, shared by the page and the export. New `components/billing/PaymentFilters.tsx` and `components/billing/TaxInvoiceFilters.tsx`.
+- Decisions (non-obvious):
+  - One `listWhere` serves both the list and its export, so an export has the same rows as the list. Payments, tax invoices and billing periods include the money-view gate in that `listWhere`.
+  - `ids` (up to 100) are accepted only on Leads, Companies, Contacts and Deals, and are ANDed onto the list filter, so a Sales user with an Admin's lead id gets that id dropped. Other lists answer a plain 400 "These rows cannot be exported one by one". `ids` on payments is a 400.
+  - Each download writes one audit row `dataexport.downloaded` (list, format, row count, column keys, filter key names, selection count; for reports the table only). A `/count` call writes no row.
+  - Default roles: only Super Admin, Admin and Manager have Export. Sales and Service staff do not (Settings can grant it).
+  - The download mutation returns `{url, fileName}`. ExportDialog uses plain `DialogContent` (not `ScrollDialogContent`) so the footer stays pinned.
+  - The SelectionBar label stays "Reassign (k)"; the plan said "Change owner (k)".
+  - The `receivables` export sits on the Receivables ageing panel. "Who owes most" has no export. Report file names have no export-date suffix.
+- Validation (as reported to the orchestrator, 2026-12-24):
+  - Server: `tsc` 0 errors; `eslint` 0; `npm test` 214 suites and 2,700 tests passed.
+  - Client: `tsc` 0 errors; `npm run lint` 0 errors and 0 warnings; `npm run build` OK. `git status` of `components/ui` shows only the untracked `command.tsx` and `kbd.tsx` from Part A.
+  - Scenario on the dev DB, rolled back: 212 checks OK, 0 failed. For each built-in role and all 12 lists, the export count equals the list total; CSV and XLSX rows equal the count; one audit row per download and none per count. Formula guard on a `=HYPERLINK` lead name. XLSX frozen header, autofilter, About and veryHidden Lists sheets. Sales with Export sees only its own rows; an Admin lead id is dropped. Plain 400s for more than 100 ids, a bad column, a bad format, ids on payments, a bad report table and a column from another table. 403 on report exports without REPORTS export; 401 without a token.
+  - Search scenario rerun: 97 OK, 0 failed.
+  - invariant-reviewer, one pass: no blockers. Should-fix (shared list params and sorts) and nits (search limit in the dialog, `safeDecode`, a dead effect, a stale error, the money gate in one `listWhere`, the plain ids message, `resolveColumns` reuse) were all fixed. No re-review was run.
+- Docs follow-up: `context/library-docs.md` is outside the files this docs step may edit, so this exceljs note is recorded here for the orchestrator to add there:
+  - exceljs: stream a `WorkbookWriter` into a PassThrough and collect it into a Buffer (`useStyles` true, `useSharedStrings` false).
+  - Data validation goes through a range on a veryHidden sheet; inline lists break on commas and above 255 characters.
+  - Date cells use UTC fields, so company wall-clock times are shifted first.
+  - In tests, load the file with `new Workbook().xlsx.load(buffer)`.
+- NOT verified:
+  - A browser pass of the export dialog and the downloads (desktop, phone, dark view).
+  - The 10,000-row cap with real volume.
+  - Opening the XLSX and CSV files in Excel by hand.
+  - The reviewer's re-check of the fixes.
+  - `npm run test:db` (not reported).
+  - Any commit: nothing of feature 27 is committed.
+
+## 2026-12-24 - Feature 26 marked done; Feature 27 Part A browser-tested
+
+- Feature 26 (Dashboard & Reports) is marked `[x]` in `context/build-plan.md`. The developer browser-tested it and asked for it to be marked done ("mark 26 as done"). No per-item browser results were reported. Its validation and reviewer results are in the 2026-12-24 Feature 26 entry below and are unchanged.
+- Feature 27 Part A (global search) was browser-tested by the developer on 2026-12-24 ("search works"). It is still not committed. Feature 27 stays `[~]`, because Parts B (export), C (import) and D (audit log viewer) are not done.
+- Files changed in this entry: `context/build-plan.md` (feature 26 status, feature 27 status line), `context/progress-tracker.md` (this entry and Current status). No code changed. `ui-registry.md` was not touched.
+- Validation: none run in this entry. The checks recorded in the Feature 26 and Feature 27 Part A entries stand, as reported by the agents.
+- NOT verified by the orchestrator: a browser pass of feature 26 or 27 by the orchestrator; per-item results of the developer's browser tests; `npm run test:db` for either feature; the reviewer's re-check of the fixes.
+
+## 2026-12-24 - Feature 27: Global Search, Part A (not committed)
+
+- Built Part A of feature 27 (plan `context/plans/27-search-import-export-audit.md`): a global search opened from the header search button or Ctrl/Cmd+K. Parts B (export), C (import) and D (audit log viewer) are not built.
+- Server: new `server/src/search/` (SearchModule, `GET /search`, `@AuthenticatedOnly()`, `q` 2 to 120 characters, `limit` 1 to 10, default 5; ranking in `search-rank.ts`: exact, starts-with, then contains). A group appears for a module only when the reader has that module's View, and each group uses the module's own scope through a new `searchCandidates(user, q, take)` on the leads, accounts, contacts, deals, quotations and proformas services. Shared types in `server/src/common/types/search.ts`; `server/src/common/types/proforma-state.ts` moved to common; search constants in `server/src/common/constants.ts`. Quotation and proforma lists match a company name only when the reader has ACCOUNTS view and the company is in scope (`visibleCompanyNameClause`).
+- Client: new `client/src/components/search/` (GlobalSearchButton, GlobalSearchDialog, SearchResultRow), `client/src/store/api/searchApi.ts`, `client/src/lib/search.ts` (labels, icons, links; "See all" opens the list with `q`), and `SEARCH_MIN_LENGTH`, `SEARCH_MAX_LENGTH` and `SEARCH_DEBOUNCE_MS` in `client/src/lib/constants.ts`. Added by the shadcn CLI, unedited: `client/src/components/ui/command.tsx` and `client/src/components/ui/kbd.tsx`. On phones the dialog is full screen with Close at the bottom and 44 px targets; it shows a skeleton while loading and an error Alert with Retry.
+- Dependencies: `cmdk` ^1.1.1 added (approved in `code-standards.md`). `exceljs` is approved but not installed; it is needed for Part B.
+- Decisions (non-obvious):
+  - A typed local phone such as "050 123 4567" matches stored +971 numbers when at least 9 digits remain after dropping a leading 0.
+  - A company name matches on the quotation and proforma lists only for readers with ACCOUNTS view and an in-scope company (the reviewer's should-fix).
+- Validation (as reported to the orchestrator, 2026-12-24):
+  - Server: `tsc` 0 errors; `eslint` 0 problems; `npm test` 208 suites and 2,500 tests passed.
+  - Client: `tsc` 0 errors; `npm run lint` 0; `npm run build` OK. `git status` of `components/ui` shows only the new `command.tsx` and `kbd.tsx`.
+  - Scenario script on the dev DB, rolled back: 97 checks OK, 0 failed. Every hit opened (200) for its reader; Sales saw only its own leads; Service staff got no lead or deal groups; short `q` gave 400 "Type at least 2 characters"; long `q` gave 400 "Search text is too long"; a bad limit gave 400 "Choose a valid limit"; no token gave 401.
+  - invariant-reviewer, one pass: no blockers and no leaks. Should-fix items, all fixed: the proforma state type moved to common; local phone matching; the company-name match gated by ACCOUNTS view; the error alert always shown on error; the phone full-screen layout; the Retry button height; a duplicate `role="alert"` removed; the states moved outside `CommandList`; `preventDefault` called after the other-dialog check; constants moved. No re-review is reported.
+- Status: feature 27 stays `[~]` in `build-plan.md`. Nothing of feature 27 is committed. Feature 26 is unchanged (`[~]`, pending the developer's browser test).
+- Docs follow-up: the plan text says `?search=`, but the list pages use `q`. Correct the plan to `q`.
+- NOT verified:
+  - A browser pass by anyone (desktop, 390 px, dark view).
+  - Query timings on large data.
+  - `npm run test:db` (not reported).
+  - The reviewer's re-check of the fixes.
+
 ## 2026-12-24 - Feature 26: Dashboard & Reports, A2.10 to A2.12 and Part B (A2.10 and A2.11 committed as 5aa39fe; A2.12 and Part B committed as 5ad75f1)
 
 - Built since the 2026-12-23 Part A2 record:
@@ -856,7 +920,7 @@ Newest entries first. Each entry: date, what changed, validation performed (test
 
 - Features 20 (proforma invoices) and 21 (onboarding & engagements) are `[x]` as of 2026-12-22. Feature 21 records: the Feature 21 entry above. Feature 20 closure records: the 2026-12-22 Feature 20 closure entry above.
 - Feature 24 (Client Services & Service Cycles) is `[x]` as of 2026-12-23, on the developer's test of part of it ("mark as tested"; not a full run of the plan's manual test). Parts A and B are recorded in the 2026-12-23 Feature 24 Part A and Part B entries, and the side-sheet width fix in the 2026-12-23 follow-up entry (not committed).
-- Next: feature 26 (Dashboard & Reports) stays `[~]` until the developer has tested it in a browser (desktop, 390 px, dark view). A2 and A2.10 to A2.11 are committed as `5aa39fe`; A2.12 and Part B are committed as `5ad75f1`. Record: the 2026-12-24 Feature 26 entry above. Plan: `context/plans/26-dashboard-and-reports.md` (A2 questions and the 2026-12-23 answers; Part B revised and answered 2026-12-24). After feature 26 is accepted, the next unchecked feature is 27 (Global search, CSV import/export, audit log viewer), being planned on 2026-12-24 at the developer's request.
+- Next: feature 27 Part C (import) is the next unchecked work, then Part D (audit log viewer). Feature 27 stays `[~]`. Feature 26 (Dashboard & Reports) is `[x]` as of 2026-12-24, marked done by the developer after a browser test ("mark 26 as done"); its record is the 2026-12-24 Feature 26 entry above. A2 and A2.10 to A2.11 are committed as `5aa39fe`; A2.12 and Part B are committed as `5ad75f1`. Feature 27 (Global search, CSV import/export, audit log viewer) stays `[~]`: Part A (global search) is browser-tested by the developer ("search works", 2026-12-24); Part B (export) is built and browser-tested by the developer ("export works", 2026-12-24); A and B are committed together (see the 2026-12-24 Feature 27 Part B entry); Parts C (import) and D (audit log viewer) are not built. Records: the 2026-12-24 entries above. Plan: `context/plans/27-search-import-export-audit.md`.
 - Feature 25 (Service Reminders) is `[x]` as of 2026-12-23, marked tested at the developer's request ("mark 25 as tested and start part A"). Parts A (`3f76010`) and B (`13291b1`) are recorded in the 2026-12-23 Feature 25 entries; the sign-off entry is the first 2026-12-23 entry. Plan: `context/plans/25-service-reminders.md`. Plan: `context/plans/24-client-services-and-service-cycles.md` (answers under "Answered 2026-12-23"). Feature 23 (Payment reminders) is `[x]` as of 2026-12-23; its record is the 2026-12-22 Feature 23 entry above, with the 2026-12-23 re-check note. Feature 22 (Billing cycles, payments, tax invoice attach) is `[x]` as of 2026-12-22; its record is the 2026-12-22 Feature 22 entry above. The feature 21 Monthly-versus-one-time mismatch was resolved in 22.
 - Features 01 (database schema) and 02 (auth) are done. Server auth and the client login, protected layout and change-password flow are in place.
 - Feature 02a (forgot password) is marked done on the developer's decision (2026-12-14), accepted on their manual test. Its DB e2e suites are written but not run; they run at the Phase 1 end-of-phase full `test:db`.

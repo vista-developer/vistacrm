@@ -16,6 +16,13 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { DOWNLOAD_SAFETY_HEADERS } from '../attachments/file-type';
 import type { UploadedFileData } from '../attachments/attachments.types';
+import type { ExportCount } from '../common/export/export-columns';
+import { sendExportFile } from '../common/export/export-response';
+import {
+  ExportBillingCyclesDto,
+  ExportPaymentsDto,
+  ExportTaxInvoicesDto,
+} from './dto/export-billing.dto';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { RequirePermission } from '../common/decorators/require-permission.decorator';
 import type { AuthUser } from '../common/types/auth-user';
@@ -93,6 +100,26 @@ export class BillingController {
   }
 
   // Declared before ':id' so "summary" is never read as an id.
+  // Declared before ':id' so "export" is never read as an id.
+  @Get('billing-cycles/export/count')
+  @RequirePermission(B, 'export')
+  exportCyclesCount(
+    @CurrentUser() user: AuthUser,
+    @Query() query: ExportBillingCyclesDto,
+  ): Promise<ExportCount> {
+    return this.cycles.exportCount(user, query);
+  }
+
+  @Get('billing-cycles/export')
+  @RequirePermission(B, 'export')
+  async exportCyclesFile(
+    @CurrentUser() user: AuthUser,
+    @Query() query: ExportBillingCyclesDto,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<StreamableFile> {
+    return sendExportFile(await this.cycles.exportFile(user, query), response);
+  }
+
   @Get('billing-cycles/summary')
   @RequirePermission(B, 'view')
   summary(
@@ -134,6 +161,29 @@ export class BillingController {
     @Query() query: ListPaymentsDto,
   ): Promise<Paginated<PaymentListRow>> {
     return this.payments.list(user, query);
+  }
+
+  // Declared before ':id' so "export" is never read as an id.
+  @Get('payments/export/count')
+  @RequirePermission(B, 'export')
+  exportPaymentsCount(
+    @CurrentUser() user: AuthUser,
+    @Query() query: ExportPaymentsDto,
+  ): Promise<ExportCount> {
+    return this.payments.exportCount(user, query);
+  }
+
+  @Get('payments/export')
+  @RequirePermission(B, 'export')
+  async exportPaymentsFile(
+    @CurrentUser() user: AuthUser,
+    @Query() query: ExportPaymentsDto,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<StreamableFile> {
+    return sendExportFile(
+      await this.payments.exportFile(user, query),
+      response,
+    );
   }
 
   @Get('payments/summary')
@@ -210,6 +260,29 @@ export class BillingController {
     @Query() query: ListTaxInvoicesDto,
   ): Promise<Paginated<TaxInvoiceListRow>> {
     return this.taxInvoices.list(user, query);
+  }
+
+  // Declared before ':id' so "export" is never read as an id.
+  @Get('tax-invoices/export/count')
+  @RequirePermission(B, 'export')
+  exportTaxInvoicesCount(
+    @CurrentUser() user: AuthUser,
+    @Query() query: ExportTaxInvoicesDto,
+  ): Promise<ExportCount> {
+    return this.taxInvoices.exportCount(user, query);
+  }
+
+  @Get('tax-invoices/export')
+  @RequirePermission(B, 'export')
+  async exportTaxInvoicesFile(
+    @CurrentUser() user: AuthUser,
+    @Query() query: ExportTaxInvoicesDto,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<StreamableFile> {
+    return sendExportFile(
+      await this.taxInvoices.exportFile(user, query),
+      response,
+    );
   }
 
   @Get('tax-invoices/summary')

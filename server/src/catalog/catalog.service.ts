@@ -523,6 +523,14 @@ export class CatalogService {
     }
   }
 
+  /** Current names of the given services in the caller's company (export About sheet). */
+  async namesByIds(
+    user: AuthUser,
+    ids: readonly string[],
+  ): Promise<Map<string, string>> {
+    return this.serviceNames(this.prisma, user.companyId, ids);
+  }
+
   /** Names for the services of a setup, one query. */
   async serviceNames(
     db: Pick<Db, 'service'>,

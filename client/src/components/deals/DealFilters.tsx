@@ -280,16 +280,14 @@ function CompanySection({
   );
 }
 
-export function DealFilterPanel({
+/** The filter fields without the panel around them: the list's panel and the export dialog both draw these. */
+export function DealFilterFields({
   values,
   names,
   canFilterByCompany,
   showOwnerFilter,
   myId,
-  total,
-  isUpdating,
   setParams,
-  onClearAll,
 }: {
   values: DealFilterValues;
   names: FilterNames;
@@ -297,21 +295,12 @@ export function DealFilterPanel({
   canFilterByCompany: boolean;
   showOwnerFilter: boolean;
   myId: string | undefined;
-  total: number | undefined;
-  isUpdating: boolean;
   setParams: SetParams;
-  onClearAll: () => void;
 }) {
   const fields = useFieldHandlers(setParams, names);
   const stages = useStageNames();
   return (
-    <FilterPanel
-      activeCount={countActiveFilters(values)}
-      total={total}
-      isUpdating={isUpdating}
-      noun={NOUN}
-      onClearAll={onClearAll}
-    >
+    <>
       <MultiFilterSelect
         label="Stage"
         allLabel="All stages"
@@ -378,6 +367,83 @@ export function DealFilterPanel({
           setParams({ view: next === "archived" ? "archived" : null })
         }
       />
+    </>
+  );
+}
+
+export function DealFilterPanel({
+  values,
+  names,
+  canFilterByCompany,
+  showOwnerFilter,
+  myId,
+  total,
+  isUpdating,
+  setParams,
+  onClearAll,
+}: {
+  values: DealFilterValues;
+  names: FilterNames;
+  /** Needs `ACCOUNTS.view`; the company filter is hidden without it. */
+  canFilterByCompany: boolean;
+  showOwnerFilter: boolean;
+  myId: string | undefined;
+  total: number | undefined;
+  isUpdating: boolean;
+  setParams: SetParams;
+  onClearAll: () => void;
+}) {
+  return (
+    <FilterPanel
+      activeCount={countActiveFilters(values)}
+      total={total}
+      isUpdating={isUpdating}
+      noun={NOUN}
+      onClearAll={onClearAll}
+    >
+      <DealFilterFields
+        values={values}
+        names={names}
+        canFilterByCompany={canFilterByCompany}
+        showOwnerFilter={showOwnerFilter}
+        myId={myId}
+        setParams={setParams}
+      />
     </FilterPanel>
   );
+}
+import type { DealSort, ListDealsParams } from "@/types";
+import { parseSortValue } from "@/lib/list-params";
+
+export const DEAL_SORTS: DealSort[] = [
+  "title",
+  "-title",
+  "expectedCloseDate",
+  "-expectedCloseDate",
+  "updatedAt",
+  "-updatedAt",
+  "createdAt",
+  "-createdAt",
+];
+export const DEAL_DEFAULT_SORT: DealSort = "-createdAt";
+/** The longest search text the list and its export take. */
+export const DEAL_MAX_SEARCH = 120;
+
+/** The sort in the URL, or the list's default when it is missing or unknown. */
+export function parseDealSort(value: string | null): DealSort {
+  return parseSortValue(DEAL_SORTS, value, DEAL_DEFAULT_SORT);
+}
+
+/** The one place the list's query is made from its filters: the page and the export both call it. */
+export function dealListApiParams(
+  filters: DealFilterValues,
+  search: string,
+  sort: string | null,
+): Omit<ListDealsParams, "page" | "limit"> {
+  return {
+    search: search || undefined,
+    ...dealFilterApiParams(filters),
+    archived: filters.archived || undefined,
+    sort: parseDealSort(sort),
+  };
 }

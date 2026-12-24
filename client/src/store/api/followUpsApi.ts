@@ -1,4 +1,6 @@
 import { baseApi } from "@/store/api/baseApi";
+import { exportCountQuery, exportFileQuery } from "@/store/api/exportEndpoints";
+import type { ExportCount, ExportCountParams, ExportParams, ExportedFile } from "@/types";
 import type {
   AssigneeOption,
   CompleteFollowUpRequest,
@@ -38,6 +40,15 @@ function afterWrite(target: Target | null | undefined) {
 
 export const followUpsApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
+    exportFollowUpsCount: builder.query<ExportCount, ExportCountParams<ListFollowUpsParams>>({
+      query: exportCountQuery<ListFollowUpsParams>("/follow-ups/export/count"),
+      providesTags: [{ type: "FollowUp", id: "LIST" }],
+      keepUnusedDataFor: 0,
+    }),
+    exportFollowUps: builder.mutation<ExportedFile, ExportParams<ListFollowUpsParams>>({
+      query: exportFileQuery<ListFollowUpsParams>("/follow-ups/export"),
+      invalidatesTags: ["AuditLog"],
+    }),
     listFollowUps: builder.query<
       Paginated<FollowUpItem>,
       ListFollowUpsParams | void

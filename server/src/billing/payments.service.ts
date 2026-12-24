@@ -41,6 +41,18 @@ import { DealsService } from '../deals/deals.service';
 import { money } from '../document-html/format';
 import { PermissionModule, Prisma } from '../generated/prisma/client';
 import { OnlinePaymentsService } from '../online-payments/online-payments.service';
+import type { ExportCount, ExportFile } from '../common/export/export-columns';
+import {
+  assertCanExport,
+  countExport,
+  runExport,
+} from '../common/export/export-runner';
+import {
+  describePaymentFilters,
+  PAYMENT_EXPORT_SPEC,
+} from './billing-export.columns';
+import { BillingExportNames } from './billing-export-names.service';
+import type { ExportPaymentsDto } from './dto/export-billing.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProformasService } from '../proformas/proformas.service';
 import { dateOnly, toDate } from '../sales-documents/dates';
@@ -123,6 +135,27 @@ export type UploadedBytes = { originalname: string; buffer: Buffer };
  * (the payment table's guard trigger lets no proof column change after the row
  * is inserted), so there is no separate `POST /payments/:id/proof`.
  */
+/** What a payments list row reads (plan 26 A2.4.3). */
+const PAYMENT_LIST_SELECT = {
+  id: true,
+  paidOn: true,
+  amount: true,
+  currency: true,
+  method: true,
+  source: true,
+  billingCycleId: true,
+  proforma: { select: { id: true, number: true } },
+  deal: {
+    select: {
+      id: true,
+      title: true,
+      ownerId: true,
+      owner: { select: { id: true, name: true } },
+      account: { select: { id: true, name: true } },
+    },
+  },
+} satisfies Prisma.PaymentSelect;
+
 @Injectable()
 export class PaymentsService implements OnModuleInit {
   private readonly logger = new Logger(PaymentsService.name);
@@ -139,6 +172,7 @@ export class PaymentsService implements OnModuleInit {
     private readonly cleanup: FileCleanupService,
     private readonly stored: StoredContentRegistry,
     @Inject(STORAGE_PROVIDER) private readonly storage: StorageProvider,
+    private readonly names: BillingExportNames,
   ) {}
 
   onModuleInit(): void {
@@ -754,9 +788,7 @@ export class PaymentsService implements OnModuleInit {
         page: query.page,
         limit: query.limit,
       };
-      if (!this.canReadMoney(user)) return empty;
-      const today = companyDay(new Date(), user.company.timezone);
-      const where = this.receivedWhere(user, query, today, false);
+      const where = this.listWhere(user, query);
       const total = await this.prisma.payment.count({ where });
       const skip = (query.page - 1) * query.limit;
       if (skip >= total) return { ...empty, total };
@@ -765,25 +797,7 @@ export class PaymentsService implements OnModuleInit {
         orderBy: [{ paidOn: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
         skip,
         take: query.limit,
-        select: {
-          id: true,
-          paidOn: true,
-          amount: true,
-          currency: true,
-          method: true,
-          source: true,
-          billingCycleId: true,
-          proforma: { select: { id: true, number: true } },
-          deal: {
-            select: {
-              id: true,
-              title: true,
-              ownerId: true,
-              owner: { select: { id: true, name: true } },
-              account: { select: { id: true, name: true } },
-            },
-          },
-        },
+        select: PAYMENT_LIST_SELECT,
       });
       const canSeeProformas = hasPermission(
         user,
@@ -791,27 +805,9 @@ export class PaymentsService implements OnModuleInit {
         'view',
       );
       return {
-        items: rows.map((row) => ({
-          id: row.id,
-          paidOn: dateOnly(row.paidOn),
-          amount: fixed(row.amount, row.currency),
-          currency: row.currency,
-          method: row.method,
-          source: row.source,
-          client: { id: row.deal.account.id, name: row.deal.account.name },
-          deal: {
-            id: row.deal.id,
-            title: row.deal.title,
-            owner: { id: row.deal.owner.id, name: row.deal.owner.name },
-          },
-          billingCycleId: row.billingCycleId,
-          proforma:
-            row.proforma !== null &&
-            canSeeProformas &&
-            isInScope(user, PermissionModule.PROFORMAS, row.deal.ownerId)
-              ? { id: row.proforma.id, number: row.proforma.number }
-              : null,
-        })),
+        items: rows.map((row) =>
+          this.toPaymentListRow(user, row, canSeeProformas),
+        ),
         total,
         page: query.page,
         limit: query.limit,
@@ -819,6 +815,101 @@ export class PaymentsService implements OnModuleInit {
     } catch (error) {
       throw this.fail('list', error, MSG_PAYMENTS_FAILED);
     }
+  }
+
+  // --- export (plan 27, B2) ---------------------------------------------------
+
+  /** The list's rows; a reader without Billing and Deals View sees (and exports) nothing. */
+  private listWhere(
+    user: AuthUser,
+    query: ListPaymentsDto | ExportPaymentsDto,
+  ): Prisma.PaymentWhereInput {
+    if (!this.canReadMoney(user)) return { id: { in: [] } };
+    const today = companyDay(new Date(), user.company.timezone);
+    return this.receivedWhere(user, query, today, false);
+  }
+
+  async exportCount(
+    user: AuthUser,
+    query: ExportPaymentsDto,
+  ): Promise<ExportCount> {
+    assertCanExport(user, BILLING);
+    const where = this.listWhere(user, query);
+    return countExport({ logger: this.logger }, user, PAYMENT_EXPORT_SPEC, () =>
+      this.prisma.payment.count({ where }),
+    );
+  }
+
+  async exportFile(
+    user: AuthUser,
+    query: ExportPaymentsDto,
+  ): Promise<ExportFile> {
+    assertCanExport(user, BILLING);
+    const where = this.listWhere(user, query);
+    const canSeeProformas = hasPermission(
+      user,
+      PermissionModule.PROFORMAS,
+      'view',
+    );
+    return runExport(
+      { prisma: this.prisma, audit: this.audit, logger: this.logger },
+      {
+        user,
+        spec: PAYMENT_EXPORT_SPEC,
+        query,
+        reader: {
+          count: (db) => db.payment.count({ where }),
+          page: async (db, skip, take) => {
+            const rows = await db.payment.findMany({
+              where,
+              orderBy: [
+                { paidOn: 'desc' },
+                { createdAt: 'desc' },
+                { id: 'asc' },
+              ],
+              skip,
+              take,
+              select: PAYMENT_LIST_SELECT,
+            });
+            return rows.map((row) =>
+              this.toPaymentListRow(user, row, canSeeProformas),
+            );
+          },
+        },
+        describeFilters: () =>
+          describePaymentFilters(query, this.names.lookups(user)),
+        search: null,
+        sortedBy: 'Paid on, newest first',
+      },
+    );
+  }
+
+  private toPaymentListRow(
+    user: AuthUser,
+    row: Prisma.PaymentGetPayload<{ select: typeof PAYMENT_LIST_SELECT }>,
+    canSeeProformas: boolean,
+  ): PaymentListRow {
+    return {
+      id: row.id,
+      paidOn: dateOnly(row.paidOn),
+      amount: fixed(row.amount, row.currency),
+      currency: row.currency,
+      method: row.method,
+      source: row.source,
+      client: { id: row.deal.account.id, name: row.deal.account.name },
+      deal: {
+        id: row.deal.id,
+        title: row.deal.title,
+        owner: { id: row.deal.owner.id, name: row.deal.owner.name },
+      },
+      billingCycleId: row.billingCycleId,
+      proforma:
+        row.proforma !== null &&
+        canSeeProformas &&
+        isInScope(user, PermissionModule.PROFORMAS, row.deal.ownerId)
+          ? { id: row.proforma.id, number: row.proforma.number }
+          : null,
+    };
   }
 
   async attach(

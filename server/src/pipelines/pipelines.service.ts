@@ -76,6 +76,19 @@ export class PipelinesService {
     private readonly audit: AuditService,
   ) {}
 
+  /** Current names of the given stages in the caller's company (export About sheet). */
+  async stageNamesByIds(
+    user: AuthUser,
+    ids: readonly string[],
+  ): Promise<Map<string, string>> {
+    if (ids.length === 0) return new Map();
+    const rows = await this.prisma.pipelineStage.findMany({
+      where: { companyId: user.companyId, id: { in: [...ids] } },
+      select: { id: true, name: true },
+    });
+    return new Map(rows.map(({ id, name }) => [id, name]));
+  }
+
   async getDefault(user: AuthUser): Promise<Pipeline> {
     try {
       const pipeline = await this.prisma.pipeline.findFirst({

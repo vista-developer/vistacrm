@@ -26,7 +26,8 @@ import {
 } from '../catalog/catalog-usage.registry';
 import { CatalogService } from '../catalog/catalog.service';
 import { hasPermission } from '../common/authorization/has-permission';
-import { isInScope } from '../common/authorization/owner-scope';
+import { mergeById, type SearchCandidate } from '../common/types/search';
+import { isInScope, ownerScope } from '../common/authorization/owner-scope';
 import { addLocalDays, companyClock, companyDay } from '../common/company-time';
 import {
   DEFAULT_TX_OPTIONS,
@@ -35,6 +36,7 @@ import {
   QUOTATION_PDF_MAX_BYTES,
   QUOTATION_SENT_TO_MAX,
   DASHBOARD_SOON_DAYS,
+  SEARCH_CANDIDATES,
 } from '../common/constants';
 import { hasCode, isDeadlock, p2002Targets } from '../common/db-helpers';
 import {
@@ -67,6 +69,20 @@ import { longDate } from '../document-html/format';
 import { PdfService } from '../pdf/pdf.service';
 import { QuotationTemplatesService } from '../quotation-templates/quotation-templates.service';
 import { copyForRevision } from '../quotation-templates/quotation-snapshot';
+import { sortInWords } from '../common/export/export-about';
+import type { ExportCount, ExportFile } from '../common/export/export-columns';
+import {
+  assertCanExport,
+  countExport,
+  runExport,
+} from '../common/export/export-runner';
+import { UsersService } from '../users/users.service';
+import type { ExportQuotationsDto } from './dto/export-quotations.dto';
+import {
+  describeQuotationFilters,
+  QUOTATION_EXPORT_SPEC,
+  QUOTATION_FILTER_DEFAULTS,
+} from './quotation-export.columns';
 import { PrismaService } from '../prisma/prisma.service';
 import { currencyDecimals } from '../settings/currencies';
 import type { QuotationSettingsDto } from '../settings/dto/quotation-settings.dto';
@@ -291,6 +307,7 @@ export class QuotationsService implements OnModuleInit {
     private readonly payments: OnlinePaymentsService,
     private readonly salesLines: SalesLinesService,
     private readonly firstProforma: FirstProformaRegistry,
+    private readonly users: UsersService,
   ) {}
 
   onModuleInit(): void {
@@ -355,39 +372,41 @@ export class QuotationsService implements OnModuleInit {
 
   // --- reads -----------------------------------------------------------------
 
+  /** The list's scope, filters and search: one code path for the list and its export. */
+  private listWhere(
+    user: AuthUser,
+    query: ListQuotationsDto,
+  ): Prisma.QuotationWhereInput {
+    const today = companyDay(new Date(), user.company.timezone);
+    const and: Prisma.QuotationWhereInput[] = [this.scopeWhere(user)];
+    if (query.search) {
+      and.push({
+        OR: [
+          { number: { contains: query.search, mode: 'insensitive' } },
+          {
+            deal: { title: { contains: query.search, mode: 'insensitive' } },
+          },
+          ...this.visibleCompanyNameClause(user, query.search),
+        ],
+      });
+    }
+    if (query.statuses) and.push({ status: { in: query.statuses } });
+    if (query.ownerIds) {
+      and.push({ deal: { ownerId: { in: query.ownerIds } } });
+    }
+    if (query.versions === 'LATEST') and.push({ revisedTo: null });
+    if (query.expiringWithinDays !== undefined) {
+      and.push(expiringWhere(today, query.expiringWithinDays));
+    }
+    return { AND: and };
+  }
+
   async list(
     user: AuthUser,
     query: ListQuotationsDto,
   ): Promise<Paginated<QuotationListItem>> {
     try {
-      const today = companyDay(new Date(), user.company.timezone);
-      const and: Prisma.QuotationWhereInput[] = [this.scopeWhere(user)];
-      if (query.search) {
-        and.push({
-          OR: [
-            { number: { contains: query.search, mode: 'insensitive' } },
-            {
-              deal: { title: { contains: query.search, mode: 'insensitive' } },
-            },
-            {
-              deal: {
-                account: {
-                  name: { contains: query.search, mode: 'insensitive' },
-                },
-              },
-            },
-          ],
-        });
-      }
-      if (query.statuses) and.push({ status: { in: query.statuses } });
-      if (query.ownerIds) {
-        and.push({ deal: { ownerId: { in: query.ownerIds } } });
-      }
-      if (query.versions === 'LATEST') and.push({ revisedTo: null });
-      if (query.expiringWithinDays !== undefined) {
-        and.push(expiringWhere(today, query.expiringWithinDays));
-      }
-      const where: Prisma.QuotationWhereInput = { AND: and };
+      const where = this.listWhere(user, query);
       const [total, rows] = await Promise.all([
         this.prisma.quotation.count({ where }),
         this.prisma.quotation.findMany({
@@ -407,6 +426,59 @@ export class QuotationsService implements OnModuleInit {
     } catch (error) {
       throw this.fail('list', error, MSG_LOAD_FAILED);
     }
+  }
+
+  // --- export (plan 27, B2) ---------------------------------------------------
+
+  async exportCount(
+    user: AuthUser,
+    query: ExportQuotationsDto,
+  ): Promise<ExportCount> {
+    assertCanExport(user, MODULE);
+    const where = this.listWhere(user, query);
+    return countExport(
+      { logger: this.logger },
+      user,
+      QUOTATION_EXPORT_SPEC,
+      () => this.prisma.quotation.count({ where }),
+    );
+  }
+
+  async exportFile(
+    user: AuthUser,
+    query: ExportQuotationsDto,
+  ): Promise<ExportFile> {
+    assertCanExport(user, MODULE);
+    const where = this.listWhere(user, query);
+    return runExport(
+      { prisma: this.prisma, audit: this.audit, logger: this.logger },
+      {
+        user,
+        spec: QUOTATION_EXPORT_SPEC,
+        query,
+        reader: {
+          count: (db) => db.quotation.count({ where }),
+          page: async (db, skip, take) => {
+            const rows = await db.quotation.findMany({
+              where,
+              orderBy: [...orderOf(query.sort), { id: 'asc' }],
+              skip,
+              take,
+              select: LIST,
+            });
+            // The payment badge is not exported, so no payment rows are read.
+            return rows.map((row) => this.toListItem(user, row, null));
+          },
+        },
+        describeFilters: () =>
+          describeQuotationFilters(query, {
+            users: (ids) => this.users.namesByIds(user, MODULE, ids),
+          }),
+        search: query.search ?? null,
+        sortedBy: sortInWords(query.sort),
+        filterDefaults: QUOTATION_FILTER_DEFAULTS,
+      },
+    );
   }
 
   /**
@@ -441,6 +513,60 @@ export class QuotationsService implements OnModuleInit {
     } catch (error) {
       throw this.fail('dashboardCounts', error, MSG_LOAD_FAILED);
     }
+  }
+
+  /**
+   * Global search (plan 27): the list's scope, matched on the number only (the
+   * deal title and company name belong to the deals and companies groups).
+   * Null without QUOTATIONS view, so the group is left out.
+   */
+  async searchCandidates(
+    user: AuthUser,
+    q: string,
+    take: number,
+  ): Promise<SearchCandidate[] | null> {
+    if (!hasPermission(user, MODULE, 'view')) return null;
+    const scope = this.scopeWhere(user);
+    const select = { ...LIST, updatedAt: true };
+    const [prefix, matches] = await Promise.all([
+      this.prisma.quotation.findMany({
+        where: {
+          AND: [scope, { number: { startsWith: q, mode: 'insensitive' } }],
+        },
+        orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
+        take,
+        select,
+      }),
+      this.prisma.quotation.findMany({
+        where: {
+          AND: [scope, { number: { contains: q, mode: 'insensitive' } }],
+        },
+        orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
+        take: SEARCH_CANDIDATES,
+        select,
+      }),
+    ]);
+    const rows = mergeById(prefix, matches);
+    const items = await this.listItems(user, rows);
+    return rows.flatMap((row, index): SearchCandidate[] => {
+      const item = items[index];
+      if (item === undefined) return [];
+      return [
+        {
+          hit: {
+            kind: 'QUOTATION',
+            id: row.id,
+            title: `${row.number} v${row.version}`,
+            subtitle: item.deal.title,
+            detail: null,
+            status: row.status,
+            archived: false,
+          },
+          matchText: [row.number.toLowerCase()],
+          updatedAt: row.updatedAt,
+        },
+      ];
+    });
   }
 
   async get(user: AuthUser, id: string): Promise<QuotationDetail> {
@@ -1877,6 +2003,26 @@ export class QuotationsService implements OnModuleInit {
     });
     if (!row) throw new NotFoundException(MSG_NOT_FOUND);
     return this.toDetail(tx, user, row);
+  }
+
+  /** The company name matches only for a company the reader may see (ACCOUNTS view and scope). */
+  private visibleCompanyNameClause(
+    user: AuthUser,
+    search: string,
+  ): Prisma.QuotationWhereInput[] {
+    if (!hasPermission(user, PermissionModule.ACCOUNTS, 'view')) return [];
+    return [
+      {
+        deal: {
+          account: {
+            is: {
+              ...ownerScope(user, PermissionModule.ACCOUNTS, 'ownerId'),
+              name: { contains: search, mode: 'insensitive' },
+            },
+          },
+        },
+      },
+    ];
   }
 
   /** QUOTATIONS scope, applied to the deal's owner. */

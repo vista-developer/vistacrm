@@ -293,7 +293,8 @@ function ClientSection({
   );
 }
 
-export function ServiceFilterPanel({
+/** The filter fields without the panel around them: the list's panel and the export dialog both draw these. */
+export function ServiceFilterFields({
   values,
   names,
   board,
@@ -301,10 +302,7 @@ export function ServiceFilterPanel({
   canFilterServices,
   canFilterClients,
   myId,
-  total,
-  isUpdating,
   setParams,
-  onClearAll,
 }: {
   values: ServiceFilterValues;
   names: ServiceFilterNames;
@@ -313,21 +311,12 @@ export function ServiceFilterPanel({
   canFilterServices: boolean;
   canFilterClients: boolean;
   myId: string | undefined;
-  total: number | undefined;
-  isUpdating: boolean;
   setParams: SetParams;
-  onClearAll: () => void;
 }) {
   const fields = useFieldHandlers(setParams, names);
   const services = useServiceNames(canFilterServices);
   return (
-    <FilterPanel
-      activeCount={countServiceFilters(values, board)}
-      total={total}
-      isUpdating={isUpdating}
-      noun={NOUN}
-      onClearAll={onClearAll}
-    >
+    <>
       {showOwnerFilter ? (
         <OwnerFilterSelect
           module="CLIENT_SERVICES"
@@ -396,6 +385,103 @@ export function ServiceFilterPanel({
           onClear={fields.status.onClear}
         />
       )}
+    </>
+  );
+}
+
+export function ServiceFilterPanel({
+  values,
+  names,
+  board,
+  showOwnerFilter,
+  canFilterServices,
+  canFilterClients,
+  myId,
+  total,
+  isUpdating,
+  setParams,
+  onClearAll,
+}: {
+  values: ServiceFilterValues;
+  names: ServiceFilterNames;
+  board: boolean;
+  showOwnerFilter: boolean;
+  canFilterServices: boolean;
+  canFilterClients: boolean;
+  myId: string | undefined;
+  total: number | undefined;
+  isUpdating: boolean;
+  setParams: SetParams;
+  onClearAll: () => void;
+}) {
+  return (
+    <FilterPanel
+      activeCount={countServiceFilters(values, board)}
+      total={total}
+      isUpdating={isUpdating}
+      noun={NOUN}
+      onClearAll={onClearAll}
+    >
+      <ServiceFilterFields
+        values={values}
+        names={names}
+        board={board}
+        showOwnerFilter={showOwnerFilter}
+        canFilterServices={canFilterServices}
+        canFilterClients={canFilterClients}
+        myId={myId}
+        setParams={setParams}
+      />
     </FilterPanel>
   );
+}
+import type { ServiceSortValue } from "@/components/services/ServiceCycleTable";
+import type { ListServiceCyclesParams, ServiceCycleSort as ServiceSortKey } from "@/types";
+
+export const SERVICE_SORT_KEYS: ServiceSortKey[] = [
+  "dueDate",
+  "periodStart",
+  "client",
+  "service",
+  "updatedAt",
+];
+export const SERVICE_DEFAULT_SORT: ServiceSortValue = "dueDate";
+/** The longest search text the list and its export take. */
+export const SERVICE_MAX_SEARCH = 200;
+
+/** The sort in the URL ("dueDate" or "-dueDate"), or the default when it is missing or unknown. */
+export function parseServiceSort(value: string | null): ServiceSortValue {
+  if (!value) return SERVICE_DEFAULT_SORT;
+  const key = value.startsWith("-") ? value.slice(1) : value;
+  return SERVICE_SORT_KEYS.some((s) => s === key)
+    ? (value as ServiceSortValue)
+    : SERVICE_DEFAULT_SORT;
+}
+
+/** The server takes the field and the direction apart. */
+export function splitServiceSort(sort: ServiceSortValue): {
+  sort: ServiceSortKey;
+  order: "asc" | "desc";
+} {
+  return sort.startsWith("-")
+    ? { sort: sort.slice(1) as ServiceSortKey, order: "desc" }
+    : { sort: sort as ServiceSortKey, order: "asc" };
+}
+
+/** Search and filters shared by the list, the board and the summary. */
+export function serviceSharedApiParams(filters: ServiceFilterValues, search: string) {
+  return { search: search || undefined, ...serviceFilterApiParams(filters) };
+}
+
+/** The one place the list's query is made from its filters: the page and the export both call it. */
+export function serviceListApiParams(
+  filters: ServiceFilterValues,
+  search: string,
+  sort: string | null,
+): Omit<ListServiceCyclesParams, "page" | "limit"> {
+  return {
+    ...serviceSharedApiParams(filters, search),
+    statuses: filters.statuses.length > 0 ? filters.statuses.join(",") : undefined,
+    ...splitServiceSort(parseServiceSort(sort)),
+  };
 }

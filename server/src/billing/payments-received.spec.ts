@@ -48,7 +48,8 @@ function build(rows: unknown[] = []): {
   const count = jest.fn().mockResolvedValue(0);
   const service = new PaymentsService(
     { payment: { groupBy, count, findMany: jest.fn() } } as never,
-    ...(Array(10).fill({}) as [
+    ...(Array(11).fill({}) as [
+      never,
       never,
       never,
       never,

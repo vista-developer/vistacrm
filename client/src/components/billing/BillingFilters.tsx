@@ -213,35 +213,24 @@ export function BillingFilterChips({
   );
 }
 
-export function BillingFilterPanel({
+/** The filter fields without the panel around them: the list's panel and the export dialog both draw these. */
+export function BillingFilterFields({
   values,
   names,
   showOwnerFilter,
   myId,
-  total,
-  isUpdating,
   setParams,
-  onClearAll,
 }: {
   values: BillingFilterValues;
   names: BillingFilterNames;
   showOwnerFilter: boolean;
   myId: string | undefined;
-  total: number | undefined;
-  isUpdating: boolean;
   setParams: SetParams;
-  onClearAll: () => void;
 }) {
   const fields = useFieldHandlers(setParams, names);
   const currencyOptions = useListCurrencyOptionsQuery();
   return (
-    <FilterPanel
-      activeCount={countBillingFilters(values)}
-      total={total}
-      isUpdating={isUpdating}
-      noun={NOUN}
-      onClearAll={onClearAll}
-    >
+    <>
       <MultiFilterSelect
         label="Status"
         allLabel="All statuses"
@@ -300,6 +289,92 @@ export function BillingFilterPanel({
         onToggle={fields.currency.onToggle}
         onClear={fields.currency.onClear}
       />
+    </>
+  );
+}
+
+export function BillingFilterPanel({
+  values,
+  names,
+  showOwnerFilter,
+  myId,
+  total,
+  isUpdating,
+  setParams,
+  onClearAll,
+}: {
+  values: BillingFilterValues;
+  names: BillingFilterNames;
+  showOwnerFilter: boolean;
+  myId: string | undefined;
+  total: number | undefined;
+  isUpdating: boolean;
+  setParams: SetParams;
+  onClearAll: () => void;
+}) {
+  return (
+    <FilterPanel
+      activeCount={countBillingFilters(values)}
+      total={total}
+      isUpdating={isUpdating}
+      noun={NOUN}
+      onClearAll={onClearAll}
+    >
+      <BillingFilterFields
+        values={values}
+        names={names}
+        showOwnerFilter={showOwnerFilter}
+        myId={myId}
+        setParams={setParams}
+      />
     </FilterPanel>
   );
+}
+import type { BillingSortValue } from "@/components/billing/BillingCycleTable";
+import type { BillingCycleSort as BillingSortKey, ListBillingCyclesParams } from "@/types";
+
+export const BILLING_SORT_KEYS: BillingSortKey[] = [
+  "dueDate",
+  "amount",
+  "outstanding",
+  "company",
+];
+export const BILLING_DEFAULT_SORT: BillingSortValue = "dueDate";
+/** The longest search text the list and its export take. */
+export const BILLING_MAX_SEARCH = 200;
+
+/** The sort in the URL ("amount" or "-amount"), or the default when it is missing or unknown. */
+export function parseBillingSort(value: string | null): BillingSortValue {
+  if (!value) return BILLING_DEFAULT_SORT;
+  const key = value.startsWith("-") ? value.slice(1) : value;
+  return BILLING_SORT_KEYS.some((s) => s === key)
+    ? (value as BillingSortValue)
+    : BILLING_DEFAULT_SORT;
+}
+
+/** The server takes the field and the direction apart. */
+export function splitBillingSort(sort: BillingSortValue): {
+  sort: BillingSortKey;
+  order: "asc" | "desc";
+} {
+  return sort.startsWith("-")
+    ? { sort: sort.slice(1) as BillingSortKey, order: "desc" }
+    : { sort: sort as BillingSortKey, order: "asc" };
+}
+
+/** Search and filters: what the list and its totals share. */
+export function billingSummaryApiParams(filters: BillingFilterValues, search: string) {
+  return { search: search || undefined, ...billingFilterApiParams(filters) };
+}
+
+/** The one place the list's query is made from its filters: the page and the export both call it. */
+export function billingListApiParams(
+  filters: BillingFilterValues,
+  search: string,
+  sort: string | null,
+): Omit<ListBillingCyclesParams, "page" | "limit"> {
+  return {
+    ...billingSummaryApiParams(filters, search),
+    ...splitBillingSort(parseBillingSort(sort)),
+  };
 }
