@@ -12,7 +12,7 @@ const D = Prisma.Decimal.clone({
   rounding: Prisma.Decimal.ROUND_HALF_UP,
 });
 
-const INTERVAL_ORDER: readonly BillingInterval[] = [
+export const INTERVAL_ORDER: readonly BillingInterval[] = [
   'ONE_TIME',
   'MONTHLY',
   'QUARTERLY',

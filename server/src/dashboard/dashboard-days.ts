@@ -3,9 +3,11 @@ import { addLocalDays, companyDay } from '../common/company-time';
 import {
   DASHBOARD_MONEY_MONTHS,
   type DashboardFunnelPeriod,
-  type DashboardLeadsByOwnerPeriod,
   type DashboardRankPeriod,
 } from '../common/constants';
+import { MSG_BAD_DATE } from '../common/created-range';
+import { fieldError } from '../common/errors/field-error';
+import { reportPeriod } from '../reports/report-period';
 
 export type DashboardDays = {
   today: string;
@@ -76,23 +78,21 @@ export function funnelWindow(
   }
 }
 
-/** The company dates of a leads-by-staff period, both days included. */
-export function leadsByOwnerWindow(
-  period: DashboardLeadsByOwnerPeriod,
-  days: DashboardDays,
+/**
+ * The range of a desk table (plan 26 A2.12): both dates, or neither (company
+ * today). Checked with the reports' rule: real dates, `to` not before `from`,
+ * at most a year. Throws 400 on the field that is wrong.
+ */
+export function deskRange(
+  range: { from?: string | undefined; to?: string | undefined },
+  today: string,
 ): { from: string; to: string } {
-  switch (period) {
-    case 'TODAY':
-      return { from: days.today, to: days.today };
-    case 'THIS_MONTH':
-      return { from: days.monthStart, to: days.today };
-    case 'LAST_MONTH':
-      return { from: days.lastMonthStart, to: days.lastMonthEnd };
-    default: {
-      const unreachable: never = period;
-      return unreachable;
-    }
+  if (range.from === undefined && range.to === undefined) {
+    return { from: today, to: today };
   }
+  if (range.from === undefined) throw fieldError('from', MSG_BAD_DATE);
+  if (range.to === undefined) throw fieldError('to', MSG_BAD_DATE);
+  return reportPeriod({ from: range.from, to: range.to });
 }
 
 /** `day` moved by whole months; a day the target month does not have becomes its last day. */

@@ -4,11 +4,14 @@
  * and no time zone in here.
  */
 import { addLocalDays, parseLocalDate } from '../common/company-time';
+import type { ServiceOutcome } from '../common/constants';
 import type {
   BillingInterval,
   ClientServiceStatus,
+  Prisma,
   ServiceCycleStatus,
 } from '../generated/prisma/client';
+import { toDate } from '../sales-documents/dates';
 import { dayAfter, periodEndOf } from '../sales-documents/period';
 
 /** The statuses of work that is still to be done. */
@@ -647,4 +650,149 @@ export function endedByDate(
     endDate !== null &&
     endDate < today
   );
+}
+
+// --- outcomes (plan 26 B.5.2) ------------------------------------------------------
+
+/** The facts an outcome is worked out from. Dates are company dates. */
+export type OutcomeFacts = {
+  status: ServiceCycleStatus;
+  dueDate: string;
+  completedOn: string | null;
+};
+
+/**
+ * Where one piece of work stands against its due day: finished on or before it
+ * (ON_TIME), finished after it (DONE_LATE), skipped, still open and not yet
+ * past due (OPEN), or still open and past due (LATE_NOW). The same rules
+ * `outcomeWhere` gives the lists, so a report cell equals its list's total.
+ */
+export function serviceOutcome(
+  facts: OutcomeFacts,
+  today: string,
+): ServiceOutcome {
+  switch (facts.status) {
+    case 'DONE':
+      return facts.completedOn !== null && facts.completedOn > facts.dueDate
+        ? 'DONE_LATE'
+        : 'ON_TIME';
+    case 'SKIPPED':
+      return 'SKIPPED';
+    case 'NOT_STARTED':
+    case 'WAITING_DOCUMENTS':
+    case 'IN_PROGRESS':
+    case 'IN_REVIEW':
+      return facts.dueDate < today ? 'LATE_NOW' : 'OPEN';
+    default: {
+      const unreachable: never = facts.status;
+      return unreachable;
+    }
+  }
+}
+
+/** Mirrored in client/src/types/index.ts. */
+export type ServiceOutcomeCounts = {
+  /** Work with a due date in the period, any status. */
+  due: number;
+  onTime: number;
+  doneLate: number;
+  skipped: number;
+  open: number;
+  lateNow: number;
+  /** Whole percent onTime / (onTime + doneLate + lateNow), half up; null when that is 0. */
+  onTimeRate: number | null;
+};
+
+export const NO_OUTCOMES: ServiceOutcomeCounts = {
+  due: 0,
+  onTime: 0,
+  doneLate: 0,
+  skipped: 0,
+  open: 0,
+  lateNow: 0,
+  onTimeRate: null,
+};
+
+/** The on-time rate in whole percent, half up (integer maths, no float). */
+export function onTimeRateOf(
+  onTime: number,
+  doneLate: number,
+  lateNow: number,
+): number | null {
+  const judged = onTime + doneLate + lateNow;
+  if (judged === 0) return null;
+  return Math.floor((onTime * 200 + judged) / (judged * 2));
+}
+
+/** Counts of work by outcome; `due` is every piece given. */
+export function outcomeCounts(
+  rows: readonly OutcomeFacts[],
+  today: string,
+): ServiceOutcomeCounts {
+  const counts = { ...NO_OUTCOMES };
+  for (const row of rows) {
+    counts.due += 1;
+    const outcome = serviceOutcome(row, today);
+    switch (outcome) {
+      case 'ON_TIME':
+        counts.onTime += 1;
+        break;
+      case 'DONE_LATE':
+        counts.doneLate += 1;
+        break;
+      case 'SKIPPED':
+        counts.skipped += 1;
+        break;
+      case 'OPEN':
+        counts.open += 1;
+        break;
+      case 'LATE_NOW':
+        counts.lateNow += 1;
+        break;
+      default: {
+        const unreachable: never = outcome;
+        return unreachable;
+      }
+    }
+  }
+  counts.onTimeRate = onTimeRateOf(
+    counts.onTime,
+    counts.doneLate,
+    counts.lateNow,
+  );
+  return counts;
+}
+
+/**
+ * The where-fragment of an outcome, for the lists' `outcomes` filter. Done on
+ * time and done late compare two columns of the same row through a Prisma
+ * field reference (`prisma.serviceCycle.fields.dueDate`); no raw SQL.
+ */
+export function outcomeWhere(
+  outcome: ServiceOutcome,
+  today: string,
+  fields: { dueDate: Prisma.FieldRef<'ServiceCycle', 'DateTime'> },
+): Prisma.ServiceCycleWhereInput {
+  switch (outcome) {
+    case 'ON_TIME':
+      return { status: 'DONE', completedOn: { lte: fields.dueDate } };
+    case 'DONE_LATE':
+      return { status: 'DONE', completedOn: { gt: fields.dueDate } };
+    case 'SKIPPED':
+      return { status: 'SKIPPED' };
+    case 'OPEN':
+      return {
+        status: { in: [...OPEN_CYCLE_STATUSES] },
+        dueDate: { gte: toDate(today) },
+      };
+    case 'LATE_NOW':
+      return {
+        status: { in: [...OPEN_CYCLE_STATUSES] },
+        dueDate: { lt: toDate(today) },
+      };
+    default: {
+      const unreachable: never = outcome;
+      return unreachable;
+    }
+  }
 }

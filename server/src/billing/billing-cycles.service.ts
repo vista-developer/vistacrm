@@ -7,6 +7,10 @@ import {
 } from '@nestjs/common';
 import { hasPermission } from '../common/authorization/has-permission';
 import { isInScope, ownerScope } from '../common/authorization/owner-scope';
+import {
+  narrowingClauses,
+  type ReportNarrowing,
+} from '../common/authorization/report-narrowing';
 import { addLocalDays, companyDay } from '../common/company-time';
 import { describeError } from '../common/errors/describe-error';
 import type { AuthUser } from '../common/types/auth-user';
@@ -27,7 +31,9 @@ import type {
   ListBillingCyclesDto,
 } from './dto/list-billing-cycles.dto';
 import { clientEmailRows } from './client-email-rows';
-import { isOverdue, outstandingOf } from './cycle-rules';
+import { foldAgeing, type Ageing } from './ageing';
+import { REPORT_OWING_ROWS } from '../common/constants';
+import { ageingRange, isOverdue, outstandingOf } from './cycle-rules';
 import { laterDay } from './payment-reminder-text';
 import { fixed } from './engagement-views';
 import type {
@@ -267,6 +273,60 @@ export class BillingCyclesService {
     }
   }
 
+  /**
+   * Receivables ageing for the Money report (plan 26 B.5.2): every open period
+   * (unpaid or partly paid) in `scopeWhere` plus the report's narrowing, read
+   * as `summary` reads them, then put into the ageing buckets as of company
+   * today. The late total equals `summary().overdue` and each bucket the
+   * list's total for its `due` value. Nothing without DEALS view.
+   */
+  async ageing(
+    user: AuthUser,
+    narrowing: ReportNarrowing,
+    companyCurrency: string,
+  ): Promise<Ageing> {
+    try {
+      if (!hasPermission(user, DEALS, 'view')) {
+        return { byCurrency: [], topOwing: [] };
+      }
+      const today = companyDay(new Date(), user.company.timezone);
+      const rows = await this.prisma.billingCycle.findMany({
+        where: {
+          AND: [
+            this.scopeWhere(user, narrowing),
+            { status: { in: OPEN_STATUSES } },
+          ],
+        },
+        select: {
+          currency: true,
+          amount: true,
+          paidAmount: true,
+          dueDate: true,
+          engagement: {
+            select: { account: { select: { id: true, name: true } } },
+          },
+        },
+      });
+      return foldAgeing(
+        rows.map((row) => ({
+          currency: row.currency,
+          amount: row.amount,
+          paidAmount: row.paidAmount,
+          dueDate: dateOnly(row.dueDate),
+          client: {
+            id: row.engagement.account.id,
+            name: row.engagement.account.name,
+          },
+        })),
+        today,
+        companyCurrency,
+        REPORT_OWING_ROWS,
+      );
+    } catch (error) {
+      throw this.fail('ageing', error);
+    }
+  }
+
   async detail(user: AuthUser, id: string): Promise<BillingCycleDetail> {
     try {
       if (!hasPermission(user, DEALS, 'view')) {
@@ -308,7 +368,10 @@ export class BillingCyclesService {
   // --- where and order ----------------------------------------------------------
 
   /** Company, then the deal's owner in DEALS and BILLING scope. */
-  scopeWhere(user: AuthUser): Prisma.BillingCycleWhereInput {
+  scopeWhere(
+    user: AuthUser,
+    narrowing?: ReportNarrowing,
+  ): Prisma.BillingCycleWhereInput {
     return {
       companyId: user.companyId,
       engagement: {
@@ -318,6 +381,8 @@ export class BillingCyclesService {
               AND: [
                 ownerScope(user, DEALS, 'ownerId'),
                 ownerScope(user, BILLING, 'ownerId'),
+                // A report's own scope and staff filter only narrow.
+                ...narrowingClauses(user, narrowing, 'ownerId'),
               ],
             },
           },
@@ -355,6 +420,24 @@ export class BillingCyclesService {
                 status: { in: OPEN_STATUSES },
                 dueDate: { gt: toDate(soon) },
               };
+            case 'LATE_1_30':
+            case 'LATE_31_60':
+            case 'LATE_61_90':
+            case 'LATE_OVER_90': {
+              const range = ageingRange(bucket, today);
+              return {
+                status: { in: OPEN_STATUSES },
+                dueDate: {
+                  ...(range.gte === undefined
+                    ? {}
+                    : { gte: toDate(range.gte) }),
+                  ...(range.lte === undefined
+                    ? {}
+                    : { lte: toDate(range.lte) }),
+                  ...(range.lt === undefined ? {} : { lt: toDate(range.lt) }),
+                },
+              };
+            }
             default: {
               const unreachable: never = bucket;
               return unreachable;
@@ -362,6 +445,9 @@ export class BillingCyclesService {
           }
         }),
       });
+    }
+    if (query.currencies !== undefined && query.currencies.length > 0) {
+      and.push({ currency: { in: query.currencies } });
     }
     if (query.accountIds !== undefined && query.accountIds.length > 0) {
       and.push({ engagement: { is: { accountId: { in: query.accountIds } } } });

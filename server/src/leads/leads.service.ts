@@ -15,6 +15,10 @@ import { diffFields, diffTagsById } from '../audit/audit-diff';
 import { AuditService } from '../audit/audit.service';
 import { AUDIT_FIELD_ALLOW_LIST, type Via } from '../audit/audit.types';
 import { hasPermission } from '../common/authorization/has-permission';
+import {
+  narrowingClauses,
+  type ReportNarrowing,
+} from '../common/authorization/report-narrowing';
 import { startOfNextDay } from '../common/company-time';
 import { ownerScope, scopeUserIds } from '../common/authorization/owner-scope';
 import {
@@ -89,6 +93,7 @@ import {
   type StatusCounts,
 } from './lead-funnel';
 import { readIntakeAnswers } from './lead-intake';
+import { leadReport, type LeadReport } from './lead-report';
 import { resolveStatus, statusAfterOutcome } from './lead-status';
 import type {
   LeadDetail,
@@ -739,6 +744,110 @@ export class LeadsService implements OwnedRecords, RecordAccess {
       return funnelCounts(statuses, won);
     } catch (error) {
       throw this.fail('funnel', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  /**
+   * The Sales report's lead part (plan 26 B.5.2). The cohort is the funnel's
+   * (reader's scope, REPORTS scope and the staff filter on the owner, not
+   * archived, `added=from..to` in company time) plus the source filter. One
+   * count by owner, source and status; with DEALS view one more for the
+   * converted leads whose deal is won (`DealsService.wonWhere`); then the
+   * names of the owners and sources found. Names only, no contact details.
+   */
+  async report(
+    user: AuthUser,
+    window: { from: string; to: string },
+    input: ReportNarrowing & { sourceIds?: readonly string[] | undefined },
+  ): Promise<LeadReport> {
+    try {
+      const created = createdRangeWhere(
+        { createdFrom: window.from, createdTo: window.to },
+        user.company.timezone,
+      );
+      const cohort: Prisma.LeadWhereInput = {
+        AND: [
+          this.scopeWhere(user),
+          ...narrowingClauses(user, input, 'ownerId'),
+          { archivedAt: null },
+          created ?? {},
+          ...(input.sourceIds === undefined
+            ? []
+            : [{ sourceId: { in: [...input.sourceIds] } }]),
+        ],
+      };
+      const [groups, wonGroups] = await Promise.all([
+        this.prisma.lead.groupBy({
+          by: ['ownerId', 'sourceId', 'status'],
+          where: cohort,
+          _count: { _all: true },
+        }),
+        hasPermission(user, 'DEALS', 'view')
+          ? this.prisma.lead.groupBy({
+              by: ['ownerId', 'sourceId'],
+              where: {
+                AND: [
+                  cohort,
+                  { status: 'CONVERTED' },
+                  {
+                    convertedDeal: {
+                      is: this.deals.wonWhere(user, {
+                        alsoScope: input.alsoScope,
+                      }),
+                    },
+                  },
+                ],
+              },
+              _count: { _all: true },
+            })
+          : Promise.resolve(null),
+      ]);
+      const ownerIds = [...new Set(groups.map((group) => group.ownerId))];
+      const sourceIds = [
+        ...new Set(
+          groups.flatMap((group) =>
+            group.sourceId === null ? [] : [group.sourceId],
+          ),
+        ),
+      ];
+      const [people, named] = await Promise.all([
+        ownerIds.length === 0
+          ? Promise.resolve([])
+          : this.prisma.user.findMany({
+              where: { companyId: user.companyId, id: { in: ownerIds } },
+              select: { id: true, name: true, isActive: true },
+            }),
+        sourceIds.length === 0
+          ? Promise.resolve([])
+          : this.prisma.leadSource.findMany({
+              where: { companyId: user.companyId, id: { in: sourceIds } },
+              select: { id: true, name: true },
+            }),
+      ]);
+      return leadReport(
+        groups.map((group) => ({
+          ownerId: group.ownerId,
+          sourceId: group.sourceId,
+          status: group.status,
+          count: group._count._all,
+        })),
+        wonGroups === null
+          ? null
+          : wonGroups.map((group) => ({
+              ownerId: group.ownerId,
+              sourceId: group.sourceId,
+              count: group._count._all,
+            })),
+        new Map<string, OwnerRef>(
+          people.map((person) => [
+            person.id,
+            { id: person.id, name: person.name, active: person.isActive },
+          ]),
+        ),
+        new Map(named.map((source) => [source.id, source.name])),
+      );
+    } catch (error) {
+      throw this.fail('report', error, MSG_LOAD_FAILED);
     }
   }
 

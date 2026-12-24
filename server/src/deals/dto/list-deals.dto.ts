@@ -3,6 +3,7 @@ import {
   ArrayMaxSize,
   IsArray,
   IsBoolean,
+  IsEnum,
   IsIn,
   IsInt,
   IsOptional,
@@ -21,6 +22,7 @@ import {
   toList,
   trimString,
 } from '../../common/transforms';
+import { DealLostReason } from '../../generated/prisma/client';
 
 export const DEAL_SORTS = [
   'title',
@@ -83,6 +85,26 @@ export class DealFiltersDto {
   @IsOptional()
   @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Enter a valid date' })
   createdTo?: string;
+
+  /** First company day a deal was closed (won or lost); the range is checked in the service. */
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Enter a valid date' })
+  closedFrom?: string;
+
+  /** Last company day a deal was closed, inclusive. */
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Enter a valid date' })
+  closedTo?: string;
+
+  @IsOptional()
+  @Transform(toList)
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsEnum(DealLostReason, {
+    each: true,
+    message: 'Choose a valid lost reason',
+  })
+  lostReasons?: DealLostReason[];
 
   @IsOptional()
   @Transform(toBool)

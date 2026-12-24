@@ -6,6 +6,11 @@ import {
   listFilterChips,
   type FilterChip,
 } from "@/components/common/ActiveFilterChips";
+import {
+  DateRangeFilter,
+  dateRangeText,
+  readDateRange,
+} from "@/components/common/DateRangeFilter";
 import { FilterPanel } from "@/components/common/FilterPanel";
 import {
   SEARCH_THRESHOLD,
@@ -25,15 +30,21 @@ import {
   parseListParam,
   type SetParams,
 } from "@/lib/list-params";
+import { SERVICE_OUTCOMES } from "@/lib/constants";
 import {
   SERVICE_CYCLE_STATUSES,
   SERVICE_CYCLE_STATUS_LABEL,
   SERVICE_DUE_FILTERS,
   SERVICE_DUE_FILTER_LABEL,
+  SERVICE_OUTCOME_LABEL,
 } from "@/lib/service-work";
 import { useListAccountOptionsQuery } from "@/store/api/accountsApi";
 import { useListServicesQuery } from "@/store/api/catalogApi";
-import type { ServiceCycleStatus, ServiceDueFilter } from "@/types";
+import type {
+  ServiceCycleStatus,
+  ServiceDueFilter,
+  ServiceOutcome,
+} from "@/types";
 
 const NOUN = { singular: "item", plural: "items" };
 
@@ -49,6 +60,11 @@ export type ServiceFilterValues = {
   services: string[];
   /** Client (company) ids. */
   clients: string[];
+  /** Due between, "YYYY-MM-DD" or "" when that end is open (any status). */
+  dueFrom: string;
+  dueTo: string;
+  /** What became of the work due in a period (Plan 26 B). */
+  outcomes: ServiceOutcome[];
 };
 
 const statusOf = (value: string): value is ServiceCycleStatus =>
@@ -60,6 +76,14 @@ const STATUS_OPTIONS: SelectOption[] = SERVICE_CYCLE_STATUSES.map((value) => ({
   value,
   label: SERVICE_CYCLE_STATUS_LABEL[value],
 }));
+const outcomeOf = (value: string): value is ServiceOutcome =>
+  SERVICE_OUTCOMES.some((o) => o === value);
+const OUTCOME_OPTIONS: SelectOption[] = SERVICE_OUTCOMES.map((value) => ({
+  value,
+  label: SERVICE_OUTCOME_LABEL[value],
+}));
+const outcomeName = (v: string) => SERVICE_OUTCOME_LABEL[v as ServiceOutcome] ?? v;
+
 const DUE_OPTIONS: SelectOption[] = SERVICE_DUE_FILTERS.map((value) => ({
   value,
   label: SERVICE_DUE_FILTER_LABEL[value],
@@ -75,6 +99,8 @@ export const CLEAR_SERVICE_FILTERS = {
   who: null,
   service: null,
   client: null,
+  "due-between": null,
+  outcome: null,
 };
 
 /** Reads the filters from a URL query. Invalid and duplicate values are dropped. */
@@ -82,7 +108,11 @@ export function readServiceFilters(
   params: URLSearchParams,
   access: { owners: boolean; services: boolean; clients: boolean },
 ): ServiceFilterValues {
+  const dueBetween = readDateRange(params.get("due-between"));
   return {
+    dueFrom: dueBetween.from,
+    dueTo: dueBetween.to,
+    outcomes: parseListParam(params.get("outcome"), outcomeOf) as ServiceOutcome[],
     statuses: parseListParam(params.get("status"), statusOf) as ServiceCycleStatus[],
     due: parseListParam(params.get("due"), dueOf) as ServiceDueFilter[],
     owners: access.owners ? parseListParam(params.get("who"), isUuid) : [],
@@ -102,7 +132,8 @@ export function countServiceFilters(
     values.owners,
     values.services,
     values.clients,
-  ].filter((list) => list.length > 0).length;
+    values.outcomes,
+  ].filter((list) => list.length > 0).length + (values.dueFrom || values.dueTo ? 1 : 0);
 }
 
 /** API values shared by the list, the board and the summary. */
@@ -112,6 +143,9 @@ export function serviceFilterApiParams(values: ServiceFilterValues) {
     assigneeIds: joinListParam(values.owners),
     serviceIds: joinListParam(values.services),
     accountIds: joinListParam(values.clients),
+    dueFrom: values.dueFrom || undefined,
+    dueTo: values.dueTo || undefined,
+    outcomes: joinListParam(values.outcomes),
   };
 }
 
@@ -124,6 +158,7 @@ function useFieldHandlers(setParams: SetParams, names: ServiceFilterNames) {
       onPick: (id, label) => names.pick("owner", id, label),
     }),
     service: listFieldHandlers(setParams, "service", { accept: isUuid }),
+    outcome: listFieldHandlers(setParams, "outcome", { accept: outcomeOf }),
     client: listFieldHandlers(setParams, "client", {
       accept: isUuid,
       onPick: (id, label) => names.pick("company", id, label),
@@ -176,6 +211,22 @@ export function ServiceFilterChips({
       values: values.due,
       nameOf: dueName,
       ...fields.due,
+    }),
+    ...(values.dueFrom || values.dueTo
+      ? [
+          {
+            key: "due-between",
+            label: `Due ${dateRangeText(values.dueFrom, values.dueTo)}`,
+            onRemove: () => setParams({ "due-between": null }),
+          },
+        ]
+      : []),
+    ...listFilterChips({
+      key: "outcome",
+      label: "Outcome",
+      values: values.outcomes,
+      nameOf: outcomeName,
+      ...fields.outcome,
     }),
     ...listFilterChips({
       key: "who",
@@ -316,6 +367,23 @@ export function ServiceFilterPanel({
         nameOf={dueName}
         onToggle={fields.due.onToggle}
         onClear={fields.due.onClear}
+      />
+      <DateRangeFilter
+        title="Due between"
+        verb="Due"
+        param="due-between"
+        from={values.dueFrom}
+        to={values.dueTo}
+        setParams={setParams}
+      />
+      <MultiFilterSelect
+        label="Outcome"
+        allLabel="Any outcome"
+        options={OUTCOME_OPTIONS}
+        selected={values.outcomes}
+        nameOf={outcomeName}
+        onToggle={fields.outcome.onToggle}
+        onClear={fields.outcome.onClear}
       />
       {board ? null : (
         <MultiFilterSelect

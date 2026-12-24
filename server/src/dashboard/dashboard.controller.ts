@@ -5,7 +5,7 @@ import type { AuthUser } from '../common/types/auth-user';
 import { DashboardService } from './dashboard.service';
 import { DashboardFunnelDto } from './dto/dashboard-funnel.dto';
 import { DashboardRankDto } from './dto/dashboard-rank.dto';
-import { DashboardLeadsByOwnerDto } from './dto/dashboard-leads-by-owner.dto';
+import { DashboardRangeDto } from './dto/dashboard-range.dto';
 import type {
   Dashboard,
   DashboardFollowUpsByOwner,
@@ -53,9 +53,9 @@ export class DashboardController {
   @AuthenticatedOnly()
   leadsByOwner(
     @CurrentUser() user: AuthUser,
-    @Query() query: DashboardLeadsByOwnerDto,
+    @Query() query: DashboardRangeDto,
   ): Promise<DashboardLeadsByOwner | null> {
-    return this.dashboard.leadsByOwner(user, query.period);
+    return this.dashboard.leadsByOwner(user, query);
   }
 
   // Where leads came from; the same periods as the funnel.
@@ -73,8 +73,9 @@ export class DashboardController {
   @AuthenticatedOnly()
   followUpsByOwner(
     @CurrentUser() user: AuthUser,
+    @Query() query: DashboardRangeDto,
   ): Promise<DashboardFollowUpsByOwner | null> {
-    return this.dashboard.followUpsByOwner(user);
+    return this.dashboard.followUpsByOwner(user, query);
   }
 
   @Get('top-clients')

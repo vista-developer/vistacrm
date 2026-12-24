@@ -4,6 +4,7 @@
  * money is `Prisma.Decimal`, never a float.
  */
 import { addLocalDays } from '../common/company-time';
+import type { AgeingBucket } from '../common/constants';
 import {
   Prisma,
   type BillingCycleStatus,
@@ -116,4 +117,43 @@ export function fitProblem(
     return 'AMOUNT';
   }
   return null;
+}
+
+/** A range of company days; the same shape the list filters turn into a where. */
+export type DayRange = { gte?: string; lte?: string; lt?: string };
+
+/**
+ * The receivables ageing bucket of an open period (plan 26 B.5.2), by its due
+ * day against company today. A due day of today or later is not due yet; the
+ * four late buckets are 1 to 30, 31 to 60, 61 to 90 and over 90 days late.
+ */
+export function ageingBucket(due: string, today: string): AgeingBucket {
+  if (due >= today) return 'NOT_DUE';
+  if (due >= addLocalDays(today, -30)) return 'LATE_1_30';
+  if (due >= addLocalDays(today, -60)) return 'LATE_31_60';
+  if (due >= addLocalDays(today, -90)) return 'LATE_61_90';
+  return 'LATE_OVER_90';
+}
+
+/**
+ * The due days `ageingBucket` puts in a bucket, for the billing list's `due`
+ * filter, so the list and the report cannot disagree.
+ */
+export function ageingRange(bucket: AgeingBucket, today: string): DayRange {
+  switch (bucket) {
+    case 'NOT_DUE':
+      return { gte: today };
+    case 'LATE_1_30':
+      return { gte: addLocalDays(today, -30), lte: addLocalDays(today, -1) };
+    case 'LATE_31_60':
+      return { gte: addLocalDays(today, -60), lte: addLocalDays(today, -31) };
+    case 'LATE_61_90':
+      return { gte: addLocalDays(today, -90), lte: addLocalDays(today, -61) };
+    case 'LATE_OVER_90':
+      return { lt: addLocalDays(today, -90) };
+    default: {
+      const unreachable: never = bucket;
+      return unreachable;
+    }
+  }
 }

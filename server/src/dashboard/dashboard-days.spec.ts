@@ -1,7 +1,7 @@
 import {
   dashboardDays,
   funnelWindow,
-  leadsByOwnerWindow,
+  deskRange,
   moneyWindow,
   rankWindow,
 } from './dashboard-days';
@@ -114,22 +114,33 @@ describe('funnelWindow', () => {
   });
 });
 
-describe('leadsByOwnerWindow', () => {
-  it('works out today in Dubai, this month and last month', () => {
-    // 21:00 UTC on 31 December is already 1 January in Dubai.
-    const days = dashboardDays(new Date('2026-12-31T21:00:00Z'), 'Asia/Dubai');
-    expect(leadsByOwnerWindow('TODAY', days)).toEqual({
+describe('deskRange', () => {
+  it('is company today when no date is given', () => {
+    expect(deskRange({}, '2027-01-01')).toEqual({
       from: '2027-01-01',
       to: '2027-01-01',
     });
-    expect(leadsByOwnerWindow('THIS_MONTH', days)).toEqual({
-      from: '2027-01-01',
-      to: '2027-01-01',
-    });
-    expect(leadsByOwnerWindow('LAST_MONTH', days)).toEqual({
+  });
+
+  it('keeps a checked range', () => {
+    expect(deskRange({ from: '2026-12-01', to: '2026-12-31' }, 'x')).toEqual({
       from: '2026-12-01',
       to: '2026-12-31',
     });
+  });
+
+  it('refuses one date alone, a backwards range, an impossible date and over a year', () => {
+    expect(() => deskRange({ from: '2026-12-01' }, 'x')).toThrow();
+    expect(() => deskRange({ to: '2026-12-01' }, 'x')).toThrow();
+    expect(() =>
+      deskRange({ from: '2026-12-02', to: '2026-12-01' }, 'x'),
+    ).toThrow();
+    expect(() =>
+      deskRange({ from: '2026-02-30', to: '2026-03-01' }, 'x'),
+    ).toThrow();
+    expect(() =>
+      deskRange({ from: '2025-01-01', to: '2026-12-31' }, 'x'),
+    ).toThrow();
   });
 });
 

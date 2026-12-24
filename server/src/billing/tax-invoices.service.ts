@@ -13,6 +13,7 @@ import { ActivitiesService } from '../activities/activities.service';
 import { AuditService } from '../audit/audit.service';
 import { hasPermission } from '../common/authorization/has-permission';
 import { isInScope } from '../common/authorization/owner-scope';
+import type { ReportNarrowing } from '../common/authorization/report-narrowing';
 import { companyClock, companyDay } from '../common/company-time';
 import {
   BILLING_FILE_MAX_BYTES,
@@ -64,9 +65,17 @@ import { BillingCyclesService } from './billing-cycles.service';
 import type {
   BillingCycleDetail,
   PaymentProofDownload,
+  TaxInvoiceListRow,
   TaxInvoiceSendOptions,
+  TaxInvoiceSummaryLine,
 } from './billing.types';
 import type { AttachTaxInvoiceDto } from './dto/attach-tax-invoice.dto';
+import type {
+  ListTaxInvoicesDto,
+  TaxInvoiceFiltersDto,
+} from './dto/list-tax-invoices.dto';
+import { fixed } from './engagement-views';
+import type { Paginated } from '../common/types/paginated';
 import type { SendTaxInvoiceDto } from './dto/send-tax-invoice.dto';
 import type { VoidDto } from './dto/void.dto';
 import type { DayInvoiced } from './money-months';
@@ -93,6 +102,7 @@ const MSG_BUSY = 'This is being changed right now. Try again';
 const MSG_GONE = 'The file could not be found';
 const MSG_LOAD_FAILED = 'Failed to load the tax invoice';
 const MSG_SAVE_FAILED = 'Failed to save the tax invoice';
+const MSG_LIST_FAILED = 'The tax invoices could not be loaded';
 const MSG_NOT_SAVED = 'The file could not be saved';
 
 function msgNumberUsed(number: string): string {
@@ -293,26 +303,90 @@ export class TaxInvoicesService implements OnModuleInit {
   // --- invoiced (plan 26 A2) ----------------------------------------------------
 
   /**
+   * The one definition of "a live tax invoice in the reader's reach" (plan 26
+   * B.5.2): the company, not voided, its period in `BillingCyclesService.scopeWhere`
+   * (the deal owner's DEALS and BILLING scope, plus a report's narrowing), then
+   * the issue day range, currencies, deal owners and companies ANDed on top.
+   * The list, the summary, the dashboard chart and the reports all use it, so
+   * they cannot disagree.
+   */
+  private liveInvoicedWhere(
+    user: AuthUser,
+    filters: {
+      issuedFrom?: string | undefined;
+      issuedTo?: string | undefined;
+      currencies?: string[] | undefined;
+      ownerIds?: string[] | undefined;
+      accountIds?: string[] | undefined;
+    },
+    narrowing?: ReportNarrowing,
+  ): Prisma.TaxInvoiceWhereInput {
+    const cycle: Prisma.BillingCycleWhereInput[] = [
+      this.cycles.scopeWhere(user, narrowing),
+    ];
+    if (filters.ownerIds !== undefined && filters.ownerIds.length > 0) {
+      cycle.push({
+        engagement: {
+          is: { deal: { is: { ownerId: { in: filters.ownerIds } } } },
+        },
+      });
+    }
+    if (filters.accountIds !== undefined && filters.accountIds.length > 0) {
+      cycle.push({
+        engagement: { is: { accountId: { in: filters.accountIds } } },
+      });
+    }
+    const and: Prisma.TaxInvoiceWhereInput[] = [
+      {
+        companyId: user.companyId,
+        voidedAt: null,
+        billingCycle: { is: { AND: cycle } },
+      },
+    ];
+    if (filters.issuedFrom !== undefined || filters.issuedTo !== undefined) {
+      and.push({
+        issueDate: {
+          ...(filters.issuedFrom === undefined
+            ? {}
+            : { gte: toDate(filters.issuedFrom) }),
+          ...(filters.issuedTo === undefined
+            ? {}
+            : { lte: toDate(filters.issuedTo) }),
+        },
+      });
+    }
+    if (filters.currencies !== undefined && filters.currencies.length > 0) {
+      and.push({ currency: { in: filters.currencies } });
+    }
+    return { AND: and };
+  }
+
+  /** Billing and Deals View, as every read of billing money. */
+  private canReadMoney(user: AuthUser): boolean {
+    return (
+      hasPermission(user, BILLING, 'view') && hasPermission(user, DEALS, 'view')
+    );
+  }
+
+  /**
    * Live tax invoices by issue day and currency, for the dashboard's money
-   * chart. Same scope as the billing list: the invoice's period must be in the
-   * reader's DEALS and BILLING scope. Net and VAT stay `Decimal`; the caller
-   * rolls the days up by the stored DATE string.
+   * chart and the Money report. Same scope as the billing list. Net and VAT
+   * stay `Decimal`; the caller rolls the days up by the stored DATE string.
    */
   async invoicedByDay(
     user: AuthUser,
     range: { from: string; to: string },
+    narrowing?: ReportNarrowing,
   ): Promise<DayInvoiced[]> {
     try {
-      if (!hasPermission(user, BILLING, 'view')) return [];
-      if (!hasPermission(user, DEALS, 'view')) return [];
+      if (!this.canReadMoney(user)) return [];
       const groups = await this.prisma.taxInvoice.groupBy({
         by: ['issueDate', 'currency'],
-        where: {
-          companyId: user.companyId,
-          voidedAt: null,
-          issueDate: { gte: toDate(range.from), lte: toDate(range.to) },
-          billingCycle: { is: this.cycles.scopeWhere(user) },
-        },
+        where: this.liveInvoicedWhere(
+          user,
+          { issuedFrom: range.from, issuedTo: range.to },
+          narrowing,
+        ),
         _sum: { subtotal: true, vatAmount: true },
         _count: { _all: true },
       });
@@ -325,6 +399,126 @@ export class TaxInvoicesService implements OnModuleInit {
       }));
     } catch (error) {
       throw this.fail('invoicedByDay', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  /** `GET /tax-invoices`: the invoices behind the invoiced figures. Empty without Deals View. */
+  async list(
+    user: AuthUser,
+    query: ListTaxInvoicesDto,
+  ): Promise<Paginated<TaxInvoiceListRow>> {
+    try {
+      const empty = {
+        items: [],
+        total: 0,
+        page: query.page,
+        limit: query.limit,
+      };
+      if (!this.canReadMoney(user)) return empty;
+      const where = this.liveInvoicedWhere(user, query);
+      const total = await this.prisma.taxInvoice.count({ where });
+      const skip = (query.page - 1) * query.limit;
+      if (skip >= total) return { ...empty, total };
+      const rows = await this.prisma.taxInvoice.findMany({
+        where,
+        orderBy: [{ issueDate: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
+        skip,
+        take: query.limit,
+        select: {
+          id: true,
+          invoiceNumber: true,
+          issueDate: true,
+          currency: true,
+          subtotal: true,
+          vatAmount: true,
+          total: true,
+          billingCycleId: true,
+          billingCycle: {
+            select: {
+              engagement: {
+                select: {
+                  account: { select: { id: true, name: true } },
+                  deal: {
+                    select: {
+                      id: true,
+                      title: true,
+                      owner: {
+                        select: { id: true, name: true, isActive: true },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+      return {
+        items: rows.map((row) => {
+          const { deal, account } = row.billingCycle.engagement;
+          return {
+            id: row.id,
+            invoiceNumber: row.invoiceNumber,
+            issueDate: dateOnly(row.issueDate),
+            currency: row.currency,
+            subtotal: fixed(row.subtotal, row.currency),
+            vatAmount: fixed(row.vatAmount, row.currency),
+            total: fixed(row.total, row.currency),
+            client: { id: account.id, name: account.name },
+            deal: {
+              id: deal.id,
+              title: deal.title,
+              owner: {
+                id: deal.owner.id,
+                name: deal.owner.name,
+                active: deal.owner.isActive,
+              },
+            },
+            billingCycleId: row.billingCycleId,
+          };
+        }),
+        total,
+        page: query.page,
+        limit: query.limit,
+      };
+    } catch (error) {
+      throw this.fail('list', error, MSG_LIST_FAILED);
+    }
+  }
+
+  /** `GET /tax-invoices/summary`: net, VAT and total per currency over the same filters. */
+  async summary(
+    user: AuthUser,
+    filters: TaxInvoiceFiltersDto,
+  ): Promise<TaxInvoiceSummaryLine[]> {
+    try {
+      if (!this.canReadMoney(user)) return [];
+      const groups = await this.prisma.taxInvoice.groupBy({
+        by: ['currency'],
+        where: this.liveInvoicedWhere(user, filters),
+        _sum: { subtotal: true, vatAmount: true, total: true },
+        _count: { _all: true },
+      });
+      return groups
+        .map((group) => ({
+          currency: group.currency,
+          net: fixed(
+            group._sum.subtotal ?? new Prisma.Decimal(0),
+            group.currency,
+          ),
+          vat: fixed(
+            group._sum.vatAmount ?? new Prisma.Decimal(0),
+            group.currency,
+          ),
+          total: fixed(
+            group._sum.total ?? new Prisma.Decimal(0),
+            group.currency,
+          ),
+          invoices: group._count._all,
+        }))
+        .sort((a, b) => a.currency.localeCompare(b.currency));
+    } catch (error) {
+      throw this.fail('summary', error, MSG_LIST_FAILED);
     }
   }
 

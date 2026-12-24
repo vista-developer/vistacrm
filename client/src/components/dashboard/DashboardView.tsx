@@ -118,7 +118,7 @@ export function DashboardView() {
           </div>
           <div className="flex min-w-0 flex-col gap-4 md:gap-6">
             {overview.serviceWork ? (
-              <ServiceWorkRing serviceWork={overview.serviceWork} />
+              <ServiceWorkRing serviceWork={overview.serviceWork} data={data} />
             ) : null}
             <OperationalOverview data={data} />
             {data.comingUp.bills ? (

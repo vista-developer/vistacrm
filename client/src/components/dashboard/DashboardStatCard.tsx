@@ -19,7 +19,9 @@ import { cn } from "@/lib/utils";
  * "late" too. A comparison arrow always comes with words and is never coloured good or bad.
  */
 export function DashboardStatCard({ spec }: { spec: StatCardSpec }) {
-  const late = spec.figure.kind === "count" && spec.figure.late;
+  const late =
+    (spec.figure.kind === "count" && spec.figure.late) ||
+    (spec.figure.kind === "money" && spec.figure.line.late === true);
   const accent = late ? "coral" : spec.accent;
   const { detail } = spec;
   const compared = detail.mark === "up" || detail.mark === "down";
@@ -78,7 +80,10 @@ export function DashboardStatCard({ spec }: { spec: StatCardSpec }) {
             )}
           >
             {spec.figure.kind === "count" ? (
-              spec.figure.value
+              <>
+                {spec.figure.value}
+                {spec.figure.suffix ?? ""}
+              </>
             ) : (
               <>
                 <MoneyValue
@@ -118,6 +123,12 @@ export function DashboardStatCard({ spec }: { spec: StatCardSpec }) {
       </span>
     </>
   );
+  // A figure that may not open a list (a report narrower than its lists) is plain text.
+  if (!spec.href) {
+    return (
+      <div className={cn(shellClass, "hover:bg-card")}>{body}</div>
+    );
+  }
   // A caption with its own list needs two links, which cannot nest: the card's link covers it
   // from behind and the caption link sits above.
   if (spec.detailHref) {

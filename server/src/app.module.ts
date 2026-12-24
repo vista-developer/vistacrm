@@ -14,6 +14,7 @@ import { AttachmentsModule } from './attachments/attachments.module';
 import { CatalogModule } from './catalog/catalog.module';
 import { ConversionModule } from './conversion/conversion.module';
 import { DashboardModule } from './dashboard/dashboard.module';
+import { ReportsModule } from './reports/reports.module';
 import { DealsModule } from './deals/deals.module';
 import { FollowUpsModule } from './follow-ups/follow-ups.module';
 import { QuotationsModule } from './quotations/quotations.module';
@@ -65,6 +66,7 @@ import { UsersModule } from './users/users.module';
     BillingModule,
     ClientsModule,
     DashboardModule,
+    ReportsModule,
   ],
   controllers: [AppController],
   providers: [

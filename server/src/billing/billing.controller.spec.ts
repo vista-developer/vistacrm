@@ -21,6 +21,8 @@ describe('route permissions of feature 22', () => {
     ['waiting', 'view'],
     ['proof', 'view'],
     ['voidPayment', 'delete'],
+    ['taxInvoiceList', 'view'],
+    ['taxInvoiceSummary', 'view'],
     ['attachPayment', 'edit'],
     ['attachTaxInvoice', 'create'],
     ['taxInvoiceFile', 'view'],
@@ -34,10 +36,10 @@ describe('route permissions of feature 22', () => {
     });
   });
 
-  it('has exactly these 15 handlers', () => {
+  it('has exactly these 17 handlers', () => {
     const names = Object.getOwnPropertyNames(
       BillingController.prototype,
     ).filter((name) => name !== 'constructor');
-    expect(names).toHaveLength(15);
+    expect(names).toHaveLength(17);
   });
 });

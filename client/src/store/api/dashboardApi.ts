@@ -4,7 +4,7 @@ import type {
   DashboardFunnel,
   DashboardFunnelPeriod,
   DashboardLeadsByOwner,
-  DashboardStaffPeriod,
+  DashboardRange,
   DashboardLeadSourcePeriod,
   DashboardLeadSources,
   DashboardFollowUpsByOwner,
@@ -36,9 +36,9 @@ export const dashboardApi = baseApi.injectEndpoints({
     /** Leads received per staff member and where they are now. Null for Own-scope readers. */
     getDashboardLeadsByOwner: builder.query<
       DashboardLeadsByOwner,
-      DashboardStaffPeriod
+      DashboardRange
     >({
-      query: (period) => ({ url: "/dashboard/leads-by-owner", params: { period } }),
+      query: (range) => ({ url: "/dashboard/leads-by-owner", params: range }),
       providesTags: ["Dashboard"],
     }),
     /** Where leads came from, ranked by count. Null without Leads view. */
@@ -50,8 +50,8 @@ export const dashboardApi = baseApi.injectEndpoints({
       providesTags: ["Dashboard"],
     }),
     /** Open follow-ups per assignee. Null for Own-scope readers. */
-    getDashboardFollowUpsByOwner: builder.query<DashboardFollowUpsByOwner, void>({
-      query: () => "/dashboard/follow-ups-by-owner",
+    getDashboardFollowUpsByOwner: builder.query<DashboardFollowUpsByOwner, DashboardRange>({
+      query: (range) => ({ url: "/dashboard/follow-ups-by-owner", params: range }),
       providesTags: ["Dashboard"],
     }),
     /** Money received per company, per currency. Null without Billing and Deals view. */

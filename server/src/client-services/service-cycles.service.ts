@@ -7,14 +7,21 @@ import {
   Logger,
   NotFoundException,
   PreconditionFailedException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { AccountsService } from '../accounts/accounts.service';
 import { AuditService } from '../audit/audit.service';
 import { hasPermission } from '../common/authorization/has-permission';
 import { ownerScope, scopeUserIds } from '../common/authorization/owner-scope';
+import {
+  narrowingClauses,
+  type ReportNarrowing,
+} from '../common/authorization/report-narrowing';
 import { addLocalDays, companyDay } from '../common/company-time';
 import {
   DEFAULT_TX_OPTIONS,
+  REPORT_ROW_CAP,
+  REPORT_STAFF_ROWS,
   SERVICE_BOARD_DONE_DAYS,
 } from '../common/constants';
 import { isDeadlock } from '../common/db-helpers';
@@ -40,6 +47,7 @@ import type {
   ServiceWorkHistoryEntry,
   ServiceWorkSummary,
   ServiceWorkStates,
+  ServiceOutcomeReport,
   Paginated,
   PersonRef,
 } from './client-services.types';
@@ -60,7 +68,11 @@ import {
   moveProblem,
   movePatch,
   OPEN_CYCLE_STATUSES,
+  outcomeCounts,
+  outcomeWhere,
   ringStates,
+  type OutcomeFacts,
+  type ServiceOutcomeCounts,
   type StatusCounts,
 } from './service-cycle-rules';
 import {
@@ -83,6 +95,8 @@ const CS = PermissionModule.CLIENT_SERVICES;
 const MSG_NOT_FOUND = 'Work not found';
 const MSG_BAD_CURSOR = 'Invalid cursor';
 const MSG_EMPTY_UPDATE = 'Change at least one field';
+const MSG_DUE_ORDER = 'Choose a date on or after the first date';
+const MSG_TOO_MUCH = 'There is too much to show. Choose a shorter period.';
 const MSG_CLOSED_DUE = 'Finished work cannot change its due date';
 const MSG_DUE_BEFORE_START =
   'The due date must be on or after the period starts';
@@ -90,6 +104,15 @@ const MSG_LOAD_FAILED = 'Failed to load the work';
 const MSG_SAVE_FAILED = 'Failed to save the work';
 
 type Db = Prisma.TransactionClient;
+
+const ALL_STATUSES: readonly ServiceCycleStatus[] = [
+  'NOT_STARTED',
+  'WAITING_DOCUMENTS',
+  'IN_PROGRESS',
+  'IN_REVIEW',
+  'DONE',
+  'SKIPPED',
+];
 
 /** The filters a list, a board and a summary share. */
 type WorkFilters = ServiceWorkFiltersDto & {
@@ -123,14 +146,19 @@ export class ServiceCyclesService {
   ): Promise<Paginated<ServiceWorkCard>> {
     try {
       const today = companyDay(new Date(), user.company.timezone);
+      // With an `outcomes` filter the outcome decides, so Skipped can be listed.
+      const defaultStatuses: ServiceCycleStatus[] =
+        query.outcomes !== undefined && query.outcomes.length > 0
+          ? [...ALL_STATUSES]
+          : [
+              'NOT_STARTED',
+              'WAITING_DOCUMENTS',
+              'IN_PROGRESS',
+              'IN_REVIEW',
+              'DONE',
+            ];
       const where = this.whereOf(user, query, today, {
-        statuses: query.statuses ?? [
-          'NOT_STARTED',
-          'WAITING_DOCUMENTS',
-          'IN_PROGRESS',
-          'IN_REVIEW',
-          'DONE',
-        ],
+        statuses: query.statuses ?? defaultStatuses,
       });
       const [total, rows] = await Promise.all([
         this.prisma.serviceCycle.count({ where }),
@@ -278,6 +306,155 @@ export class ServiceCyclesService {
       return ringStates(late, notLate);
     } catch (error) {
       throw this.fail('stateCounts', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  /**
+   * Service work due in a period by outcome (plan 26 B.5.2): the lists' own
+   * where (company, `CLIENT_SERVICES` scope, the staff and service filters)
+   * over all six statuses and `dueDate` in `from..to`, plus the report scope on
+   * the assignee. So each cell equals the Services list's total for
+   * `due-between` (+ `outcome`, `service`, `who`). More than `REPORT_ROW_CAP`
+   * pieces is a 422. Names only.
+   */
+  async outcomes(
+    user: AuthUser,
+    window: { from: string; to: string },
+    input: ReportNarrowing & {
+      assigneeIds?: string[] | undefined;
+      serviceIds?: string[] | undefined;
+    },
+  ): Promise<ServiceOutcomeReport> {
+    try {
+      const today = companyDay(new Date(), user.company.timezone);
+      const where: Prisma.ServiceCycleWhereInput = {
+        AND: [
+          this.whereOf(
+            user,
+            {
+              dueFrom: window.from,
+              dueTo: window.to,
+              assigneeIds: input.assigneeIds,
+              serviceIds: input.serviceIds,
+            },
+            today,
+            { statuses: ALL_STATUSES },
+          ),
+          ...narrowingClauses(user, input, 'assigneeId'),
+        ],
+      };
+      const total = await this.prisma.serviceCycle.count({ where });
+      if (total > REPORT_ROW_CAP) {
+        throw new UnprocessableEntityException(MSG_TOO_MUCH);
+      }
+      const rows = await this.prisma.serviceCycle.findMany({
+        where,
+        select: {
+          dueDate: true,
+          status: true,
+          completedOn: true,
+          serviceId: true,
+          assigneeId: true,
+        },
+      });
+      const facts = rows.map((row) => ({
+        status: row.status,
+        dueDate: dateOnly(row.dueDate),
+        completedOn:
+          row.completedOn === null ? null : dateOnly(row.completedOn),
+        serviceId: row.serviceId,
+        assigneeId: row.assigneeId,
+      }));
+      const serviceIds = [...new Set(facts.map((row) => row.serviceId))];
+      const assigneeIds = [...new Set(facts.map((row) => row.assigneeId))];
+      const [services, people] = await Promise.all([
+        serviceIds.length === 0
+          ? Promise.resolve([])
+          : this.prisma.service.findMany({
+              where: { companyId: user.companyId, id: { in: serviceIds } },
+              select: { id: true, name: true },
+            }),
+        assigneeIds.length === 0
+          ? Promise.resolve([])
+          : this.prisma.user.findMany({
+              where: { companyId: user.companyId, id: { in: assigneeIds } },
+              select: { id: true, name: true, isActive: true },
+            }),
+      ]);
+      const group = (key: (row: (typeof facts)[number]) => string) => {
+        const map = new Map<string, OutcomeFacts[]>();
+        for (const row of facts) {
+          const list = map.get(key(row)) ?? [];
+          list.push(row);
+          map.set(key(row), list);
+        }
+        return map;
+      };
+      const serviceName = new Map(services.map((s) => [s.id, s.name]));
+      const personRef = new Map(
+        people.map((p) => [
+          p.id,
+          { id: p.id, name: p.name, active: p.isActive },
+        ]),
+      );
+      const byService: ServiceOutcomeReport['byService'] = [];
+      for (const [id, list] of group((row) => row.serviceId)) {
+        const name = serviceName.get(id);
+        if (name !== undefined) {
+          byService.push({
+            service: { id, name },
+            ...outcomeCounts(list, today),
+          });
+        }
+      }
+      const byPerson: ServiceOutcomeReport['byPerson'] = [];
+      for (const [id, list] of group((row) => row.assigneeId)) {
+        const person = personRef.get(id);
+        if (person !== undefined) {
+          byPerson.push({ person, ...outcomeCounts(list, today) });
+        }
+      }
+      const months = [...group((row) => row.dueDate.slice(0, 7))]
+        .map(([month, list]) => ({ month, ...outcomeCounts(list, today) }))
+        .sort((a, b) => a.month.localeCompare(b.month));
+      const byDueThenName = <T extends ServiceOutcomeCounts>(
+        a: T,
+        b: T,
+        nameA: string,
+        nameB: string,
+        idA: string,
+        idB: string,
+      ): number =>
+        b.due - a.due || nameA.localeCompare(nameB) || idA.localeCompare(idB);
+      byService.sort((a, b) =>
+        byDueThenName(
+          a,
+          b,
+          a.service.name,
+          b.service.name,
+          a.service.id,
+          b.service.id,
+        ),
+      );
+      byPerson.sort((a, b) =>
+        byDueThenName(
+          a,
+          b,
+          a.person.name,
+          b.person.name,
+          a.person.id,
+          b.person.id,
+        ),
+      );
+      return {
+        today,
+        totals: outcomeCounts(facts, today),
+        months,
+        byService,
+        byPerson: byPerson.slice(0, REPORT_STAFF_ROWS),
+      };
+    } catch (error) {
+      throw this.fail('outcomes', error, MSG_LOAD_FAILED);
     }
   }
 
@@ -588,6 +765,32 @@ export class ServiceCyclesService {
         OR: filters.due.map((bucket): Prisma.ServiceCycleWhereInput => ({
           dueDate: this.dateFilter(dueRange(bucket, today)),
         })),
+      });
+    }
+    if (filters.dueFrom !== undefined || filters.dueTo !== undefined) {
+      if (
+        filters.dueFrom !== undefined &&
+        filters.dueTo !== undefined &&
+        filters.dueTo < filters.dueFrom
+      ) {
+        throw fieldError('dueTo', MSG_DUE_ORDER);
+      }
+      and.push({
+        dueDate: {
+          ...(filters.dueFrom === undefined
+            ? {}
+            : { gte: toDate(filters.dueFrom) }),
+          ...(filters.dueTo === undefined
+            ? {}
+            : { lte: toDate(filters.dueTo) }),
+        },
+      });
+    }
+    if (filters.outcomes !== undefined && filters.outcomes.length > 0) {
+      and.push({
+        OR: filters.outcomes.map((outcome): Prisma.ServiceCycleWhereInput =>
+          outcomeWhere(outcome, today, this.prisma.serviceCycle.fields),
+        ),
       });
     }
     if (filters.assigneeIds !== undefined) {

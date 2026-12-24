@@ -10,6 +10,7 @@ Short, verified notes on installed libraries. Add a section after reading the in
 ## Prisma
 - Verify the installed major version's client/adapter setup (`@prisma/adapter-pg`, `pg`, `prisma.config`) before writing `PrismaService`.
 - Use `$transaction` for conversion, stage moves, reassignment and import batches.
+- Prisma 7 field references work on DATE columns, comparing one column with another in a `where` without raw SQL: `completedOn: { lte: prisma.serviceCycle.fields.dueDate }`, typed `Prisma.FieldRef<'ServiceCycle', 'DateTime'>` (verified on the dev DB, 2026-12-24, feature 26 Part B).
 - Partial unique indexes (e.g. unique normalized email where not null) need raw SQL in the migration; verify with an empty `migrate diff` afterwards.
 
 ## Auth: Passport JWT + bcrypt

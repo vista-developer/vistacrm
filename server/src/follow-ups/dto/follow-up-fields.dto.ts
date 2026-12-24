@@ -86,6 +86,15 @@ export class ListFollowUpsDto {
   @IsIn(FOLLOW_UP_DUE_FILTERS, { message: 'Choose a valid due filter' })
   due?: FollowUpDue;
 
+  /** Company days on the due date, both included; ANDed with the view and `due`. */
+  @IsOptional()
+  @Matches(DATE_PATTERN, { message: 'Enter a valid date' })
+  dueFrom?: string;
+
+  @IsOptional()
+  @Matches(DATE_PATTERN, { message: 'Enter a valid date' })
+  dueTo?: string;
+
   @IsOptional()
   @Transform(toList)
   @IsArray()

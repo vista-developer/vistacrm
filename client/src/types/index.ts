@@ -1025,6 +1025,11 @@ export type ListDealsParams = {
   /** Created between, company dates "YYYY-MM-DD", both ends included. */
   createdFrom?: string;
   createdTo?: string;
+  /** Closed between, company dates, both ends included (Plan 26 B). */
+  closedFrom?: string;
+  closedTo?: string;
+  /** Comma-separated `DealLostReason` values (Plan 26 B). */
+  lostReasons?: string;
   archived?: boolean;
   sort?: DealSort;
 };
@@ -1152,6 +1157,9 @@ export type ListFollowUpsParams = {
   types?: string;
   assigneeIds?: string;
   due?: FollowUpDueFilter;
+  /** Due between, company days, both included. */
+  dueFrom?: string;
+  dueTo?: string;
   sort?: FollowUpSort;
 };
 
@@ -2782,6 +2790,8 @@ export type ListBillingCyclesParams = {
   ownerIds?: string;
   intervals?: string;
   taxInvoice?: string;
+  /** Comma-separated currency codes (Plan 26 B). */
+  currencies?: string;
 };
 
 export type ReceivablesSummaryParams = Omit<
@@ -3023,6 +3033,11 @@ export type ServiceWorkFilterParams = {
   assigneeIds?: string;
   serviceIds?: string;
   accountIds?: string;
+  /** Due between, company dates "YYYY-MM-DD", both ends included, any status (Plan 26 B). */
+  dueFrom?: string;
+  dueTo?: string;
+  /** Comma-separated `ServiceOutcome` values (Plan 26 B). */
+  outcomes?: string;
 };
 
 export type ListServiceCyclesParams = ServiceWorkFilterParams & {
@@ -3331,7 +3346,8 @@ export type PaymentsSummary = {
   byCurrency: { currency: string; amount: string; payments: number }[];
 };
 
-export type DashboardStaffPeriod = "TODAY" | "THIS_MONTH" | "LAST_MONTH";
+/** A range of company days, both included. */
+export type DashboardRange = { from: string; to: string };
 
 export type DashboardStaffCounts = {
   received: number;
@@ -3344,9 +3360,8 @@ export type DashboardStaffCounts = {
   closed: number;
 };
 
-/** `GET /dashboard/leads-by-owner?period=`: null for readers whose leads reach is Own. */
+/** `GET /dashboard/leads-by-owner?from=&to=`: null for readers whose leads reach is Own. */
 export type DashboardLeadsByOwner = {
-  period: DashboardStaffPeriod;
   from: string;
   to: string;
   reach: "TEAM" | "COMPANY";
@@ -3369,16 +3384,21 @@ export type DashboardLeadSources = {
   total: number;
 } | null;
 
-/** `GET /dashboard/follow-ups-by-owner`: null for Own-scope readers. */
+/** `GET /dashboard/follow-ups-by-owner?from=&to=`: follow-ups due in the range; null for Own-scope readers. */
+export type DashboardFollowUpsCounts = {
+  due: number;
+  done: number;
+  open: number;
+  late: number;
+};
 export type DashboardFollowUpsByOwner = {
   reach: "TEAM" | "COMPANY";
-  rows: {
+  from: string;
+  to: string;
+  rows: ({
     assignee: { id: string; name: string; active: boolean };
-    open: number;
-    today: number;
-    late: number;
-  }[];
-  totals: { open: number; today: number; late: number };
+  } & DashboardFollowUpsCounts)[];
+  totals: DashboardFollowUpsCounts;
 } | null;
 
 export type DashboardRankPeriod = "THIS_QUARTER" | "THIS_YEAR";
@@ -3416,3 +3436,224 @@ export type DashboardTopStaff = {
     }[];
   }[];
 } | null;
+
+// Reports (feature 26, Part B). Mirrors section B.4.2 of plans/26-dashboard-and-reports.md and
+// server/src/reports/reports.types.ts. Money is a decimal string; the client never adds it.
+export type ReportPersonRef = { id: string; name: string; active: boolean };
+
+/** How the page builds list links so each list total equals the figure (B.5.3). */
+export type ReportLinks = {
+  /** Owner (or assignee) ids every link must carry; null means no extra owner filter. */
+  ownerIds: string[] | null;
+  /** False only when the ids would be more than 50: figures are then shown without links. */
+  exact: boolean;
+};
+
+export type ReportBase = {
+  from: string;
+  to: string;
+  today: string;
+  companyCurrency: string;
+};
+
+export type ReportFunnelCounts = DashboardFunnel["funnel"];
+export type ReportAlsoCounted = DashboardFunnel["alsoCounted"];
+
+export type ReportLeadStaffRow = {
+  owner: ReportPersonRef;
+  received: number;
+  new: number;
+  atc: number;
+  contacted: number;
+  qualified: number;
+  converted: number;
+  closed: number;
+  /** Null without Deals view. */
+  won: number | null;
+};
+
+export type ReportMoneyLine = {
+  currency: string;
+  billingInterval: BillingInterval;
+  value: string;
+};
+
+export type SalesReport = ReportBase & {
+  leads: {
+    reach: DashboardReach;
+    links: ReportLinks;
+    funnel: ReportFunnelCounts;
+    alsoCounted: ReportAlsoCounted;
+    byOwner: ReportLeadStaffRow[];
+    ownerTotals: Omit<ReportLeadStaffRow, "owner">;
+    bySource: {
+      source: { id: string; name: string } | null;
+      received: number;
+      converted: number;
+      won: number | null;
+    }[];
+  } | null;
+  closedDeals: {
+    reach: DashboardReach;
+    links: ReportLinks;
+    wonStageId: string | null;
+    lostStageId: string | null;
+    won: {
+      deals: number;
+      withoutAmount: number;
+      byCurrency: (ReportMoneyLine & { deals: number })[];
+    };
+    lost: {
+      deals: number;
+      byReason: { reason: DealLostReason | null; deals: number }[];
+    };
+    /** Whole percent of won out of won plus lost; null when both are 0. */
+    winRate: number | null;
+    byOwner: {
+      owner: ReportPersonRef;
+      won: number;
+      lost: number;
+      wonByCurrency: ReportMoneyLine[];
+    }[];
+  } | null;
+  openDeals: {
+    reach: DashboardReach;
+    links: ReportLinks;
+    openDeals: number;
+    withoutAmount: number;
+    byCurrency: DashboardMoneyByInterval[];
+    openStageIds: string[];
+    awaitingPaymentStageId: string | null;
+    byStage: DashboardStageSummary[];
+  } | null;
+};
+
+export type ReportMoneyMonth = {
+  month: string;
+  byCurrency: DashboardMoneyCell[];
+};
+export type ReportClientRank = NonNullable<DashboardTopClients>["byCurrency"][number];
+export type ReportStaffRank = NonNullable<DashboardTopStaff>["byCurrency"][number];
+
+export type AgeingBucket =
+  | "NOT_DUE"
+  | "LATE_1_30"
+  | "LATE_31_60"
+  | "LATE_61_90"
+  | "LATE_OVER_90";
+
+export type MoneyReport = ReportBase & {
+  reach: DashboardReach;
+  links: ReportLinks;
+  currencies: string[];
+  months: ReportMoneyMonth[];
+  totals: DashboardMoneyCell[];
+  testPaymentsLeftOut: number;
+  topClients: ReportClientRank[];
+  topStaff: {
+    previousFrom: string;
+    previousTo: string;
+    byCurrency: ReportStaffRank[];
+  };
+  receivables: {
+    byCurrency: {
+      currency: string;
+      outstanding: string;
+      late: string;
+      periods: number;
+      latePeriods: number;
+      buckets: { bucket: AgeingBucket; amount: string; periods: number }[];
+    }[];
+    topOwing: {
+      currency: string;
+      rows: {
+        client: { id: string; name: string | null };
+        outstanding: string;
+        late: string;
+        oldestLateDueDate: string | null;
+        periods: number;
+      }[];
+    }[];
+  };
+};
+
+export type ServiceOutcome =
+  | "ON_TIME"
+  | "DONE_LATE"
+  | "SKIPPED"
+  | "OPEN"
+  | "LATE_NOW";
+
+export type ServiceOutcomeCounts = {
+  due: number;
+  onTime: number;
+  doneLate: number;
+  skipped: number;
+  open: number;
+  lateNow: number;
+  /** Whole percent; null when nothing was finished, done late or late now. */
+  onTimeRate: number | null;
+};
+
+export type ServiceWorkReport = ReportBase & {
+  reach: DashboardReach;
+  links: ReportLinks;
+  totals: ServiceOutcomeCounts;
+  months: ({ month: string } & ServiceOutcomeCounts)[];
+  byService: ({ service: { id: string; name: string } } & ServiceOutcomeCounts)[];
+  byPerson: ({ person: ReportPersonRef } & ServiceOutcomeCounts)[];
+};
+
+export type ReportPeriodArgs = { from: string; to: string };
+export type SalesReportArgs = ReportPeriodArgs & {
+  /** Comma-separated ids. */
+  ownerIds?: string;
+  sourceIds?: string;
+};
+export type MoneyReportArgs = ReportPeriodArgs & { ownerIds?: string };
+export type ServiceWorkReportArgs = ReportPeriodArgs & {
+  assigneeIds?: string;
+  serviceIds?: string;
+};
+
+/** `GET /tax-invoices`: live tax invoices, newest first. */
+export type TaxInvoiceListRow = {
+  id: string;
+  invoiceNumber: string;
+  issueDate: string;
+  currency: string;
+  subtotal: string;
+  vatAmount: string;
+  total: string;
+  client: { id: string; name: string | null };
+  deal: {
+    id: string;
+    title: string;
+    owner: { id: string; name: string; active?: boolean };
+  };
+  billingCycleId: string;
+};
+
+export type TaxInvoiceFilterParams = {
+  issuedFrom?: string;
+  issuedTo?: string;
+  /** Comma-separated currency codes. */
+  currencies?: string;
+  /** Comma-separated deal owner ids. */
+  ownerIds?: string;
+  /** Comma-separated company ids. */
+  accountIds?: string;
+};
+export type ListTaxInvoicesParams = TaxInvoiceFilterParams & {
+  page?: number;
+  limit?: number;
+};
+export type TaxInvoicesSummary = {
+  byCurrency: {
+    currency: string;
+    net: string;
+    vat: string;
+    total: string;
+    invoices: number;
+  }[];
+};

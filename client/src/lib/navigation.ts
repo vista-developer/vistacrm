@@ -1,5 +1,6 @@
 import {
   Agreement01Icon,
+  Analytics01Icon,
   Briefcase01Icon,
   Building03Icon,
   Building06Icon,
@@ -179,6 +180,14 @@ export const NAV_ITEMS: NavItem[] = [
     mobilePrimary: true,
   },
   {
+    label: "Deals",
+    href: "/deals",
+    icon: Agreement01Icon,
+    group: "sales",
+    requires: { module: "DEALS", action: "view" },
+    mobilePrimary: true,
+  },
+  {
     label: "Companies",
     href: "/companies",
     icon: Building03Icon,
@@ -192,14 +201,7 @@ export const NAV_ITEMS: NavItem[] = [
     group: "sales",
     requires: { module: "CONTACTS", action: "view" },
   },
-  {
-    label: "Deals",
-    href: "/deals",
-    icon: Agreement01Icon,
-    group: "sales",
-    requires: { module: "DEALS", action: "view" },
-    mobilePrimary: true,
-  },
+
   {
     label: "Quotations",
     href: "/quotations",
@@ -242,6 +244,13 @@ export const NAV_ITEMS: NavItem[] = [
     requires: { module: "TASKS", action: "view" },
     mobilePrimary: true,
   },
+  // Not a bottom-nav slot: on phones it sits in the Menu drawer.
+  {
+    label: "Reports",
+    href: "/reports",
+    icon: Analytics01Icon,
+    requires: { module: "REPORTS", action: "view" },
+  },
   // Visible when any settings sub-page is visible; see visibleNavItems.
   {
     label: "Settings",
@@ -272,8 +281,11 @@ const PAGE_META: { href: string; meta: PageMeta }[] = [
   { href: "/quotations", meta: { title: "Quotations" } },
   { href: "/proformas", meta: { title: "Proformas" } },
   { href: "/billing", meta: { title: "Billing" } },
+  { href: "/billing/payments", meta: { title: "Payments received" } },
+  { href: "/billing/tax-invoices", meta: { title: "Tax invoices" } },
   { href: "/services", meta: { title: "Services" } },
   { href: "/follow-ups", meta: { title: "Follow-ups" } },
+  { href: "/reports", meta: { title: "Reports" } },
   { href: "/profile", meta: { title: "Profile" } },
   { href: "/settings", meta: { title: "Settings" } },
   { href: "/settings/services", meta: { title: "Services" } },

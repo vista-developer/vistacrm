@@ -904,10 +904,10 @@ describe('DashboardService.leadsByOwner', () => {
 
   it('is null without Leads View and for an Own-scope reader', async () => {
     const none = build();
-    expect(await none.service.leadsByOwner(userWith({}), 'TODAY')).toBeNull();
+    expect(await none.service.leadsByOwner(userWith({}), {})).toBeNull();
     const own = build();
     expect(
-      await own.service.leadsByOwner(userWith({ LEADS: 'OWN' }), 'TODAY'),
+      await own.service.leadsByOwner(userWith({ LEADS: 'OWN' }), {}),
     ).toBeNull();
   });
 
@@ -916,12 +916,8 @@ describe('DashboardService.leadsByOwner', () => {
     const countByOwner = jest.fn(() => Promise.resolve({ rows: [], totals }));
     (mocks.leads as unknown as Record<string, jest.Mock>).countByOwner =
       countByOwner;
-    const team = await service.leadsByOwner(
-      userWith({ LEADS: 'TEAM' }),
-      'TODAY',
-    );
+    const team = await service.leadsByOwner(userWith({ LEADS: 'TEAM' }), {});
     expect(team).toEqual({
-      period: 'TODAY',
       from: '2026-12-23',
       to: '2026-12-23',
       reach: 'TEAM',
@@ -934,7 +930,7 @@ describe('DashboardService.leadsByOwner', () => {
     });
     const admin = await service.leadsByOwner(
       userWith({ LEADS: 'OWN' }, 'SUPER_ADMIN'),
-      'LAST_MONTH',
+      { from: '2026-11-01', to: '2026-11-30' },
     );
     expect(admin?.reach).toBe('COMPANY');
     expect(admin?.from).toBe('2026-11-01');
@@ -977,18 +973,35 @@ describe('DashboardService rankings', () => {
   it('follow-ups by staff are null for Own reach and without Tasks View', async () => {
     const { service, mocks } = build();
     const countByAssignee = jest.fn(() =>
-      Promise.resolve({ rows: [], totals: { open: 0, today: 0, late: 0 } }),
+      Promise.resolve({
+        rows: [],
+        totals: { due: 0, done: 0, open: 0, late: 0 },
+      }),
     );
     (mocks.followUps as unknown as Record<string, jest.Mock>).countByAssignee =
       countByAssignee;
-    expect(await service.followUpsByOwner(userWith({}))).toBeNull();
+    expect(await service.followUpsByOwner(userWith({}), {})).toBeNull();
     expect(
-      await service.followUpsByOwner(userWith({ TASKS: 'OWN' })),
+      await service.followUpsByOwner(userWith({ TASKS: 'OWN' }), {}),
     ).toBeNull();
     expect(countByAssignee).not.toHaveBeenCalled();
     expect(
-      (await service.followUpsByOwner(userWith({ TASKS: 'TEAM' })))?.reach,
+      (await service.followUpsByOwner(userWith({ TASKS: 'TEAM' }), {}))?.reach,
     ).toBe('TEAM');
+    const read = await service.followUpsByOwner(userWith({ TASKS: 'TEAM' }), {
+      from: '2026-12-01',
+      to: '2026-12-23',
+    });
+    expect(read?.from).toBe('2026-12-01');
+    expect(callsOf(countByAssignee).at(-1)?.[1]).toEqual({
+      from: '2026-12-01',
+      to: '2026-12-23',
+    });
+    const today = await service.followUpsByOwner(
+      userWith({ TASKS: 'COMPANY' }),
+      {},
+    );
+    expect([today?.from, today?.to]).toEqual(['2026-12-23', '2026-12-23']);
   });
 
   it('top clients and staff are null without both Billing and Deals View', async () => {

@@ -1,4 +1,5 @@
 /** Mirrored in client/src/types/index.ts (plan 24, 4.3). */
+import type { ServiceOutcomeCounts } from './service-cycle-rules';
 import type {
   BillingInterval,
   ClientServiceStatus,
@@ -183,4 +184,21 @@ export type ServiceWorkHistoryEntry = {
 export type ServiceWorkHistory = {
   items: ServiceWorkHistoryEntry[];
   nextCursor: string | null;
+};
+
+/** Work due in a period by outcome, for the Service work report (plan 26 B). */
+export type ServiceOutcomeReport = {
+  /** Company today, the day the outcomes were worked out against. */
+  today: string;
+  totals: ServiceOutcomeCounts;
+  /** By due month; only months that have work (the caller adds the empty ones). */
+  months: ({ month: string } & ServiceOutcomeCounts)[];
+  /** Due most first, then name. */
+  byService: ({
+    service: { id: string; name: string };
+  } & ServiceOutcomeCounts)[];
+  /** Due most first, then name; at most `REPORT_STAFF_ROWS`. */
+  byPerson: ({
+    person: { id: string; name: string; active: boolean };
+  } & ServiceOutcomeCounts)[];
 };

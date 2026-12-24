@@ -4,15 +4,11 @@ import Link from "next/link";
 import { Group } from "@visx/group";
 import { Pie } from "@visx/shape";
 import { motion } from "motion/react";
+import { MyNextWork } from "@/components/dashboard/MyRows";
 import { ContentSurface } from "@/components/layout/ContentSurface";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 import { ACCENT_FILL, SERVICE_RING_DOT } from "@/lib/chart-colors";
-import {
-  dashboardLinks,
-  percentOf,
-  REACH_LABEL,
-  type RingState,
-} from "@/lib/dashboard";
+import { dashboardLinks, percentOf, type RingState } from "@/lib/dashboard";
 import { cn } from "@/lib/utils";
 import type { Dashboard } from "@/types";
 
@@ -25,9 +21,24 @@ const SEGMENTS: {
   fill: string;
 }[] = [
   { key: "late", label: "Late", field: "late", fill: ACCENT_FILL.coral },
-  { key: "waiting", label: "Waiting for documents", field: "waitingDocuments", fill: ACCENT_FILL.amber },
-  { key: "inProgress", label: "In progress", field: "inProgress", fill: ACCENT_FILL.blue },
-  { key: "notStarted", label: "Not started", field: "notStarted", fill: ACCENT_FILL.cyan },
+  {
+    key: "waiting",
+    label: "Waiting for documents",
+    field: "waitingDocuments",
+    fill: ACCENT_FILL.amber,
+  },
+  {
+    key: "inProgress",
+    label: "In progress",
+    field: "inProgress",
+    fill: ACCENT_FILL.blue,
+  },
+  {
+    key: "notStarted",
+    label: "Not started",
+    field: "notStarted",
+    fill: ACCENT_FILL.cyan,
+  },
 ];
 
 const SIZE = 160;
@@ -39,20 +50,27 @@ const RADIUS = SIZE / 2;
  * The picture is hidden from screen readers; the list beside it says the same in words, with each
  * count and share, and every row opens the Services list with that part's filters.
  */
-export function ServiceWorkRing({ serviceWork }: { serviceWork: ServiceWork }) {
+export function ServiceWorkRing({
+  serviceWork,
+  data,
+}: {
+  serviceWork: ServiceWork;
+  /** The whole dashboard, for the reader's own next work under the ring. */
+  data: Dashboard;
+}) {
   const reduceMotion = usePrefersReducedMotion();
   const { states, open } = serviceWork;
   const parts = SEGMENTS.map((s) => ({ ...s, value: states[s.field] })).filter(
     (s) => s.value > 0,
   );
   return (
-    <ContentSurface aria-labelledby="dashboard-ring" className="@container flex flex-col gap-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <h2 id="dashboard-ring" className="text-base font-semibold">
-          Service work
-        </h2>
-        <p className="text-xs text-muted-foreground">{REACH_LABEL[serviceWork.reach]}</p>
-      </div>
+    <ContentSurface
+      aria-labelledby="dashboard-ring"
+      className="@container flex flex-col gap-4"
+    >
+      <h2 id="dashboard-ring" className="text-base font-semibold">
+        Service work
+      </h2>
       {open === 0 ? (
         <p className="text-sm text-muted-foreground">No open service work.</p>
       ) : (
@@ -92,7 +110,9 @@ export function ServiceWorkRing({ serviceWork }: { serviceWork: ServiceWork }) {
               aria-hidden
               className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center"
             >
-              <span className="text-2xl font-semibold tabular-nums">{open}</span>
+              <span className="text-2xl font-semibold tabular-nums">
+                {open}
+              </span>
               <span className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
                 open
               </span>
@@ -107,10 +127,15 @@ export function ServiceWorkRing({ serviceWork }: { serviceWork: ServiceWork }) {
                 >
                   <span
                     aria-hidden
-                    className={cn("size-2.5 shrink-0 rounded-full", SERVICE_RING_DOT[s.key])}
+                    className={cn(
+                      "size-2.5 shrink-0 rounded-full",
+                      SERVICE_RING_DOT[s.key],
+                    )}
                   />
                   <span className="min-w-0 flex-1">{s.label}</span>
-                  <span className="font-medium tabular-nums">{states[s.field]}</span>
+                  <span className="font-medium tabular-nums">
+                    {states[s.field]}
+                  </span>
                   <span className="w-10 text-end text-xs text-muted-foreground tabular-nums">
                     {percentOf(states[s.field], open)}%
                   </span>
@@ -126,6 +151,7 @@ export function ServiceWorkRing({ serviceWork }: { serviceWork: ServiceWork }) {
       >
         {serviceWork.dueNext7Days} due in 7 days
       </Link>
+      <MyNextWork data={data} />
     </ContentSurface>
   );
 }

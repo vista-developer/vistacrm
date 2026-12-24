@@ -170,3 +170,30 @@ export type PaymentProofDownload = {
   size: number;
   disposition: string;
 };
+
+/** One row of `GET /tax-invoices`: a live tax invoice in the reader's scope (plan 26 B, BQ1). */
+export type TaxInvoiceListRow = {
+  id: string;
+  invoiceNumber: string;
+  issueDate: string;
+  currency: string;
+  subtotal: string;
+  vatAmount: string;
+  total: string;
+  client: { id: string; name: string | null };
+  deal: {
+    id: string;
+    title: string;
+    owner: { id: string; name: string; active: boolean };
+  };
+  billingCycleId: string;
+};
+
+/** `GET /tax-invoices/summary`: per currency, never added across currencies. */
+export type TaxInvoiceSummaryLine = {
+  currency: string;
+  net: string;
+  vat: string;
+  total: string;
+  invoices: number;
+};

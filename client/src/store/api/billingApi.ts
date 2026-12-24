@@ -8,6 +8,7 @@ import type {
   DealEngagement,
   ListBillingCyclesParams,
   ListPaymentsParams,
+  ListTaxInvoicesParams,
   Paginated,
   PaymentFilterParams,
   PaymentListRow,
@@ -16,7 +17,10 @@ import type {
   ReceivablesSummaryParams,
   RecordPaymentRequest,
   SendTaxInvoiceRequest,
+  TaxInvoiceFilterParams,
+  TaxInvoiceListRow,
   TaxInvoiceSendOptions,
+  TaxInvoicesSummary,
   VoidRequest,
   WaitingPayment,
   EngagementDetail,
@@ -48,6 +52,7 @@ const CYCLE_LIST = { type: "BillingCycle", id: "LIST" } as const;
 const CYCLE_SUMMARY = { type: "BillingCycle", id: "SUMMARY" } as const;
 const PAYMENT_LIST = { type: "Payment", id: "LIST" } as const;
 const WAITING = { type: "Payment", id: "WAITING" } as const;
+const TAX_INVOICE_LIST = { type: "TaxInvoice", id: "LIST" } as const;
 
 /**
  * Money recorded or removed changes the period, the setup (Active), the client and company status,
@@ -132,6 +137,24 @@ export const billingApi = baseApi.injectEndpoints({
     getPaymentsSummary: builder.query<PaymentsSummary, PaymentFilterParams>({
       query: (params) => ({ url: "/payments/summary", params }),
       providesTags: [PAYMENT_LIST, CYCLE_LIST],
+    }),
+    /**
+     * Live tax invoices by the day they were issued. Also tagged as billing periods, so attaching
+     * or voiding an invoice refreshes it.
+     */
+    listTaxInvoices: builder.query<
+      Paginated<TaxInvoiceListRow>,
+      ListTaxInvoicesParams
+    >({
+      query: (params) => ({ url: "/tax-invoices", params }),
+      providesTags: [TAX_INVOICE_LIST, CYCLE_LIST],
+    }),
+    getTaxInvoicesSummary: builder.query<
+      TaxInvoicesSummary,
+      TaxInvoiceFilterParams
+    >({
+      query: (params) => ({ url: "/tax-invoices/summary", params }),
+      providesTags: [TAX_INVOICE_LIST, CYCLE_LIST],
     }),
     getReceivablesSummary: builder.query<
       ReceivablesSummary,
@@ -220,7 +243,9 @@ export const billingApi = baseApi.injectEndpoints({
         headers: progressHeader(progressKey),
       }),
       invalidatesTags: (_result, error, { cycleId }) =>
-        error ? [] : [...cycleTags(cycleId), CYCLE_LIST],
+        error
+          ? []
+          : [...cycleTags(cycleId), CYCLE_LIST, TAX_INVOICE_LIST, "Dashboard" as const],
     }),
     getTaxInvoiceSendOptions: builder.query<TaxInvoiceSendOptions, string>({
       query: (id) => `/tax-invoices/${id}/send-options`,
@@ -254,7 +279,9 @@ export const billingApi = baseApi.injectEndpoints({
         body,
       }),
       invalidatesTags: (_result, error, { cycleId }) =>
-        error ? [] : [...cycleTags(cycleId), CYCLE_LIST],
+        error
+          ? []
+          : [...cycleTags(cycleId), CYCLE_LIST, TAX_INVOICE_LIST, "Dashboard" as const],
     }),
     /**
      * A mutation so nothing is cached: it returns an object URL for the file. Start it with
@@ -397,6 +424,8 @@ export const {
   useListBillingCyclesQuery,
   useListPaymentsQuery,
   useGetPaymentsSummaryQuery,
+  useListTaxInvoicesQuery,
+  useGetTaxInvoicesSummaryQuery,
   useGetReceivablesSummaryQuery,
   useGetBillingCycleQuery,
   useListWaitingPaymentsQuery,

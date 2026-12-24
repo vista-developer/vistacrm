@@ -38,7 +38,7 @@ export const REACH_LABEL: Record<DashboardReach, string> = {
  * keys are the ones in the filter components: `status`, `owner`, `who`, `assignee`, `due`, `stage`,
  * `expiring`, `followup`, `added`, `paid`, `currency`, `work`, `cycle`). Empty values are left out.
  */
-function link(path: string, query: Record<string, string | undefined>): string {
+export function link(path: string, query: Record<string, string | undefined>): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) {
     if (value) search.set(key, value);
@@ -160,11 +160,21 @@ export const dashboardLinks = {
   leadSource: (sourceId: string, from: string, to: string) =>
     link("/leads", { layout: "list", source: sourceId, added: `${from}..${to}` }),
   /**
-   * Follow-ups of one assignee (or everyone's when none) that are late, due today or all open.
-   * The page's `due` filter decides the rows; the server ignores `view` while `due` is set.
+   * Follow-ups due in a range, of one assignee (or everyone's when none): all due (`view=all`),
+   * done (`view=done`), open (`due=open`) or late (`due=late`), each with `due-between`.
    */
-  followUpsOf: (assigneeId: string | undefined, due: "late" | "today" | "open") =>
-    link("/follow-ups", { assignee: assigneeId, due }),
+  followUpsDue: (
+    assigneeId: string | undefined,
+    kind: "due" | "done" | "open" | "late",
+    from: string,
+    to: string,
+  ) =>
+    link("/follow-ups", {
+      assignee: assigneeId,
+      view: kind === "due" ? "all" : kind === "done" ? "done" : undefined,
+      due: kind === "open" || kind === "late" ? kind : undefined,
+      "due-between": `${from}..${to}`,
+    }),
   paymentsOfCompany: (accountId: string, from: string, to: string, currency: string) =>
     link("/billing/payments", { company: accountId, paid: `${from}..${to}`, currency }),
   /** Payments of one deal owner in a range and currency. */
@@ -220,10 +230,18 @@ export type StatCardSpec = {
   icon: HugeIcon;
   /** This card's own colour (icon chip and bar). Late overrides it with red. */
   accent: Accent;
-  href: string;
+  /** Null when the figure may not open a list (a report whose reach is narrower than the lists). */
+  href: string | null;
   /** Either a count, or one line per currency exactly as the server sent them. */
   figure:
-    | { kind: "count"; value: number; late: boolean }
+    | {
+        kind: "count";
+        /** A text such as "–" stands in for a rate that cannot be worked out. */
+        value: number | string;
+        late: boolean;
+        /** Written right after the value, for example "%". */
+        suffix?: string;
+      }
     | {
         kind: "money";
         /** One line only (the company currency first); the rest are counted in `more`. */

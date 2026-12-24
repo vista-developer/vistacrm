@@ -1547,3 +1547,476 @@ Same access and `receivedWhere`, grouped by the deal owner and currency, with th
 
 - **Operations desk Today tab** (wider reach): Leads by staff, then **Follow-ups by staff** (Staff, Open, Due today, Late; late in red with words), then Yours.
 - A new row of three cards under the charts, on desktop: **Where leads came from** (ranked rows, each with a thin vibrant bar sized by count, count on the right, period switch), **Top clients by money received** and **Top staff by money received** (ranked rows, amount on the right as a server string, a small up/down pill with words for staff; currency switch when more than one currency; period switch This quarter / This year). Phones: one column. Cards hidden when `null`. Rank numbers like Zoho ("1.", "2."). Empty states per card.
+
+---
+
+## B. Part B, revised (2026-12-24)
+
+Written 2026-12-24 against `5aa39fe` (Part A2 with A2.10 and A2.11 committed). This section is the contract for building Part B. Where it differs from sections 1 to 9 or from A2, this section applies to the reports pages; A2 still applies to `/dashboard`.
+
+### B.0 What this replaces
+
+**Superseded Part B items** (do not build them as written above):
+
+| Earlier item | Now |
+| --- | --- |
+| 4.2 route table (five routes, including `/reports/money/payments` and `/reports/receivables`) | Three report routes (B.4.1) plus list filter additions (B.4.3). Payments open `/billing/payments` (A2.4.3); receivables are part of `GET /reports/money` |
+| 4.2 `SalesReport`, `MoneyReport`, `ReportPayment`, `ReceivablesReport`, `ServiceWorkReport` types | B.4.2 types. `ReportPayment` is dropped (`PaymentListRow` exists) |
+| 4.2 DTOs `MoneyPaymentsDto`, `ReceivablesReportDto` | Dropped. `ReportPeriodDto` kept with the same rules |
+| 4.3 errors | B.4.4 |
+| 5.2 Part B rows (`funnel(user, period, { ownerIds, sourceIds, alsoScope })`, `receivedSummary(…alsoScope)`, `invoicedSummary`, `ageing`, `outcomes`) | B.5.2: the A2 methods gain one optional `ReportNarrowing` argument; new `LeadsService.report`, `DealsService.closedSummary`, `BillingCyclesService.ageing`, `ServiceCyclesService.outcomes` |
+| 5.10 `RECEIVABLES_TOP_CLIENTS = 20`, `AGEING_BUCKET_DAYS` | B.5.6 constants |
+| 6.1 `reportsApi` with five endpoints | B.6.6: three endpoints |
+| 6.2 Part B routes and nav | B.6.1 |
+| 6.3 Part B components (`FunnelChart`, `MoneyChart`, `ReportsTabs`, `ReportPeriodPicker`, `AgeingChart`, `ServiceWorkChart`, three views) | B.6.4: the A2 `FunnelChart`, `MoneyChart`, `DealStageChart`, `LeadsByStaff` and ranking cards are split into presentational parts reused by both pages; new pieces listed there |
+| 6.4 (`npx shadcn add chart`), 6.5 five colours | Done in A2: six tokens through `lib/chart-colors.ts` (CLAUDE.md row "Plan 26 A2: six vibrant tokens") |
+| 7 Part B specs and manual test 9 to 15 | B.7 |
+| 8 Part B work split | B.8 |
+
+**Answers that still stand** (2026-12-23): Q3 report scope = module scope AND `REPORTS` scope; Q4 revenue = money received (headline) and invoiced; Q5 test payments left out with a count; Q6 deal value per currency and billing interval; Q7 funnel as a cohort; Q8 ageing buckets from the period's due date; Q9 on-time definition; Q12 list filters so every figure opens its list; Q13 periods (with Last year added, B.5.4); Q16 CSV waits for feature 27.
+
+### B.1 Goal
+
+People with **Reports: View** see **Reports** in the menu. It opens three tabs, each with a period picker (This month by default, up to one year) and a staff filter:
+
+- **Sales**: four stat cards (leads received, converted, deals won, win rate); the lead funnel; **Where leads came from** with conversion per source; **Leads by staff** (received, where each lead is now, and won); **Deals won and lost** in the period (value per currency and billing period, lost reasons, by staff); **Open deals by stage** today.
+- **Money**: four stat cards (received, invoiced, still to pay, late); money received and invoiced by month; **Receivables ageing** today (not due yet, 1 to 30, 31 to 60, 61 to 90, over 90 days late) per currency; **Who owes most**; **Top clients** and **Top staff** by money received in the period, against the same number of days before.
+- **Service work**: four stat cards (work due, on-time rate, done late, late now); outcomes by month as stacked bars; **By service** and **By person** tables with the on-time rate.
+
+Every count and amount opens its list with the same filters, and the list's total equals the figure. Money is per currency, never mixed, worked out on the server. Each figure is limited by both the reader's Reports reach and the module's reach. Works at 390 px and in dark view; nothing relies on colour alone.
+
+### B.2 Scope
+
+**In**
+
+- Server module `server/src/reports/` with three routes (B.4.1); composition only.
+- One optional narrowing argument on the A2 read methods, and four new read methods in the owning modules (B.5.2).
+- List filter additions so every figure opens a list (B.4.3): billing `due` late buckets, `currencies`, page key `company`; service work `dueFrom`/`dueTo` and `outcomes`; deals `closedFrom`/`closedTo` and `lostReasons` (BQ3).
+- A **Tax invoices** list (`GET /tax-invoices`, `GET /tax-invoices/summary`, page `/billing/tax-invoices`) so invoiced figures open a list (BQ1).
+- Pages `/reports`, `/reports/sales`, `/reports/money`, `/reports/services`; the Reports nav item; `PAGE_META` entries.
+- Splitting five A2 dashboard components into presentational parts, with no visible change to the dashboard.
+
+**Out**
+
+- CSV export (feature 27), saved or emailed reports, targets, commission.
+- Currency conversion, MRR, profit, cost.
+- Proforma, quotation and reminder delivery reports; activity or call counts (calls are only logged notes here).
+- Lead status-change history ("contacted this month"): no status-change times are stored, so the funnel stays a cohort (Q7).
+- Any write, migration, event or audit row.
+
+### B.3 Prisma changes
+
+**None.** No migration, no seed, no new enum value, no `Setting` key. Indexes used: the section 3 table; `Deal (companyId, stageId)` for closed deals (`closedAt` has no index; the read is bounded by stage type WON/LOST and the period; measure in the rolled-back run and add an index only if a call takes over 500 ms on real data, as section 3 says); `TaxInvoice (companyId, issueDate)` for the tax invoice list.
+
+### B.4 API contract
+
+`{ success, data }` envelope. Company dates `YYYY-MM-DD`. Money: decimal strings with the currency beside them, per currency (and billing interval for deal values), never added across currencies, no totals from the client. No raw SQL anywhere in Part B.
+
+#### B.4.1 Report routes
+
+All three on `ReportsController` (`@Controller('reports')`), routing only, each with exactly `@RequirePermission(PermissionModule.REPORTS, 'view')`. The service then checks the module Views.
+
+| Method | Path | Also needs (else 403 "You can't see this report") | Query DTO | Response `data` |
+| --- | --- | --- | --- | --- |
+| GET | `/reports/sales` | `LEADS.view` or `DEALS.view` (each part is `null` without its own View) | `SalesReportDto` | `SalesReport` |
+| GET | `/reports/money` | `BILLING.view` and `DEALS.view` | `MoneyReportDto` | `MoneyReport` |
+| GET | `/reports/service-work` | `CLIENT_SERVICES.view` | `ServiceWorkReportDto` | `ServiceWorkReport` |
+
+**DTOs** (`server/src/reports/dto/`; GET query DTOs with `transform`; id lists use the existing `toList` transform, `@IsOptional()`, `@IsArray()`, `@ArrayMaxSize(MAX_LIST_FILTER_ITEMS)` (50), `@IsUUID('4', { each: true })`):
+
+`ReportPeriodDto`
+
+| Field | Rules |
+| --- | --- |
+| `from: string` | required; `@Matches(DATE_PATTERN, { message: 'Enter a valid date' })`; a real date (`parseLocalDate` not null), else 400 on `from` "Enter a valid date" |
+| `to: string` | same; `to >= from` else 400 on `to` "Choose a date on or after the first date"; days from `from` to `to` inclusive `<= REPORT_MAX_DAYS` (366) else 400 on `to` "Choose a period of up to one year" |
+
+The cross-field checks run in the pure `reportPeriod(dto)` in `reports/report-period.ts` (throws `fieldError`), as `createdAtRange` does.
+
+- `SalesReportDto extends ReportPeriodDto`: `ownerIds?: string[]` (lead and deal owners), `sourceIds?: string[]` (lead sources; narrows the lead parts only).
+- `MoneyReportDto extends ReportPeriodDto`: `ownerIds?: string[]` (deal owners).
+- `ServiceWorkReportDto extends ReportPeriodDto`: `assigneeIds?: string[]`, `serviceIds?: string[]`.
+
+#### B.4.2 Response types (server `reports/reports.types.ts`, mirrored in `client/src/types/index.ts`)
+
+```ts
+type Reach = 'OWN' | 'TEAM' | 'COMPANY';
+type PersonRef = { id: string; name: string; active: boolean };
+
+/** How the page builds list links so each list total equals the figure (B.5.3). */
+type ReportLinks = {
+  /** Owner (or assignee) ids every link must carry; null = no extra owner filter. */
+  ownerIds: string[] | null;
+  /** false only when the ids would be more than 50: the page then shows figures without links and says why. */
+  exact: boolean;
+};
+
+type ReportBase = { from: string; to: string; today: string; companyCurrency: string };
+
+// ---- Sales ----
+type LeadStaffRow = {
+  owner: PersonRef;
+  // A2.10 OwnerCounts: status today of the leads received in the period
+  received: number; new: number; atc: number; contacted: number; qualified: number; converted: number; closed: number;
+  won: number | null;                       // null without DEALS.view
+};
+type SalesReport = ReportBase & {
+  leads: {
+    reach: Reach;                            // narrowest of REPORTS and LEADS
+    links: ReportLinks;
+    funnel: FunnelCounts;                    // A2: added, contacted, qualified, converted, won | null
+    alsoCounted: AlsoCounted;                // stillNew, attempted, unqualified, junk
+    byOwner: LeadStaffRow[];                 // received desc, then name; at most LEADS_BY_OWNER_MAX_ROWS (50)
+    ownerTotals: Omit<LeadStaffRow, 'owner'>;
+    bySource: { source: { id: string; name: string } | null; received: number; converted: number; won: number | null }[]; // received desc, name
+  } | null;
+  closedDeals: {                             // null without DEALS.view (and when BQ3 is answered "leave it out")
+    reach: Reach;                            // narrowest of REPORTS and DEALS
+    links: ReportLinks;
+    wonStageId: string | null; lostStageId: string | null;
+    won: { deals: number; withoutAmount: number; byCurrency: { currency: string; billingInterval: BillingInterval; value: string; deals: number }[] };
+    lost: { deals: number; byReason: { reason: DealLostReason | null; deals: number }[] };  // deals desc
+    winRate: number | null;                  // whole percent of won / (won + lost), half up; null when both 0
+    byOwner: { owner: PersonRef; won: number; lost: number; wonByCurrency: { currency: string; billingInterval: BillingInterval; value: string }[] }[]; // won desc, name; at most 50
+  } | null;
+  openDeals: (Pick<PipelineSummary, 'openDeals' | 'withoutAmount' | 'byCurrency' | 'openStageIds' | 'awaitingPaymentStageId' | 'byStage'> & {
+    reach: Reach; links: ReportLinks;        // today, not limited to the period
+  }) | null;
+};
+
+// ---- Money ----
+type AgeingBucket = 'NOT_DUE' | 'LATE_1_30' | 'LATE_31_60' | 'LATE_61_90' | 'LATE_OVER_90';
+type MoneyReport = ReportBase & {
+  reach: Reach;                              // narrowest of REPORTS, BILLING and DEALS
+  links: ReportLinks;
+  currencies: string[];                      // any figure below; company currency first, then A to Z
+  months: MoneyMonth[];                      // A2 MoneyCell per currency; every month touching the period, empty ones included
+  totals: MoneyCell[];                       // per currency over the whole period
+  testPaymentsLeftOut: number;
+  topClients: ClientRank[];                  // A2.11 shape, at most REPORT_RANK_ROWS (10) per currency
+  topStaff: { previousFrom: string; previousTo: string; byCurrency: StaffRank[] }; // A2.11 shape
+  receivables: {                             // as of company today; the period does not apply
+    byCurrency: {
+      currency: string;
+      outstanding: string; late: string;     // late = the four late buckets, summed on the server (equals /billing-cycles/summary overdue)
+      periods: number; latePeriods: number;
+      buckets: { bucket: AgeingBucket; amount: string; periods: number }[]; // all five, in order, zeros included
+    }[];
+    // late desc, then outstanding desc, then name; at most REPORT_OWING_ROWS (20) per currency
+    topOwing: { currency: string; rows: { client: { id: string; name: string | null }; outstanding: string; late: string; oldestLateDueDate: string | null; periods: number }[] }[];
+  };
+};
+
+// ---- Service work ----
+type ServiceOutcomeCounts = {
+  due: number;        // work with dueDate in the period, any status
+  onTime: number;     // DONE and completedOn <= dueDate
+  doneLate: number;   // DONE and completedOn > dueDate
+  skipped: number;    // SKIPPED
+  open: number;       // open status and dueDate >= today
+  lateNow: number;    // open status and dueDate < today
+  onTimeRate: number | null; // whole percent onTime / (onTime + doneLate + lateNow), half up; null when that is 0
+};
+type ServiceWorkReport = ReportBase & {
+  reach: Reach;                              // narrowest of REPORTS and CLIENT_SERVICES
+  links: ReportLinks;                        // ids go into `who`
+  totals: ServiceOutcomeCounts;
+  months: ({ month: string } & ServiceOutcomeCounts)[];  // by dueDate month, every month touching the period
+  byService: ({ service: { id: string; name: string } } & ServiceOutcomeCounts)[]; // due desc, name
+  byPerson: ({ person: PersonRef } & ServiceOutcomeCounts)[];                     // due desc, name; at most 50
+};
+```
+
+`FunnelCounts`, `AlsoCounted`, `MoneyCell`, `MoneyMonth`, `ClientRank`, `StaffRank`, `PipelineSummary` are the existing A2 types (`lead-funnel.ts`, `money-months.ts`, `money-ranking.ts`, `deals.types.ts`). Names follow the list rules they summarise: people from the user record (names only, no email or phone); `topOwing` client names by the billing list's client rule (`name: null` when that list hides it); the `topClients` rule is A2.11's.
+
+#### B.4.3 List additions (so every figure opens a list)
+
+Each is ANDed with the list's scope and other filters; none widens. Existing routes and guards are unchanged.
+
+| List | Server field (DTO) | Rules | Page URL key | Meaning |
+| --- | --- | --- | --- | --- |
+| `/billing-cycles`, `/billing-cycles/summary` | `due` gains `LATE_1_30`, `LATE_31_60`, `LATE_61_90`, `LATE_OVER_90` | `@IsIn(DUE_FILTERS, { each: true })` as today | `due` | open status and `dueDate` in the bucket's range (`ageingRange`, B.5.2). "Not due yet" opens `NEXT_30_DAYS,LATER` |
+| same | `currencies?: string[]` | `toList`, `@ArrayMaxSize(50)`, each `@Matches(/^[A-Z]{3}$/)` | `currency` | `currency in` |
+| same | `accountIds` (exists) | as today | `company` (new on the page; chip shows the company name) | as today |
+| `/service-cycles`, `/service-cycles/board`, `/service-cycles/summary` | `dueFrom?`, `dueTo?` | `@IsOptional() @Matches(DATE_PATTERN)`, real date, `dueTo >= dueFrom` else 400 on `dueTo` "Choose a date on or after the first date" | `due-between=<from>..<to>` | `dueDate` between, any status |
+| same | `outcomes?: ServiceOutcome[]` | `toList`, `@ArrayMaxSize(5)`, `@IsIn(SERVICE_OUTCOMES, { each: true })` (`ON_TIME`, `DONE_LATE`, `SKIPPED`, `OPEN`, `LATE_NOW`) | `outcome` | OR of `outcomeWhere(outcome, today)` (B.5.2). When `outcomes` is set and `statuses` is not, the list's default status set becomes all six statuses (so Skipped can be listed); the outcome decides |
+| `/deals` (BQ3) | `closedFrom?`, `closedTo?` | as `createdFrom`/`createdTo` (through the generalised `dateRangeOn`, B.5.2) | `closed=<from>..<to>` | `closedAt` in company days |
+| same (BQ3) | `lostReasons?: DealLostReason[]` | `toList`, `@ArrayMaxSize(10)`, `@IsEnum(DealLostReason, { each: true })` | `reason` | `lostReason in` |
+| new `/tax-invoices` (BQ1) | `TaxInvoiceFiltersDto`: `issuedFrom?`, `issuedTo?` (as `paidFrom`/`paidTo`), `currencies?`, `ownerIds?` (deal owners), `accountIds?` | as `PaymentFiltersDto` | `issued`, `currency`, `owner`, `company` | live (`voidedAt: null`) tax invoices whose period is in `BillingCyclesService.scopeWhere` |
+
+**Tax invoices list (BQ1)**: `GET /tax-invoices` (`ListTaxInvoicesDto extends TaxInvoiceFiltersDto`, `page = 1`, `limit = 25` max 100, fixed sort `issueDate desc, createdAt desc, id asc`) → `{ items: TaxInvoiceListRow[], total, page, limit }`; `GET /tax-invoices/summary` (`TaxInvoiceFiltersDto`) → `{ byCurrency: { currency: string; net: string; vat: string; total: string; invoices: number }[] }`. Both `@RequirePermission(BILLING, 'view')`; without `DEALS.view` the service returns an empty page and empty summary (as `/payments`). Both declared on the billing controller before the `tax-invoices/:id/...` routes. Errors: 400 field messages; 500 "The tax invoices could not be loaded" (logs `[tax-invoices:list]`, `[tax-invoices:summary]`).
+
+```ts
+type TaxInvoiceListRow = {
+  id: string; invoiceNumber: string; issueDate: string; currency: string;
+  subtotal: string; vatAmount: string; total: string;   // stored values as server strings
+  client: { id: string; name: string | null };          // the billing list's client rule
+  deal: { id: string; title: string; owner: { id: string; name: string } };
+  billingCycleId: string;
+};
+```
+
+#### B.4.4 Errors
+
+| Case | Status | Message |
+| --- | --- | --- |
+| No session | 401 | (as today) |
+| No `REPORTS.view` | 403 | (guard) |
+| Module View missing (B.4.1) | 403 | "You can't see this report" |
+| Bad or impossible dates, `to < from`, more than 366 days, bad ids, more than 50 ids, bad currency, bad outcome or reason | 400 | the field message |
+| Service work: more than `REPORT_ROW_CAP` (20,000) rows in the period | 422 | "There is too much to show. Choose a shorter period." |
+| Unexpected, or a 5xx from an owning module | 500 | "The report could not be loaded" (log `[reports:sales|money|service-work] user=<id>`, ids and counts only); 4xx pass through unchanged (the dashboard's `guarded` rule) |
+
+### B.5 Service rules
+
+#### B.5.1 Composition
+
+- `ReportsService` has no `PrismaService`, writes nothing, emits nothing, writes no audit row. It checks Views, works out the period, calls the owning read methods with `{ alsoScope: REPORTS, ownerIds }` and composes. The parts of one response run in one `Promise.all`.
+- `ReportsModule` imports `LeadsModule`, `DealsModule`, `BillingModule`, `ClientServicesModule`, `SettingsModule`.
+- Quoted invariants that bind: "Controllers contain no Prisma calls and no business logic." "Every service method that touches owned records takes the current user and applies company + permission scope — never return unscoped data and rely on the frontend to filter." "`PrismaService` is the only way modules touch the database." "Modules communicate through domain events or provider interfaces; no module imports another module's repository or reaches into its tables." "Money uses `Decimal`, never floats." "Records are archived (`archivedAt`) rather than hard-deleted unless the entity explicitly allows deletion; archived records are excluded from lists and reports by default."
+
+#### B.5.2 Read methods (one definition each)
+
+A shared type in `common/authorization/report-narrowing.ts`:
+
+```ts
+export type ReportNarrowing = { alsoScope?: PermissionModule; ownerIds?: string[] };
+```
+
+`alsoScope` adds `ownerScope(user, alsoScope, <the method's owner field>)` to the method's own scope AND; `ownerIds` is ANDed on the same owner field. Both only narrow. Dashboard calls pass nothing, so the dashboard and its parity run are unchanged.
+
+| Module | Method | Change | Notes |
+| --- | --- | --- | --- |
+| leads | `LeadsService.report(user, window, { ownerIds?, sourceIds?, alsoScope? })` | new | Cohort = the funnel's (`scopeWhere` + REPORTS on `ownerId` + `archivedAt: null` + `createdRangeWhere`) + `ownerId in` + `sourceId in`. Query 1: `groupBy(['ownerId','sourceId','status'])` `_count`. Query 2 (only with `DEALS.view`): `groupBy(['ownerId','sourceId'])` over cohort ∧ `CONVERTED` ∧ `convertedDeal is DealsService.wonWhere(user, { alsoScope })`. Then owner names and source names (2 queries on the ids found). Pure fold `leadReport(groups, wonGroups, owners, sources)` in `leads/lead-report.ts`, reusing `funnelCounts` and `foldOwnerCounts`/`ownerRows`, so the funnel, A2.10 and the report cannot disagree |
+| leads | `funnel`, `countByOwner`, `countBySource` | unchanged | dashboard only |
+| deals | `wonWhere(user, narrowing?)` | extended | adds REPORTS on `ownerId` when asked |
+| deals | `pipelineSummary(user, { ownerId?, stages?, ownerIds?, alsoScope? })` | extended | the same `groupBy`, narrowed |
+| deals | `DealsService.closedSummary(user, window, narrowing)` (BQ3) | new | `groupBy(['stageId','ownerId','currency','billingInterval','lostReason'])` with `_sum.netAmount`, `_count._all`, `_count.netAmount` over the deals list's own `listWhere` with `stageIds = [won, lost]` of the default pipeline (found by type, never by name), the new `closedFrom/closedTo`, `archived: false`, plus REPORTS and `ownerIds`. So each count equals the list's total for `stage` + `closed` (+ `reason`). Owner names: 1 query. Pure fold `closedDeals(groups, stages, owners)` in `deals/closed-deals.ts`: `Decimal` sums per currency and interval, rounded once per line with `fixed`; `winRate` |
+| common | `createdAtRange` → `dateRangeOn(field, range, timeZone)` in `created-range.ts` | generalised | `createdAtRange` stays as a wrapper; `closedAt` uses the same function |
+| billing | `PaymentsService.receivedByDay(user, range, narrowing?)`, `receivedByDeal(user, windows, narrowing?)`, `testCount(user, range, narrowing?)` | extended | `receivedWhere` adds REPORTS on the deal's `ownerId` (inside `deal.is.AND`, beside DEALS and BILLING) and `ownerIds`. `/payments` and `/payments/summary` unchanged |
+| billing | `BillingCyclesService.scopeWhere(user, narrowing?)` | extended | REPORTS beside DEALS and BILLING on the deal owner; `ownerIds` the same |
+| billing | `TaxInvoicesService.invoicedByDay(user, range, narrowing?)` | extended | `billingCycle: { is: cycles.scopeWhere(user, narrowing) }`; moves onto the `liveInvoicedWhere` builder below |
+| billing | `BillingCyclesService.ageing(user, narrowing)` | new | open periods (`UNPAID`, `PARTIAL`) in `scopeWhere(user, narrowing)`; select `currency`, `amount`, `paidAmount`, `dueDate`, the account id and the billing list's client-name inputs. Pure `foldAgeing(rows, today, REPORT_OWING_ROWS)` in `billing/ageing.ts`: outstanding = `outstandingOf`; bucket = `ageingBucket`. The same unbounded read of open periods as `summary` does today |
+| billing | `ageingBucket(due, today)`, `ageingRange(bucket, today)` | new, pure, `cycle-rules.ts` | `NOT_DUE` = due ≥ today; `LATE_1_30` = today−30 ≤ due ≤ today−1; `LATE_31_60` = today−60 … today−31; `LATE_61_90` = today−90 … today−61; `LATE_OVER_90` = due < today−90. `listWhere` builds the new `due` values from `ageingRange`, so list and report cannot disagree |
+| billing | `TaxInvoicesService.list`, `summary` (BQ1) | new | `liveInvoicedWhere(user, filters, narrowing?)` = company + `voidedAt: null` + `billingCycle is scopeWhere(user, narrowing)` + `issueDate` range + `currency in` + deal `ownerId in` + `accountId in`. One builder for the list, the summary, the dashboard chart and the report |
+| client-services | `ServiceCyclesService.outcomes(user, window, { assigneeIds?, serviceIds?, alsoScope? })` | new | where = `whereOf` (scope + REPORTS on `assigneeId` + filters) with all six statuses and `dueDate` in `[from, to]`. `count` first; above `REPORT_ROW_CAP` → 422. Then `findMany` select `dueDate`, `status`, `completedOn`, `serviceId`, `assigneeId`; service and person names (2 queries). Pure `serviceOutcome(row, today)` and `outcomeCounts(rows, today)` in `service-cycle-rules.ts` |
+| client-services | `outcomeWhere(outcome, today)` | new, pure, `service-cycle-rules.ts` | `ON_TIME`: `status DONE` ∧ `completedOn <= dueDate`; `DONE_LATE`: `status DONE` ∧ `completedOn > dueDate`; both through a Prisma field reference (`prisma.serviceCycle.fields.dueDate`). The backend agent confirms field references on DATE columns in the installed Prisma 7 and records it in `library-docs.md`; if they do not work it stops and reports (no raw SQL without the developer's word). `SKIPPED`: status. `OPEN`: open status ∧ `dueDate >= today`. `LATE_NOW`: open status ∧ `dueDate < today`. The classifier and the fragments are specced against the same rows |
+| settings | `SettingsService.currencies` | reused | `companyCurrency` |
+
+Month keys: `monthKeys`/`moneyMonths` from `money-months.ts` with `count = monthSpan(from, to)` (pure, `reports/report-period.ts`). DATE columns give month keys by `slice(0, 7)`; `Lead.createdAt` and `Deal.closedAt` go through `startOfDay` in the company zone. Payments dated after today never count (`receivedWhere` already caps at today).
+
+#### B.5.3 Report scope and links (Q3, as answered)
+
+- `reach` = `narrowestScope(user, [REPORTS, ...modules])`.
+- Every figure: module scope AND `REPORTS` scope on the same owner field (leads `ownerId`; deals, billing, payments, tax invoices the deal's `ownerId`; work `assigneeId`), AND the query's `ownerIds`/`assigneeIds`.
+- The lists the figures open do not apply `REPORTS`. So each part carries `links`, made by the pure `reportLinks(user, modules, queryIds)` in `reports/report-scope.ts`:
+  - REPORTS reach not narrower than the narrowest module reach → `ownerIds` = the query ids or `null`, `exact: true`. This is every built-in role (Admin, Manager and Sales have the same reach on Reports as on these modules).
+  - REPORTS narrower → `ownerIds` = `scopeUserIds(user, REPORTS)` intersected with the query ids when given; `exact: false` only when that list is longer than 50.
+  - Per-person rows always link with that one person's id (their figure is already inside both scopes).
+- An Own-reach reader never sees an owner filter, and their by-staff and by-person tables are hidden (one row).
+
+#### B.5.4 Periods
+
+- `from`, `to` inclusive company dates, at most 366 days. The server never guesses a preset.
+- Presets worked out in the browser from `useCompanyToday` (`lib/reports.ts`, pure): **This month** (default, the 1st to today), Last month, This quarter (to today), Last quarter, This year (to today), Last year, Last 12 months (the 1st of the month 11 months back to today), Custom (two `DatePicker`s). The URL holds only `from` and `to`; the picker shows the preset whose dates match, else "Custom". No `from`/`to` in the URL means This month.
+- Top staff compares with the same number of days just before `from` (`previousWindow(from, to)`, pure, `report-period.ts`); the caption names both ranges.
+- The current month in charts is labelled "so far".
+
+#### B.5.5 Query budget
+
+Counted in the rolled-back run only: `/reports/sales` at most 14 queries, `/reports/money` at most 12, `/reports/service-work` at most 6. Target p95 under 500 ms on dev data.
+
+#### B.5.6 Constants
+
+Server `common/constants.ts`: `REPORT_MAX_DAYS = 366`, `REPORT_ROW_CAP = 20_000`, `REPORT_RANK_ROWS = 10`, `REPORT_OWING_ROWS = 20`, `SERVICE_OUTCOMES`, `AGEING_BUCKETS`. Client `lib/constants.ts` mirrors `REPORT_MAX_DAYS`, `SERVICE_OUTCOMES`, `AGEING_BUCKETS`. Section 5.10's `RECEIVABLES_TOP_CLIENTS` and `AGEING_BUCKET_DAYS` are not added.
+
+#### B.5.7 Transactions, events, audit
+
+None.
+
+### B.6 Frontend contract
+
+#### B.6.1 Routes and navigation
+
+- `client/src/app/(protected)/reports/page.tsx`: redirects to the first tab the reader may open (Sales, Money, Service work); none → `AccessDenied`.
+- `reports/sales/page.tsx`, `reports/money/page.tsx`, `reports/services/page.tsx`, each rendering its view inside `ReportsLayout`.
+- `billing/tax-invoices/page.tsx` (BQ1) rendering `TaxInvoicesManagement`.
+- `lib/navigation.ts`: a **Reports** item after Follow-ups and before Settings, no group, `requires: { module: 'REPORTS', action: 'view' }`, not `mobilePrimary` (phones: the Menu drawer); a Hugeicons chart icon that exists in `@hugeicons/core-free-icons` (for example `Analytics01Icon`). `PAGE_META`: `/reports` "Reports", `/billing/tax-invoices` "Tax invoices". Leave the Deals/Companies order and the `/billing/payments` entry as found until BQ2 is answered.
+- Tab visibility (UX only; the API is the boundary): Sales needs `REPORTS.view` and (`LEADS.view` or `DEALS.view`); Money needs `REPORTS.view`, `BILLING.view` and `DEALS.view`; Service work needs `REPORTS.view` and `CLIENT_SERVICES.view`.
+- URL state: `from`, `to`; `owner` (Sales, Money), `source` (Sales); `who`, `service` (Service work); `currency` for the Money cards. A shared link reproduces the page.
+
+#### B.6.2 Layout (each tab)
+
+Top to bottom; one column on phones in the same order:
+
+1. **Toolbar** (not a card): `ReportsTabs` (link tabs, `SettingsTabs` pattern, `aria-label="Report sections"`); then `ReportPeriodPicker` and a **Filters** button opening the same Filters panel the lists use (`OwnerFilterSelect`, `MultiFilterSelect`); `ActiveFilterChips` below; the period in words ("1 – 24 Dec 2026") with the reach caption ("Your team").
+2. **Stat row**: four equal compact `DashboardStatCard`s (A2.10 shape), `grid-cols-1 sm:grid-cols-2 xl:grid-cols-4`, built by pure spec functions in `lib/reports.ts`. A card whose part is `null` is left out; fewer cards are not stretched.
+3. **Panels**: `ContentSurface`, never nested, `gap-4 md:gap-6`; two per row on `xl` where noted. Dense tables (`Table`, few borders, `divide-y divide-border/60`), numbers `tabular-nums` and right-aligned.
+
+**Sales** (`SalesReportView`)
+
+- Stat cards: **Leads received** (`funnel.added` → leads added in the period), **Converted** (`funnel.converted`, detail "N% of received" → the converted step), **Deals won** (`closedDeals.won.deals`, detail the first value line, company currency first, "+N more" → won deals closed in the period), **Win rate** (`winRate`%, detail "N won · M lost" → won and lost deals closed in the period).
+- Row (`xl` two columns): **Lead funnel** (`FunnelView`, no period select; steps link with `owner` from `links`) | **Where leads came from** (ranked rows with a `MiniBar` per source sized by received; columns Received, Converted, Won, Conversion %; the no-source row unlinked, as A2.11).
+- **Leads by staff** (full width; `LeadsByStaffTable` with extra **Won** and **Conversion** % columns; totals row; caption "Where each lead is now"). Hidden at Own reach.
+- Row (`xl` two columns): **Deals won and lost** (`ClosedDealsCard`: won value lines through `MoneyLines` per currency and billing period; lost by reason rows with the deals list's reason words; by-staff rows Won, Lost, Won value) | **Open deals by stage** (`DealStageChart` fed by `openDeals`, caption "Today").
+
+**Money** (`MoneyReportView`)
+
+- Stat cards: **Received** (`totals`, company currency first, other currencies as "+ USD 1,200" → `/billing/payments?paid=from..to&currency=`), **Invoiced** (total, detail "net X · VAT Y" → `/billing/tax-invoices?issued=from..to&currency=`), **Still to pay** (`receivables.byCurrency[].outstanding` → `/billing?status=UNPAID,PARTIAL&currency=`), **Late** (`receivables.byCurrency[].late`; coral chip, icon and the word "late" above 0 → `/billing?due=OVERDUE&currency=`).
+- **Money by month** (`MoneyBars` fed by `months`; no 6/12 switch; currency `Select` when there are several; table cells link to payments and tax invoices for that month and currency).
+- Row (`xl` two columns): **Receivables ageing** (`AgeingChart`: one horizontal bar per bucket for one currency; Not due yet `chart-2`, the four late buckets `chart-4`; each bar labelled with the amount and the number of bills; table below; each row links to `/billing?due=<bucket>&currency=`, Not due yet to `due=NEXT_30_DAYS,LATER`) | **Who owes most** (`WhoOwesMost`: client, late amount with the word "late", outstanding → `/billing?company=<id>&status=UNPAID,PARTIAL&currency=`).
+- Row (`xl` two columns): **Top clients** and **Top staff** (the A2 ranking bodies inside `RankCard`, fed by the report; no period switch, the page period applies; the staff pill says "12% more" / "8% less" in words).
+- A note line when `testPaymentsLeftOut > 0`.
+
+**Service work** (`ServiceWorkReportView`)
+
+- Stat cards: **Work due** (`totals.due` → `/services?layout=list&due-between=from..to`), **On time** (`onTimeRate`%, detail "N of M finished or late" → `outcome=ON_TIME`), **Done late** (→ `outcome=DONE_LATE`), **Late now** (coral above 0 → `outcome=LATE_NOW`).
+- **By month** (`ServiceWorkChart`: stacked bars per due month: On time `chart-2`, Done late `chart-3`, Late now `chart-4`, Still open `chart-1`, Skipped the muted token; legend in words; tooltip with the on-time rate; Show as table).
+- **By service** and **By person** (`ServiceOutcomeTable`, `xl` two columns): Due, On time, Done late, Skipped, Open, Late now, On-time %; each count links with `due-between`, `outcome`, and `service=<id>` or `who=<id>` (plus `links.ownerIds` as `who`). By person hidden at Own reach.
+
+#### B.6.3 States
+
+- Loading: `ReportSkeleton` shaped like the tab, `role="status"`, `aria-busy`. A refetch keeps the content.
+- Error: `Alert` "The report could not be loaded." with **Try again**. 403 → `AccessDenied`. 400 on dates → the picker shows the field message.
+- 422 (service work): `Alert` "There is too much to show. Choose a shorter period."
+- Empty: each panel says so ("No leads received in this period.", "No deals won or lost in this period.", "No money received or invoiced in this period.", "Nobody owes anything.", "No service work due in this period.").
+- A `null` part shows one line in its place, for example "You can't see deals", never a zero.
+- `links.exact === false`: figures are plain text and one line under the toolbar says "These figures follow your report reach, which is narrower than the lists, so they do not open a list."
+
+#### B.6.4 Components
+
+**Split for reuse** (the dashboard looks the same; its wrappers keep fetching):
+
+| A2 component | Presentational part | Used by |
+| --- | --- | --- |
+| `FunnelChart` | `FunnelView({ data, linkFor })` | dashboard wrapper, Sales |
+| `MoneyChart` | `MoneyBars({ months, currencies, companyCurrency, caption, linkFor })` | dashboard wrapper (keeps its 6/12 switch), Money |
+| `LeadsByStaff` | `LeadsByStaffTable({ rows, totals, from, to, extraColumns, linkFor })` | dashboard wrapper, Sales |
+| `RankingCards` (`LeadSourcesCard`, `TopClientsCard`, `TopStaffCard`) | `SourceRows`, `TopClientsList`, `TopStaffList` inside `RankCard` | dashboard, Sales, Money |
+| `DealStageChart` | gains an optional `ownerIds` for its links | dashboard, Sales |
+
+**New** (register in `ui-registry.md`):
+
+- `components/reports/`: `ReportsLayout.tsx`, `ReportsTabs.tsx`, `ReportPeriodPicker.tsx` (`OptionSelect` of presets plus two `DatePicker`s for Custom, native on phones), `ReportFilters.tsx`, `SalesReportView.tsx`, `ClosedDealsCard.tsx`, `MoneyReportView.tsx`, `AgeingChart.tsx` (recharts horizontal `BarChart` in `ChartContainer` inside `ChartFrame`), `WhoOwesMost.tsx`, `ServiceWorkReportView.tsx`, `ServiceWorkChart.tsx` (recharts stacked `BarChart`), `ServiceOutcomeTable.tsx`, `ReportSkeleton.tsx`.
+- `components/billing/TaxInvoicesManagement.tsx` (BQ1), the `PaymentsManagement` pattern: filters Issued between, Currency, Owner (when the reach is wider than Own), Company; a totals line per currency from the summary; a row opens `/billing?cycle=<id>`. A "Tax invoices" link beside "Payments received" on `/billing`.
+- `lib/reports.ts`: presets, `periodText`, `reportLinks` (wraps `dashboardLinks`, adding `owner`/`who` from `links.ownerIds`), `salesStatCards`, `moneyStatCards`, `serviceStatCards`, outcome and bucket labels.
+- `lib/chart-colors.ts`: `AGEING_CHART_CONFIG`, `SERVICE_OUTCOME_CONFIG` (still the only place colours are named; coral = late; amber only for Done late on this page, itself a kind of lateness).
+- List filter UI: Billing Due gains "1–30 days late", "31–60 days late", "61–90 days late", "Over 90 days late", plus Currency and a Company chip; Services gains **Due between** (two `DatePicker`s) and **Outcome**; Deals gains **Closed between** and **Lost reason** (BQ3).
+
+Reused: `ContentSurface`, `DashboardStatCard`, `MoneyLines`, `MoneyValue`/`formatMoney`, `MiniBar`, `ChartFrame`, `ChartLoading`, `ChartEmpty`, `ChartError`, `OptionSelect`, `useCompanyToday`, `useUrlQuery`, `OwnerFilterSelect`, `MultiFilterSelect`, `ActiveFilterChips`, `listFilterChips`, `ListPagination`, `ListPageLayout`, `AccessDenied`, `PermissionGate`, shadcn `Table`, `Tabs`, `Badge`, `Button`, `Select`, `Skeleton`, `Alert`, `Tooltip`, `ChartContainer`. No new shadcn primitive, no new package.
+
+#### B.6.5 Phone and accessibility
+
+- 390 px: tabs on one line (scroll sideways if needed); toolbar stacked (picker full width, Filters button 44 px); stat cards in one column; every panel full width; charts `h-64` with short month labels; tables scroll sideways with the name column first; Leads by staff shows Staff, Received, Contacted, Converted first (A2.10).
+- Every chart: legend in words, tooltip, **Show as table** (`ChartFrame`). Late uses an icon and the word. Percent pills say "more"/"less". Links are whole rows with full accessible names; 44 px targets on phones.
+
+#### B.6.6 RTK Query
+
+- `client/src/store/api/reportsApi.ts`: `getSalesReport: query<SalesReport, SalesReportArgs>` → `GET /reports/sales`; `getMoneyReport` → `GET /reports/money`; `getServiceWorkReport` → `GET /reports/service-work`. Each `providesTags: ['Dashboard']`, `refetchOnMountOrArgChange: true`; id lists sent comma-separated.
+- `billingApi.ts`: `listTaxInvoices`, `getTaxInvoicesSummary` (`providesTags: ['Billing']`); billing list and summary args gain `currencies`, `accountIds` and the new `due` values. Tax invoice upload and void must invalidate `Dashboard` as well as `Billing` (add it if missing).
+- `clientServicesApi.ts`: list, board and summary args gain `dueFrom`, `dueTo`, `outcomes`.
+- `dealsApi.ts`: list args gain `closedFrom`, `closedTo`, `lostReasons`.
+- No new tag type, no mutation.
+
+### B.7 Tests
+
+Lean testing: pure unit specs written with the code; no `test-writer`; DB and e2e at the combined test pass.
+
+**Unit specs (backend-api)**
+
+- `reports/report-period.spec.ts`: 366 days allowed, 367 refused; `to < from`; an impossible date; `monthSpan` across a year; `previousWindow` of the same length (including a leap day).
+- `reports/report-scope.spec.ts`: reach is the narrowest of REPORTS and the modules; Super Admin COMPANY; links `null` for equal reach; REPORTS TEAM with LEADS COMPANY gives the team ids; query ids intersect; 51 ids give `exact: false`.
+- `leads/lead-report.spec.ts`: groups fold into funnel, by owner and by source; owner and source totals add up to the funnel; won `null` without Deals; the no-source row; the fold equals `funnelCounts` and A2.10's fold on the same rows.
+- `deals/closed-deals.spec.ts` (BQ3): won and lost split by stage type; currencies and intervals apart; rounding once per line; `winRate` half up and `null`; a `null` lost reason; by-owner order.
+- `billing/ageing.spec.ts`: bucket edges (due today = not due; 1, 30, 31, 60, 61, 90, 91 days late); partial periods count what is left; `ageingRange` selects exactly the days `ageingBucket` puts in each bucket (walk 120 days); `late` equals the sum of the late buckets; top owing order and cap; currencies apart.
+- `client-services/service-outcome.spec.ts`: Done on the due day = on time; a day after = done late; skipped; open due today = open; due yesterday = late now; rate rounding and `null`; month keys by due date.
+- DTO specs: `ReportPeriodDto` and the three report DTOs (51 ids, a bad UUID); billing `due` new values and `currencies`; service work `dueFrom`/`dueTo` and `outcomes`; deals `closedFrom`/`closedTo` and `lostReasons`; tax invoice filters.
+- `reports/reports.service.spec.ts` (mocks): 403 without the module View; Sales parts `null` per missing View; every owning call receives `alsoScope: REPORTS` and the query ids; 5xx mapping; no Prisma injected.
+- Guard metadata: the three report routes carry exactly `@RequirePermission(REPORTS, 'view')`; `/tax-invoices` and `/tax-invoices/summary` carry `@RequirePermission(BILLING, 'view')`.
+
+**Rolled-back dev DB run (orchestrator, extends `b26`)** for Super Admin, Admin, a Manager with a team, Sales, Service staff, and a custom role with REPORTS at Team and LEADS, DEALS, BILLING, CLIENT_SERVICES at Company:
+
+- Parity: every funnel step, staff cell, source cell, won and lost count and value line, stage line, month received and invoiced, ageing bucket, who-owes row, top client and top staff row, and service outcome cell equals the linked list's `total` or summary with the same filters (including `links.ownerIds`).
+- Access: Service staff 403 on all three; Sales sees own figures only; Manager team; the custom role sees team figures and its links carry the team ids; REPORTS without BILLING → 403 on Money.
+- Money: currencies never added; voided and test payments left out; a payment on the last day of a month lands in that month.
+- Archived leads and deals left out. Query counts within B.5.5. Row counts unchanged after rollback.
+
+**Manual test (the developer)** — build-plan 26: "Role-aware dashboards, receivables ageing, service compliance, conversion funnel, revenue". Logins: Admin, a Manager with one salesperson in the team, that salesperson, a Service staff user.
+
+1. As Admin open **Reports**: it opens Sales for This month. Switch to Last quarter, then Custom: the figures change and the URL keeps the dates.
+2. Sales: click a funnel step, a staff cell and a source row: each list shows the same number with its chips set.
+3. Deals won and lost: Won opens the won deals with "Closed between" set; a lost reason opens the lost deals with that reason.
+4. Money for This year: bars per month; a month's Received opens Payments received with the same total; Invoiced opens Tax invoices with the same total.
+5. Receivables ageing: each bar opens Billing with that bucket and currency, and the strip there shows the same amount.
+6. Who owes most: a row opens Billing for that company with the same amount still to pay.
+7. Service work for Last quarter: the on-time rate by month, service and person; "Done late" opens exactly those pieces of work.
+8. Record a payment in USD: Money offers a USD choice; AED and USD are never added together.
+9. As the Manager: "Your team", with the salesperson's records; as the salesperson: only their own and no staff tables; as Service staff: no Reports in the menu, and `/reports` shows "You don't have access".
+10. Phone at 390 px and dark view: tabs, picker and filters usable; charts readable; tables scroll sideways; colours easy to tell apart, with words beside them.
+11. The dashboard looks and counts exactly as before.
+
+### B.8 Work split
+
+No `db-schema` run. Sections B.3 to B.6 are complete for the recommended answers, so the two builders run in parallel once BQ1 to BQ3 are answered (or on the recommended answers if the developer says so):
+
+1. In parallel:
+   - `backend-api`: `ReportNarrowing`; the B.5.2 extensions and new methods; the `reports/` module, DTOs and pure files; list filter additions (billing, service work, deals); the tax invoice list and summary; constants; unit specs; the `library-docs.md` note on field references.
+   - `frontend-ui`: types; `reportsApi` and the API arg additions; the component splits (no visible dashboard change); report pages, layout, picker, filters, views and charts; list filter UI on Billing, Services and Deals; the Tax invoices page and its link; the nav item and `PAGE_META`; states, phone and accessibility.
+2. Orchestrator: server and client typecheck, lint, build, unit tests; the rolled-back run (B.7); a browser pass at desktop width, 390 px and dark view if possible; a check that `/dashboard` is unchanged.
+3. `invariant-reviewer` (focus: no figure wider than its list or than REPORTS; links carry the owner ids when needed; `Decimal` end to end and no client money arithmetic; month keys from DATE strings; colours only through `lib/chart-colors.ts`; no Prisma in `reports/`).
+4. `docs-keeper`: `build-plan.md`, `progress-tracker.md`, `ui-registry.md` (new patterns; the A2 splits). The orchestrator adds the agreed `CLAUDE.md` rows (B.9).
+
+No `test-writer` run.
+
+### B.9 Open questions (Part B, revised)
+
+For the developer, in plain words, each with a recommended answer:
+
+1. **BQ1. A list of tax invoices.** The Money report shows what was invoiced (the Tally invoices you attach) next to money received. There is no list of tax invoices today, so those numbers could not be clicked.
+   - **Recommended:** add a small **Tax invoices** page under Billing, like Payments received, so every invoiced figure opens the invoices behind it.
+   - Other choice: show invoiced figures as plain numbers for now.
+2. **BQ2. The menu file.** `client/src/lib/navigation.ts` has two changes that are not committed: Deals moved above Companies, and the page title "Payments received" for `/billing/payments` (missed in the A2 commit, so that page has no title in the committed code). Part B adds Reports to the same file.
+   - **Recommended:** keep both and commit them with Part B.
+   - Other choice: drop the Deals move and keep only the page title.
+3. **BQ3. Deals won and lost by date.** The Sales tab can show the deals won and lost in the chosen period (by the date they were closed), with lost reasons and by staff. For those numbers to open a list, the Deals list needs two new filters: "Closed between" and "Lost reason".
+   - **Recommended:** yes, include it; it is what a manager looks at at month end.
+   - Other choice: leave it out; Sales then shows only open deals by stage, and the Deals won and Win rate cards become Open deals and Weighted value.
+
+**Proposed rows for the `CLAUDE.md` conflicts table (when accepted)**
+
+| Docs say | Use |
+| --- | --- |
+| Plan 26 4.2: five report routes, including `/reports/money/payments` and `/reports/receivables` | Plan 26 B: `GET /reports/sales`, `/reports/money` (with ageing), `/reports/service-work`; payments open `/billing/payments`, invoiced opens `/billing/tax-invoices` (developer decision, 2026-12-24) |
+| Plan 26 5.3: report figures open the list with the same filters | Plan 26 B: when the Reports reach is narrower than the module's, report responses carry `links.ownerIds` and every link adds them, so list totals still equal the figures (developer decision, 2026-12-24) |
+| Lists: billing `due` is OVERDUE / NEXT_30_DAYS / LATER; service work and deals have no due-between, outcome or closed-date filters | Plan 26 B: billing `due` gains four late buckets plus `currencies` and page key `company`; service work `dueFrom`/`dueTo` and `outcomes`; deals `closedFrom`/`closedTo` and `lostReasons` (developer decision, 2026-12-24) |
+
+### Answered 2026-12-24
+
+The developer: "all as recommended". BQ1: add the Tax invoices page under Billing. BQ2: keep both uncommitted `navigation.ts` changes (Deals above Companies, and the Payments received title) and commit them with Part B. BQ3: include deals won and lost by closing date, with the Deals list filters "Closed between" and "Lost reason".
+
+## A2.12 Desk tabs by subject, date ranges, calmer tables (developer direction, 2026-12-24)
+
+The developer: "no need to show this whole company thing. utilize spaces in dashboard page ... instead of today put leads then followups so we can move followups there. in the leads and follow ups instead of button filter add a date with range selector. improve the leads and followups table this looks full white and difficult to differentiate play with muted colors. so the whole dashboard doesn't look too bright."
+
+### Screen
+
+- Remove the reach captions ("Whole company", "Your team", "Yours") from every dashboard card. Reach stays in the data; scope rules are unchanged.
+- Operations desk tabs: **Needs attention · Leads · Follow-ups** (the "Today" tab goes).
+  - **Leads**: the Leads by staff table (wider reach), then the reader's own "New leads to contact" rows (3, with See all).
+  - **Follow-ups**: the Follow-ups by staff table (wider reach), then the reader's own follow-ups due today or late (3, with See all).
+  - Own-reach readers (no staff tables) see only their own rows in each tab; a tab with nothing shows one short line.
+  - The reader's next service work moves to the Service work side card, under the ring, as "Your next work" (3 rows, See all), shown only when they have some.
+- Leads and Follow-ups tabs each have a **date range picker** (presets Today, Yesterday, This week, This month, Last month, plus custom from–to with DatePicker; at most 366 days; remembered per tab with `useStoredChoice`), replacing the period buttons. Default Today.
+- Tables, calmer: header row on a muted background (`bg-muted/50`), muted-foreground header text, row hover `bg-muted/40`, totals row on `bg-muted/60` with medium weight, zeros muted, softer dividers. The desk and other dashboard cards may use a muted inner surface where it helps separate parts; nothing in `components/ui/*` or the theme changes. Overall the dashboard should read less bright: prefer muted surfaces for inner panels, keep colour for charts, chips and figures.
+- The Service work card: drop its reach caption; layout must still fit with the new "Your next work" rows.
+
+### Server
+
+- `GET /dashboard/leads-by-owner` accepts `from`, `to` (company DATEs, inclusive, validated, `to >= from`, at most 366 days) instead of `period`; `period` is removed. Response keeps `from`, `to`; drop `period`. Same cohort rule (`createdRangeWhere`).
+- `GET /dashboard/follow-ups-by-owner` accepts optional `from`, `to` (same validation; default company today..today). Rows are follow-ups **due** in the range (`dueAt` within the company days, not archived), by assignee, in reach:
+  ```ts
+  { reach; from; to; rows: { assignee: { id; name; active }; due: number; done: number; open: number; late: number }[]; totals: { due; done; open; late } } | null
+  ```
+  `due` = all due in range (any status except cancelled if such a status exists; say which statuses count), `done` = status DONE, `open` = status OPEN, `late` = OPEN and `dueAt < now`. `due = done + open (+ others if any)`; say exactly.
+- `GET /follow-ups` gains `dueFrom`, `dueTo` (company days on `dueAt`, validated, ANDed with view/`due`/scope) so every figure links: due → `view=ALL` + range; done → `view=DONE` + range; open → `due=OPEN` + range; late → `due=LATE` + range. Page URL key `due-between=<from>..<to>`, shown as a chip and in the filter panel ("Due between").
+- Unit specs for the new folds, the range validation and the list fragment.

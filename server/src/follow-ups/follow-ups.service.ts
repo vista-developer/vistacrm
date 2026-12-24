@@ -89,7 +89,13 @@ import {
   searchWhere,
   type SearchScopes,
 } from './follow-up-access';
-import { DUE_LATE, DUE_TODAY, dueWhere } from './follow-up-due-filter';
+import {
+  DUE_LATE,
+  DUE_TODAY,
+  dueRange,
+  dueWhere,
+  viewWhere,
+} from './follow-up-due-filter';
 import {
   assigneeRows,
   type AssigneeRow,
@@ -332,34 +338,10 @@ export class FollowUpsService implements OwnedRecords {
         // `due` decides the rows (open, late or due today); `view` is not used.
         and.push(...dueWhere(query.due, new Date(), tomorrow));
       } else {
-        switch (query.view) {
-          case 'DUE':
-            and.push({ status: 'OPEN', dueAt: { lt: tomorrow } });
-            break;
-          case 'UPCOMING':
-            and.push({ status: 'OPEN', dueAt: { gte: tomorrow } });
-            break;
-          case 'DONE':
-            and.push({
-              OR: [{ status: 'DONE' }, { status: 'CANCELLED', planId: null }],
-            });
-            break;
-          case 'ALL':
-            // Due, upcoming and done together; plan steps not reached yet or
-            // dropped with the plan stay out, as in those views.
-            and.push({
-              OR: [
-                { status: { in: ['OPEN', 'DONE'] } },
-                { status: 'CANCELLED', planId: null },
-              ],
-            });
-            break;
-          default: {
-            const unreachable: never = query.view;
-            return unreachable;
-          }
-        }
+        and.push(viewWhere(query.view, tomorrow));
       }
+      const range = dueRange(query, user.company.timezone);
+      if (range !== null) and.push(range);
       if (query.types?.length) and.push({ type: { in: query.types } });
       if (query.assigneeIds?.length) {
         and.push({ assigneeId: { in: query.assigneeIds } });
@@ -432,52 +414,57 @@ export class FollowUpsService implements OwnedRecords {
   }
 
   /**
-   * Open follow-ups per assignee for the dashboard (plan 26 A2.11): the list's
-   * scope and archived-record rule with the same late and due-today fragments
-   * as `dueCounts`. `open` is every OPEN follow-up (due today, late or
-   * upcoming). The caller decides who may see it (Team or Company reach).
+   * Follow-ups due in a range per assignee for the dashboard (plan 26 A2.12):
+   * the list's scope, archived-record rule, view and due fragments and the
+   * `dueFrom`/`dueTo` range, so each figure equals its list link's total.
+   * `open` = `due=OPEN`, `late` = `due=LATE`, `done` = `view=DONE`;
+   * `due` = open + done = `view=ALL`. The caller decides who may see it
+   * (Team or Company reach).
    */
   async countByAssignee(
     user: AuthUser,
+    range: { from: string; to: string },
   ): Promise<{ rows: AssigneeRow[]; totals: StaffCounts }> {
     try {
       const now = new Date();
       const tomorrow = startOfNextDay(now, user.company.timezone);
+      const inRange = dueRange(
+        { dueFrom: range.from, dueTo: range.to },
+        user.company.timezone,
+      );
       const base: Prisma.FollowUpWhereInput[] = [
         listScope(user),
         RECORD_NOT_ARCHIVED,
-        { status: 'OPEN' },
+        ...(inRange === null ? [] : [inRange]),
       ];
       const countBy = async (
-        extra: Prisma.FollowUpWhereInput,
+        extra: Prisma.FollowUpWhereInput[],
       ): Promise<Map<string, number>> => {
         const groups = await this.prisma.followUp.groupBy({
           by: ['assigneeId'],
-          where: { AND: [...base, extra] },
+          where: { AND: [...base, ...extra] },
           _count: { _all: true },
         });
         return new Map(
           groups.map((group) => [group.assigneeId, group._count._all]),
         );
       };
-      const [open, today, late] = await Promise.all([
-        countBy({}),
-        countBy(DUE_TODAY(now, tomorrow)),
-        countBy(DUE_LATE(now)),
+      const [open, done, late] = await Promise.all([
+        countBy(dueWhere('OPEN', now, tomorrow)),
+        countBy([viewWhere('DONE', tomorrow)]),
+        countBy(dueWhere('LATE', now, tomorrow)),
       ]);
+      const ids = [...new Set([...open.keys(), ...done.keys()])];
       const people =
-        open.size === 0
+        ids.length === 0
           ? []
           : await this.prisma.user.findMany({
-              where: {
-                companyId: user.companyId,
-                id: { in: [...open.keys()] },
-              },
+              where: { companyId: user.companyId, id: { in: ids } },
               select: { id: true, name: true, isActive: true },
             });
       return assigneeRows(
         open,
-        today,
+        done,
         late,
         new Map(
           people.map((person) => [

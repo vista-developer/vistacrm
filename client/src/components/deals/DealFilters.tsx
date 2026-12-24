@@ -32,8 +32,10 @@ import {
   parseListParam,
   type SetParams,
 } from "@/lib/list-params";
+import { DEAL_LOST_REASONS, DEAL_LOST_REASON_LABEL } from "@/lib/deals";
 import { useListAccountOptionsQuery } from "@/store/api/accountsApi";
 import { useListStageOptionsQuery } from "@/store/api/pipelinesApi";
+import type { DealLostReason } from "@/types";
 
 const NOUN = { singular: "deal", plural: "deals" };
 
@@ -49,7 +51,19 @@ export type DealFilterValues = {
   /** Created between, "YYYY-MM-DD" or "" when that end is open. */
   createdFrom: string;
   createdTo: string;
+  /** Closed between, "YYYY-MM-DD" or "" when that end is open. */
+  closedFrom: string;
+  closedTo: string;
+  lostReasons: DealLostReason[];
 };
+
+const reasonOf = (value: string): value is DealLostReason =>
+  DEAL_LOST_REASONS.some((r) => r === value);
+const REASON_OPTIONS: SelectOption[] = DEAL_LOST_REASONS.map((value) => ({
+  value,
+  label: DEAL_LOST_REASON_LABEL[value],
+}));
+const reasonName = (v: string) => DEAL_LOST_REASON_LABEL[v as DealLostReason] ?? v;
 
 const RECORD_OPTIONS: SelectOption[] = [
   { value: "active", label: "Active" },
@@ -62,7 +76,11 @@ export function readDealFilters(
   canFilterByCompany: boolean,
 ): DealFilterValues {
   const created = readDateRange(params.get("created"));
+  const closed = readDateRange(params.get("closed"));
   return {
+    closedFrom: closed.from,
+    closedTo: closed.to,
+    lostReasons: parseListParam(params.get("reason"), reasonOf) as DealLostReason[],
     createdFrom: created.from,
     createdTo: created.to,
     stages: parseListParam(params.get("stage"), isUuid),
@@ -79,11 +97,12 @@ export function readDealFilters(
 /** Number of fields in use (not values). */
 export function countActiveFilters(values: DealFilterValues): number {
   return (
-    [values.stages, values.companies, values.owners, values.tags].filter(
+    [values.stages, values.companies, values.owners, values.tags, values.lostReasons].filter(
       (v) => v.length > 0,
     ).length +
     (values.archived ? 1 : 0) +
-    (values.createdFrom || values.createdTo ? 1 : 0)
+    (values.createdFrom || values.createdTo ? 1 : 0) +
+    (values.closedFrom || values.closedTo ? 1 : 0)
   );
 }
 
@@ -96,6 +115,9 @@ export function dealFilterApiParams(values: DealFilterValues) {
     tagIds: joinListParam(values.tags),
     createdFrom: values.createdFrom || undefined,
     createdTo: values.createdTo || undefined,
+    closedFrom: values.closedFrom || undefined,
+    closedTo: values.closedTo || undefined,
+    lostReasons: joinListParam(values.lostReasons),
   };
 }
 
@@ -123,6 +145,7 @@ function useFieldHandlers(setParams: SetParams, names: FilterNames) {
       accept: isUuid,
       onPick: (id, label) => names.pick("owner", id, label),
     }),
+    reason: listFieldHandlers(setParams, "reason", { accept: reasonOf }),
     tag: listFieldHandlers(setParams, "tag", {
       accept: isUuid,
       onPick: (id, label) => names.pick("tag", id, label),
@@ -182,6 +205,22 @@ export function DealFilterChips({
       onRemove: () => setParams({ created: null }),
     });
   }
+  if (values.closedFrom || values.closedTo) {
+    chips.push({
+      key: "closed",
+      label: `Closed ${dateRangeText(values.closedFrom, values.closedTo)}`,
+      onRemove: () => setParams({ closed: null }),
+    });
+  }
+  chips.push(
+    ...listFilterChips({
+      key: "reason",
+      label: "Lost reason",
+      values: values.lostReasons,
+      nameOf: reasonName,
+      ...fields.reason,
+    }),
+  );
   if (values.archived) {
     chips.push({
       key: "view",
@@ -312,6 +351,23 @@ export function DealFilterPanel({
         from={values.createdFrom}
         to={values.createdTo}
         setParams={setParams}
+      />
+      <DateRangeFilter
+        title="Closed between"
+        verb="Closed"
+        param="closed"
+        from={values.closedFrom}
+        to={values.closedTo}
+        setParams={setParams}
+      />
+      <MultiFilterSelect
+        label="Lost reason"
+        allLabel="Any reason"
+        options={REASON_OPTIONS}
+        selected={values.lostReasons}
+        nameOf={reasonName}
+        onToggle={fields.reason.onToggle}
+        onClear={fields.reason.onClear}
       />
       <FilterSelect
         label="Records"

@@ -16,7 +16,6 @@ import type { MoneyReceivedLine } from '../billing/money-received';
 import type { ReassignEntity } from '../common/constants';
 import type {
   DashboardFunnelPeriod,
-  DashboardLeadsByOwnerPeriod,
   DashboardRankPeriod,
 } from '../common/constants';
 import type { OwnerCounts, OwnerLeadRow } from '../leads/lead-by-owner';
@@ -216,7 +215,6 @@ export type DashboardFunnel = {
 
 /** `GET /dashboard/leads-by-owner`: leads received per owner, now at each status. */
 export type DashboardLeadsByOwner = {
-  period: DashboardLeadsByOwnerPeriod;
   from: string;
   to: string;
   reach: 'TEAM' | 'COMPANY';
@@ -239,6 +237,8 @@ export type DashboardLeadSources = {
 
 /** `GET /dashboard/follow-ups-by-owner`: open follow-ups per assignee. */
 export type DashboardFollowUpsByOwner = {
+  from: string;
+  to: string;
   reach: 'TEAM' | 'COMPANY';
   rows: AssigneeRow[];
   totals: StaffCounts;

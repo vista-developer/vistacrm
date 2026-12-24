@@ -50,10 +50,29 @@ export const BILLING_STATUS_FILTERS: BillingCycleStatus[] = [
   "PAID",
 ];
 
-export type DueFilter = "OVERDUE" | "NEXT_30_DAYS" | "LATER";
-export const DUE_FILTERS: DueFilter[] = ["OVERDUE", "NEXT_30_DAYS", "LATER"];
+export type DueFilter =
+  | "OVERDUE"
+  | "LATE_1_30"
+  | "LATE_31_60"
+  | "LATE_61_90"
+  | "LATE_OVER_90"
+  | "NEXT_30_DAYS"
+  | "LATER";
+export const DUE_FILTERS: DueFilter[] = [
+  "OVERDUE",
+  "LATE_1_30",
+  "LATE_31_60",
+  "LATE_61_90",
+  "LATE_OVER_90",
+  "NEXT_30_DAYS",
+  "LATER",
+];
 export const DUE_FILTER_LABEL: Record<DueFilter, string> = {
   OVERDUE: "Overdue",
+  LATE_1_30: "1–30 days late",
+  LATE_31_60: "31–60 days late",
+  LATE_61_90: "61–90 days late",
+  LATE_OVER_90: "Over 90 days late",
   NEXT_30_DAYS: "Next 30 days",
   LATER: "Later",
 };

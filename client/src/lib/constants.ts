@@ -210,3 +210,21 @@ export const DASHBOARD_FUNNEL_PERIODS = [
 ] as const;
 /** A tab focus within this long of the last load does not reload the dashboard. */
 export const DASHBOARD_FOCUS_FLOOR_MS = 30_000;
+
+// Mirrors server/src/common/constants.ts (feature 26, Part B).
+/** The longest period a report may cover, in days (both ends included). */
+export const REPORT_MAX_DAYS = 366;
+export const SERVICE_OUTCOMES = [
+  "ON_TIME",
+  "DONE_LATE",
+  "SKIPPED",
+  "OPEN",
+  "LATE_NOW",
+] as const;
+export const AGEING_BUCKETS = [
+  "NOT_DUE",
+  "LATE_1_30",
+  "LATE_31_60",
+  "LATE_61_90",
+  "LATE_OVER_90",
+] as const;

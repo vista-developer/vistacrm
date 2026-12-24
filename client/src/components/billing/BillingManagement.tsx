@@ -73,6 +73,8 @@ const CLEAR_FILTERS = {
   owner: null,
   billing: null,
   tax: null,
+  currency: null,
+  company: null,
 };
 
 /**
@@ -164,6 +166,11 @@ export function BillingManagement() {
     })),
   });
 
+  // A company is chosen from a report's link, not a picker: its chip names it from the rows.
+  const companyName = (id: string): string =>
+    data?.items.find((c) => c.client.id === id)?.client.name ??
+    (filterValues.companies.length === 1 ? "1 company" : "A company");
+
   const filtered = Boolean(urlSearch || countBillingFilters(filters) > 0);
   const clearFilters = () => setParams(CLEAR_FILTERS);
 
@@ -186,14 +193,24 @@ export function BillingManagement() {
             }}
             isRefreshing={isFetching}
             actions={
-              <Button
-                variant="outline"
-                className="max-md:h-11"
-                nativeButton={false}
-                render={<Link href="/billing/payments" />}
-              >
-                Payments received
-              </Button>
+              <>
+                <Button
+                  variant="outline"
+                  className="max-md:h-11"
+                  nativeButton={false}
+                  render={<Link href="/billing/payments" />}
+                >
+                  Payments received
+                </Button>
+                <Button
+                  variant="outline"
+                  className="max-md:h-11"
+                  nativeButton={false}
+                  render={<Link href="/billing/tax-invoices" />}
+                >
+                  Tax invoices
+                </Button>
+              </>
             }
           >
             <FilterPanelTrigger activeCount={countBillingFilters(filterValues)} />
@@ -216,6 +233,7 @@ export function BillingManagement() {
           names={names}
           setParams={setParams}
           onClearAll={clearFilters}
+          companyName={companyName}
           className="border-t border-border/60 px-4 py-2 lg:px-6"
         />
       )}

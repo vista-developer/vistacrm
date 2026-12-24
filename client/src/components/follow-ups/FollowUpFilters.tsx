@@ -6,6 +6,11 @@ import {
   type FilterChip,
 } from "@/components/common/ActiveFilterChips";
 import { FilterSelect, type SelectOption } from "@/components/common/FilterSelect";
+import {
+  DateRangeFilter,
+  dateRangeText,
+  readDateRange,
+} from "@/components/common/DateRangeFilter";
 import { FilterPanel } from "@/components/common/FilterPanel";
 import { MultiFilterSelect } from "@/components/common/MultiFilterSelect";
 import { OwnerFilterSelect } from "@/components/common/OwnerFilterSelect";
@@ -42,6 +47,9 @@ export type FollowUpFilterValues = {
   assignees: string[];
   /** Only the late, only the due-today, or every open follow-up (the dashboard's links). */
   due: FollowUpDueFilter | null;
+  /** Due between, "YYYY-MM-DD" or "" when that end is open. */
+  dueFrom: string;
+  dueTo: string;
 };
 
 const DUE_FILTERS: { value: FollowUpDueFilter; param: string; label: string }[] = [
@@ -68,7 +76,10 @@ function typeLabel(param: string): string {
 export function readFollowUpFilters(
   params: URLSearchParams,
 ): FollowUpFilterValues {
+  const dueBetween = readDateRange(params.get("due-between"));
   return {
+    dueFrom: dueBetween.from,
+    dueTo: dueBetween.to,
     view: VIEWS.find((v) => v.param === params.get("view"))?.value ?? "DUE",
     types: parseListParam(params.get("type"), isTypeParam).flatMap(
       (p) => FOLLOW_UP_TYPES.find((t) => toParam(t) === p) ?? [],
@@ -85,6 +96,7 @@ export function countActiveFilters(values: FollowUpFilterValues): number {
     values.types.length > 0,
     values.assignees.length > 0,
     values.due !== null,
+    Boolean(values.dueFrom || values.dueTo),
   ].filter(Boolean).length;
 }
 
@@ -95,6 +107,8 @@ export function followUpFilterApiParams(values: FollowUpFilterValues) {
     types: joinListParam(values.types),
     assigneeIds: joinListParam(values.assignees),
     due: values.due ?? undefined,
+    dueFrom: values.dueFrom || undefined,
+    dueTo: values.dueTo || undefined,
   };
 }
 
@@ -130,6 +144,15 @@ export function FollowUpFilterChips({
   const view = VIEWS.find((v) => v.value === values.view);
   const due = DUE_FILTERS.find((d) => d.value === values.due);
   const chips: FilterChip[] = [
+    ...(values.dueFrom || values.dueTo
+      ? [
+          {
+            key: "due-between",
+            label: `Due ${dateRangeText(values.dueFrom, values.dueTo)}`,
+            onRemove: () => setParams({ "due-between": null }),
+          },
+        ]
+      : []),
     ...(due
       ? [
           {
@@ -207,6 +230,14 @@ export function FollowUpFilterPanel({
         value={VIEWS.find((v) => v.value === values.view)?.param ?? "due"}
         defaultValue="due"
         onChange={(param) => chooseFollowUpView(setParams, param)}
+      />
+      <DateRangeFilter
+        title="Due between"
+        verb="Due"
+        param="due-between"
+        from={values.dueFrom}
+        to={values.dueTo}
+        setParams={setParams}
       />
       <MultiFilterSelect
         label="Type"

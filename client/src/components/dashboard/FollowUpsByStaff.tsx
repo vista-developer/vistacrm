@@ -4,6 +4,14 @@ import Link from "next/link";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Alert02Icon } from "@hugeicons/core-free-icons";
 import { ChartError } from "@/components/dashboard/ChartFrame";
+import type { DeskRange } from "@/components/dashboard/DeskRange";
+import {
+  STAFF_HEAD,
+  STAFF_HEAD_ROW,
+  STAFF_ROW,
+  STAFF_TABLE_WRAP,
+  STAFF_TOTAL_ROW,
+} from "@/components/dashboard/staff-table";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -14,11 +22,9 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { dashboardLinks, LATE_TEXT_CLASS } from "@/lib/dashboard";
+import { deskRangeWords } from "@/lib/desk-range";
 import { cn } from "@/lib/utils";
 import { useGetDashboardFollowUpsByOwnerQuery } from "@/store/api/dashboardApi";
-
-const countClass =
-  "inline-flex min-h-8 min-w-8 items-center justify-end rounded-md px-1 font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 max-md:min-h-11 max-md:min-w-11";
 
 function Count({
   value,
@@ -36,7 +42,10 @@ function Count({
     <Link
       href={href}
       aria-label={`${value} ${label}`}
-      className={cn(countClass, late && LATE_TEXT_CLASS)}
+      className={cn(
+        "inline-flex min-h-8 min-w-8 items-center justify-end rounded-md px-1 font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 max-md:min-h-11 max-md:min-w-11",
+        late && LATE_TEXT_CLASS,
+      )}
     >
       {late ? (
         <HugeiconsIcon
@@ -51,14 +60,24 @@ function Count({
   );
 }
 
+const COLUMNS = [
+  { key: "due", label: "Due", noun: "follow-ups due" },
+  { key: "done", label: "Done", noun: "done follow-ups" },
+  { key: "open", label: "Open", noun: "open follow-ups" },
+  { key: "late", label: "Late", noun: "late follow-ups" },
+] as const;
+
 /**
- * Open follow-ups per assignee: open, due today and late. Late is red with the alert icon and the
- * column's word. Each count opens the follow-ups list with that person's `due` filter (late, today
- * or all open).
+ * Follow-ups due in the tab's dates, per assignee: due, done, open and late. Late is red with the
+ * alert icon and the column's word. Each count opens the follow-ups list with the same person
+ * and dates. Draws nothing for Own-scope readers.
  */
-export function FollowUpsByStaff() {
+export function FollowUpsByStaff({ desk }: { desk: DeskRange }) {
   const { data, isLoading, isFetching, isError, refetch } =
-    useGetDashboardFollowUpsByOwnerQuery();
+    useGetDashboardFollowUpsByOwnerQuery(desk.range, {
+      skip: desk.error !== null,
+    });
+  if (desk.error) return null;
   if (!isLoading && !isError && data === null) return null;
   return (
     <section
@@ -77,23 +96,28 @@ export function FollowUpsByStaff() {
           ))}
         </div>
       ) : data.rows.length === 0 ? (
-        <p className="rounded-xl px-3 py-4 text-sm text-muted-foreground">
-          No open follow-ups.
+        <p className="rounded-xl bg-muted/30 px-3 py-4 text-sm text-muted-foreground">
+          No follow-ups due {deskRangeWords(desk.choice)}.
         </p>
       ) : (
-        <div className="overflow-x-auto">
+        <div className={STAFF_TABLE_WRAP}>
           <Table>
             <TableHeader>
-              <TableRow>
-                <TableHead>Staff</TableHead>
-                <TableHead className="text-right">Open</TableHead>
-                <TableHead className="text-right">Due today</TableHead>
-                <TableHead className="text-right">Late</TableHead>
+              <TableRow className={STAFF_HEAD_ROW}>
+                <TableHead className={STAFF_HEAD}>Staff</TableHead>
+                {COLUMNS.map((col) => (
+                  <TableHead
+                    key={col.key}
+                    className={cn(STAFF_HEAD, "text-right")}
+                  >
+                    {col.label}
+                  </TableHead>
+                ))}
               </TableRow>
             </TableHeader>
             <TableBody>
               {data.rows.map((row) => (
-                <TableRow key={row.assignee.id}>
+                <TableRow key={row.assignee.id} className={STAFF_ROW}>
                   <TableCell className="max-w-40 truncate font-medium">
                     {row.assignee.name}
                     {row.assignee.active ? null : (
@@ -103,57 +127,43 @@ export function FollowUpsByStaff() {
                       </span>
                     )}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    <Count
-                      value={row.open}
-                      href={dashboardLinks.followUpsOf(row.assignee.id, "open")}
-                      label={`open follow-ups for ${row.assignee.name}`}
-                    />
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    <Count
-                      value={row.today}
-                      href={dashboardLinks.followUpsOf(
-                        row.assignee.id,
-                        "today",
-                      )}
-                      label={`follow-ups due today for ${row.assignee.name}`}
-                    />
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    <Count
-                      late
-                      value={row.late}
-                      href={dashboardLinks.followUpsOf(row.assignee.id, "late")}
-                      label={`late follow-ups for ${row.assignee.name}`}
-                    />
-                  </TableCell>
+                  {COLUMNS.map((col) => (
+                    <TableCell
+                      key={col.key}
+                      className="text-right tabular-nums"
+                    >
+                      <Count
+                        late={col.key === "late"}
+                        value={row[col.key]}
+                        href={dashboardLinks.followUpsDue(
+                          row.assignee.id,
+                          col.key,
+                          data.from,
+                          data.to,
+                        )}
+                        label={`${col.noun} for ${row.assignee.name}`}
+                      />
+                    </TableCell>
+                  ))}
                 </TableRow>
               ))}
-              <TableRow className="font-semibold">
+              <TableRow className={STAFF_TOTAL_ROW}>
                 <TableCell>Total</TableCell>
-                <TableCell className="text-right tabular-nums">
-                  <Count
-                    value={data.totals.open}
-                    href={dashboardLinks.followUpsOf(undefined, "open")}
-                    label="open follow-ups in total"
-                  />
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  <Count
-                    value={data.totals.today}
-                    href={dashboardLinks.followUpsOf(undefined, "today")}
-                    label="follow-ups due today in total"
-                  />
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  <Count
-                    late
-                    value={data.totals.late}
-                    href={dashboardLinks.followUpsOf(undefined, "late")}
-                    label="late follow-ups in total"
-                  />
-                </TableCell>
+                {COLUMNS.map((col) => (
+                  <TableCell key={col.key} className="text-right tabular-nums">
+                    <Count
+                      late={col.key === "late"}
+                      value={data.totals[col.key]}
+                      href={dashboardLinks.followUpsDue(
+                        undefined,
+                        col.key,
+                        data.from,
+                        data.to,
+                      )}
+                      label={`${col.noun} in total`}
+                    />
+                  </TableCell>
+                ))}
               </TableRow>
             </TableBody>
           </Table>

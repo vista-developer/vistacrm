@@ -33,7 +33,9 @@ import type {
   PaymentListRow,
   PaymentProofDownload,
   ReceivablesSummary,
+  TaxInvoiceListRow,
   TaxInvoiceSendOptions,
+  TaxInvoiceSummaryLine,
   WaitingPayment,
 } from './billing.types';
 import { AttachPaymentDto } from './dto/attach-payment.dto';
@@ -43,6 +45,10 @@ import {
   ListWaitingPaymentsDto,
 } from './dto/list-billing-cycles.dto';
 import { ListPaymentsDto, PaymentFiltersDto } from './dto/list-payments.dto';
+import {
+  ListTaxInvoicesDto,
+  TaxInvoiceFiltersDto,
+} from './dto/list-tax-invoices.dto';
 import { RecordPaymentDto } from './dto/record-payment.dto';
 import { SendTaxInvoiceDto } from './dto/send-tax-invoice.dto';
 import { VoidDto } from './dto/void.dto';
@@ -193,6 +199,26 @@ export class BillingController {
     @UploadedFile() file: UploadedFileData | undefined,
   ): Promise<BillingCycleDetail> {
     return this.taxInvoices.attach(user, id, dto, file);
+  }
+
+  // The tax invoices list and its summary (plan 26 B, BQ1). Static paths are
+  // declared before 'tax-invoices/:id/...' so they are never read as ids.
+  @Get('tax-invoices')
+  @RequirePermission(B, 'view')
+  taxInvoiceList(
+    @CurrentUser() user: AuthUser,
+    @Query() query: ListTaxInvoicesDto,
+  ): Promise<Paginated<TaxInvoiceListRow>> {
+    return this.taxInvoices.list(user, query);
+  }
+
+  @Get('tax-invoices/summary')
+  @RequirePermission(B, 'view')
+  async taxInvoiceSummary(
+    @CurrentUser() user: AuthUser,
+    @Query() query: TaxInvoiceFiltersDto,
+  ): Promise<{ byCurrency: TaxInvoiceSummaryLine[] }> {
+    return { byCurrency: await this.taxInvoices.summary(user, query) };
   }
 
   @Get('tax-invoices/:id/file')

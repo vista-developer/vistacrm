@@ -26,12 +26,17 @@ import {
 } from "@/lib/chart-colors";
 import { cn } from "@/lib/utils";
 import { dashboardLinks } from "@/lib/dashboard";
-import type { Dashboard } from "@/types";
+import type { DashboardStageSummary } from "@/types";
 
-type Pipeline = NonNullable<Dashboard["overview"]["pipeline"]>;
+/** What the chart needs of a pipeline: the dashboard's and the Sales report's both fit. */
+type Pipeline = {
+  openDeals: number;
+  withoutAmount: number;
+  byStage: DashboardStageSummary[];
+};
 
 function lines(
-  rows: Pipeline["byStage"][number]["byCurrency"],
+  rows: DashboardStageSummary["byCurrency"],
   field: "value" | "weighted",
 ): MoneyLine[] {
   return rows.map((row) => ({
@@ -47,7 +52,19 @@ function lines(
  * mixes currencies and billing periods; the table gives the money line by line. It uses the
  * dashboard's own data (no extra request).
  */
-export function DealStageChart({ pipeline }: { pipeline: Pipeline }) {
+export function DealStageChart({
+  pipeline,
+  ownerIds,
+  caption = "Open deals by stage. Bars count deals.",
+  links = true,
+}: {
+  pipeline: Pipeline;
+  /** Owner ids every stage link must carry (a report narrower than its list). */
+  ownerIds?: string[] | null;
+  caption?: string;
+  /** False: stage names are plain text (a report that cannot open an exact list). */
+  links?: boolean;
+}) {
   const reduceMotion = usePrefersReducedMotion();
   if (pipeline.openDeals === 0 && pipeline.byStage.every((s) => s.deals === 0)) {
     return <ChartEmpty>No open deals.</ChartEmpty>;
@@ -69,7 +86,7 @@ export function DealStageChart({ pipeline }: { pipeline: Pipeline }) {
       tableLabel="open deals by stage"
       caption={
         <>
-          Open deals by stage. Bars count deals.
+          {caption}
           {pipeline.withoutAmount > 0
             ? ` ${pipeline.withoutAmount} ${pipeline.withoutAmount === 1 ? "deal has" : "deals have"} no amount.`
             : ""}
@@ -94,9 +111,12 @@ export function DealStageChart({ pipeline }: { pipeline: Pipeline }) {
                       aria-hidden
                       className={cn("me-2 inline-block size-2.5 rounded-full", ACCENT_DOT[accents[i]])}
                     />
-                    {visible ? (
+                    {visible && links ? (
                       <Link
-                        href={dashboardLinks.deals([s.stage.id])}
+                        href={dashboardLinks.deals(
+                          [s.stage.id],
+                          ownerIds && ownerIds.length > 0 ? ownerIds.join(",") : undefined,
+                        )}
                         className="underline underline-offset-4"
                       >
                         {s.stage.name}

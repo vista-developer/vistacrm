@@ -116,3 +116,38 @@ export const MONEY_DOT = {
  */
 export const BKLIT_VARS =
   "[--chart-background:var(--card)] [--chart-foreground:var(--foreground)] [--chart-foreground-muted:var(--muted-foreground)] [--chart-label:var(--muted-foreground)] [--chart-grid:var(--border)] [--chart-ring-background:var(--muted)]";
+
+/** Receivables ageing: not yet due is emerald, every late bucket is coral (late). */
+export const AGEING_CHART_CONFIG = {
+  amount: { label: "Still to pay", color: "var(--chart-4)" },
+} satisfies ChartConfig;
+
+/** The bar colour of one ageing bucket: emerald for "not due yet", coral for every late one. */
+export const AGEING_BUCKET_VAR = {
+  NOT_DUE: "var(--chart-2)",
+  LATE_1_30: "var(--chart-4)",
+  LATE_31_60: "var(--chart-4)",
+  LATE_61_90: "var(--chart-4)",
+  LATE_OVER_90: "var(--chart-4)",
+} as const;
+
+/**
+ * Service work outcomes, stacked: on time emerald, done late amber (itself a kind of lateness),
+ * late now coral, still open blue, skipped the muted token.
+ */
+export const SERVICE_OUTCOME_CONFIG = {
+  onTime: { label: "On time", color: "var(--chart-2)" },
+  doneLate: { label: "Done late", color: "var(--chart-3)" },
+  lateNow: { label: "Late now", color: "var(--chart-4)" },
+  open: { label: "Still open", color: "var(--chart-1)" },
+  skipped: { label: "Skipped", color: "color-mix(in oklab, var(--muted-foreground) 45%, transparent)" },
+} satisfies ChartConfig;
+
+/** Legend dots outside a chart, for the same outcomes. */
+export const SERVICE_OUTCOME_DOT: Record<keyof typeof SERVICE_OUTCOME_CONFIG, string> = {
+  onTime: ACCENT_DOT.emerald,
+  doneLate: ACCENT_DOT.amber,
+  lateNow: ACCENT_DOT.coral,
+  open: ACCENT_DOT.blue,
+  skipped: "bg-muted-foreground/45",
+};

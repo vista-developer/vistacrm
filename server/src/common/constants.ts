@@ -488,15 +488,6 @@ export const DASHBOARD_FUNNEL_PERIODS = [
 ] as const;
 export type DashboardFunnelPeriod = (typeof DASHBOARD_FUNNEL_PERIODS)[number];
 
-/** Dashboard (plan 26 A2.10): periods of the leads-by-staff table. */
-export const DASHBOARD_LEADS_BY_OWNER_PERIODS = [
-  'TODAY',
-  'THIS_MONTH',
-  'LAST_MONTH',
-] as const;
-export type DashboardLeadsByOwnerPeriod =
-  (typeof DASHBOARD_LEADS_BY_OWNER_PERIODS)[number];
-
 /** Dashboard (plan 26 A2.11): periods of the money rankings. */
 export const DASHBOARD_RANK_PERIODS = ['THIS_QUARTER', 'THIS_YEAR'] as const;
 export type DashboardRankPeriod = (typeof DASHBOARD_RANK_PERIODS)[number];
@@ -504,3 +495,30 @@ export type DashboardRankPeriod = (typeof DASHBOARD_RANK_PERIODS)[number];
 export const DASHBOARD_RANK_ROWS = 10;
 /** Dashboard (plan 26 A2.11): most staff rows in the follow-ups table. */
 export const DASHBOARD_STAFF_ROWS = 50;
+
+/** Reports (plan 26 B.5.6). */
+export const REPORT_MAX_DAYS = 366;
+/** The most pieces of service work a report reads in one period. */
+export const REPORT_ROW_CAP = 20_000;
+export const REPORT_RANK_ROWS = 10;
+export const REPORT_OWING_ROWS = 20;
+/** Most staff or person rows in a report table. */
+export const REPORT_STAFF_ROWS = 50;
+/** The outcomes of service work due in a period (the list's `outcomes` filter). */
+export const SERVICE_OUTCOMES = [
+  'ON_TIME',
+  'DONE_LATE',
+  'SKIPPED',
+  'OPEN',
+  'LATE_NOW',
+] as const;
+export type ServiceOutcome = (typeof SERVICE_OUTCOMES)[number];
+/** Receivables ageing buckets, in order. */
+export const AGEING_BUCKETS = [
+  'NOT_DUE',
+  'LATE_1_30',
+  'LATE_31_60',
+  'LATE_61_90',
+  'LATE_OVER_90',
+] as const;
+export type AgeingBucket = (typeof AGEING_BUCKETS)[number];

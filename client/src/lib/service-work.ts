@@ -24,6 +24,7 @@ import type {
   ServiceBoardStatus,
   ServiceCycleStatus,
   ServiceDueFilter,
+  ServiceOutcome,
 } from "@/types";
 
 type HugeIcon = typeof Clock01Icon;
@@ -225,3 +226,12 @@ export function catalogDueText(months: number, days: number): string {
   const text = dueRuleText({ monthsAfter: months, daysAfter: days });
   return text.startsWith("On ") ? text : `Due ${text}`;
 }
+
+/** Outcomes of work due in a period (the Services list's Outcome filter; Plan 26 B). */
+export const SERVICE_OUTCOME_LABEL: Record<ServiceOutcome, string> = {
+  ON_TIME: "Done on time",
+  DONE_LATE: "Done late",
+  SKIPPED: "Skipped",
+  OPEN: "Open, not late",
+  LATE_NOW: "Late now",
+};

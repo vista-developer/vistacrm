@@ -24,6 +24,10 @@ import { CatalogService } from '../catalog/catalog.service';
 import type { CatalogRefs } from '../catalog/catalog.types';
 import { hasPermission } from '../common/authorization/has-permission';
 import {
+  narrowingClauses,
+  type ReportNarrowing,
+} from '../common/authorization/report-narrowing';
+import {
   MSG_UNDO_GONE,
   notFromLead,
   type DealUndoFacts,
@@ -76,7 +80,12 @@ import { TagsService } from '../tags/tags.service';
 import { UsersService } from '../users/users.service';
 import { DealCloseGuardRegistry } from './deal-close-guard.registry';
 import { resolveStageMove } from './deal-stage';
-import { createdAtRange } from '../common/created-range';
+import { createdAtRange, dateRangeOn } from '../common/created-range';
+import {
+  closedDeals,
+  type ClosedDeals,
+  type ClosedPerson,
+} from './closed-deals';
 import { moneyLines, stageLines, type StageGroup } from './pipeline-summary';
 import {
   assertCanChangeLink,
@@ -1106,7 +1115,10 @@ export class DealsService implements OwnedRecords, RecordAccess, OnModuleInit {
    */
   async pipelineSummary(
     user: AuthUser,
-    input: { ownerId?: string; stages?: PipelineStage[] | null },
+    input: ReportNarrowing & {
+      ownerId?: string;
+      stages?: PipelineStage[] | null;
+    },
   ): Promise<PipelineSummary> {
     try {
       const empty: PipelineSummary = {
@@ -1131,14 +1143,17 @@ export class DealsService implements OwnedRecords, RecordAccess, OnModuleInit {
       const awaiting = open.find(
         (stage) => stage.systemKey === 'AWAITING_PAYMENT',
       );
-      // The owner only narrows: it is ANDed with the scope, never replaces it.
+      // The owner, the staff filter and the report scope only narrow: they are
+      // ANDed with the scope, never replace it.
+      const narrowing: Prisma.DealWhereInput[] = [
+        ...(input.ownerId === undefined ? [] : [{ ownerId: input.ownerId }]),
+        ...narrowingClauses(user, input, 'ownerId'),
+      ];
       const where: Prisma.DealWhereInput = {
         ...this.scopeWhere(user),
         archivedAt: null,
         stageId: { in: openStageIds },
-        ...(input.ownerId === undefined
-          ? {}
-          : { AND: [{ ownerId: input.ownerId }] }),
+        ...(narrowing.length === 0 ? {} : { AND: narrowing }),
       };
       const groups = await this.prisma.deal.groupBy({
         by: ['stageId', 'currency', 'billingInterval'],
@@ -1185,14 +1200,103 @@ export class DealsService implements OwnedRecords, RecordAccess, OnModuleInit {
   }
 
   /**
+   * Deals won and lost in a period (plan 26 B, BQ3): the deals list's own
+   * scope, archived rule and `closedFrom/closedTo` filter over the default
+   * pipeline's Won and Lost stages (found by type), plus the report scope and
+   * the staff filter on the owner. So each count equals the list's total for
+   * `stage` + `closed` (+ `reason`). One group-by and one name read. Pass
+   * `stages` (from `defaultStages`) to share one load; no pipeline, or one
+   * without a Won or Lost stage, gives nothing closed.
+   */
+  async closedSummary(
+    user: AuthUser,
+    window: { from: string; to: string },
+    input: ReportNarrowing & { stages?: PipelineStage[] | null },
+  ): Promise<
+    ClosedDeals & { wonStageId: string | null; lostStageId: string | null }
+  > {
+    try {
+      const stages =
+        input.stages === undefined
+          ? await this.defaultStages(user)
+          : input.stages;
+      const wonStageId =
+        stages?.find((stage) => stage.type === 'WON')?.id ?? null;
+      const lostStageId =
+        stages?.find((stage) => stage.type === 'LOST')?.id ?? null;
+      if (wonStageId === null || lostStageId === null) {
+        return {
+          ...closedDeals([], { wonStageId: '', lostStageId: '' }, new Map()),
+          wonStageId,
+          lostStageId,
+        };
+      }
+      const where: Prisma.DealWhereInput = {
+        AND: [
+          this.listWhere(user, {
+            archived: false,
+            sort: '-createdAt',
+            stageIds: [wonStageId, lostStageId],
+            closedFrom: window.from,
+            closedTo: window.to,
+          }),
+          ...narrowingClauses(user, input, 'ownerId'),
+        ],
+      };
+      const groups = await this.prisma.deal.groupBy({
+        by: ['stageId', 'ownerId', 'currency', 'billingInterval', 'lostReason'],
+        where,
+        _sum: { netAmount: true },
+        _count: { _all: true, netAmount: true },
+      });
+      const ownerIds = [...new Set(groups.map((group) => group.ownerId))];
+      const people =
+        ownerIds.length === 0
+          ? []
+          : await this.prisma.user.findMany({
+              where: { companyId: user.companyId, id: { in: ownerIds } },
+              select: { id: true, name: true, isActive: true },
+            });
+      const owners = new Map<string, ClosedPerson>(
+        people.map((person) => [
+          person.id,
+          { id: person.id, name: person.name, active: person.isActive },
+        ]),
+      );
+      return {
+        ...closedDeals(
+          groups.map((group) => ({
+            stageId: group.stageId,
+            ownerId: group.ownerId,
+            currency: group.currency,
+            billingInterval: group.billingInterval,
+            lostReason: group.lostReason,
+            deals: group._count._all,
+            priced: group._count.netAmount,
+            net: group._sum.netAmount,
+          })),
+          { wonStageId, lostStageId },
+          owners,
+        ),
+        wonStageId,
+        lostStageId,
+      };
+    } catch (error) {
+      throw this.fail('closedSummary', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  /**
    * The deals that are won, for the lead funnel's last step (plan 26 A2): the
    * reader's DEALS scope, not archived, in the default pipeline's Won stage.
    * One definition, so the funnel and the Won stage of `/deals` agree.
    */
-  wonWhere(user: AuthUser): Prisma.DealWhereInput {
+  wonWhere(user: AuthUser, narrowing?: ReportNarrowing): Prisma.DealWhereInput {
+    const extra = narrowingClauses(user, narrowing, 'ownerId');
     return {
       ...this.scopeWhere(user),
       archivedAt: null,
+      ...(extra.length === 0 ? {} : { AND: extra }),
       stage: {
         is: {
           type: 'WON',
@@ -1949,6 +2053,16 @@ export class DealsService implements OwnedRecords, RecordAccess, OnModuleInit {
     }
     const created = createdAtRange(query, user.company.timezone);
     if (created !== null) and.push(created);
+    const closed = dateRangeOn(
+      'closedAt',
+      { from: query.closedFrom, to: query.closedTo },
+      { from: 'closedFrom', to: 'closedTo' },
+      user.company.timezone,
+    );
+    if (closed !== null) and.push(closed);
+    if (query.lostReasons?.length) {
+      and.push({ lostReason: { in: query.lostReasons } });
+    }
     if (query.search) and.push(...this.searchClauses(user, query.search));
     return { ...this.scopeWhere(user), AND: and };
   }

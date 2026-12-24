@@ -18,6 +18,8 @@ import {
 } from 'class-validator';
 import {
   SERVICE_BOARD_LIMITS,
+  SERVICE_OUTCOMES,
+  type ServiceOutcome,
   SERVICE_NOTE_MAX,
   SERVICE_REASON_MAX,
   SERVICE_REFERENCE_MAX,
@@ -31,9 +33,12 @@ import {
   toList,
   trimString,
 } from '../../common/transforms';
+import { IsNotBefore } from '../../common/validators/is-not-before.decorator';
 import { ServiceCycleStatus } from '../../generated/prisma/client';
 import { DUE_FILTERS, type DueFilter } from '../service-cycle-rules';
 import { DATE_MESSAGE, DATE_PATTERN, isSent } from './client-service.dto';
+
+const MSG_DUE_ORDER = 'Choose a date on or after the first date';
 
 export const CYCLE_SORTS = [
   'dueDate',
@@ -79,6 +84,27 @@ export class ServiceWorkFiltersDto {
   @ArrayMaxSize(MAX_LIST_FILTER_ITEMS)
   @IsUUID('4', { each: true })
   accountIds?: string[];
+
+  /** First company day work is due (any status); with `dueTo`, work due between (plan 26 B). */
+  @IsOptional()
+  @Matches(DATE_PATTERN, { message: DATE_MESSAGE })
+  @IsISO8601({ strict: true }, { message: DATE_MESSAGE })
+  dueFrom?: string;
+
+  /** Last company day, inclusive. */
+  @IsOptional()
+  @Matches(DATE_PATTERN, { message: DATE_MESSAGE })
+  @IsISO8601({ strict: true }, { message: DATE_MESSAGE })
+  @IsNotBefore('dueFrom', { message: MSG_DUE_ORDER })
+  dueTo?: string;
+
+  /** On time, done late, skipped, open or late now; the outcome decides the status (plan 26 B). */
+  @IsOptional()
+  @Transform(toList)
+  @IsArray()
+  @ArrayMaxSize(SERVICE_OUTCOMES.length)
+  @IsIn(SERVICE_OUTCOMES, { each: true, message: 'Choose a valid outcome' })
+  outcomes?: ServiceOutcome[];
 }
 
 export class ListServiceCyclesDto extends ServiceWorkFiltersDto {

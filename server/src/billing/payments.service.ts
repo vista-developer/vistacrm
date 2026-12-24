@@ -13,6 +13,10 @@ import {
 import { AuditService } from '../audit/audit.service';
 import { hasPermission } from '../common/authorization/has-permission';
 import { isInScope, ownerScope } from '../common/authorization/owner-scope';
+import {
+  narrowingClauses,
+  type ReportNarrowing,
+} from '../common/authorization/report-narrowing';
 import { companyDay } from '../common/company-time';
 import {
   BILLING_FILE_MAX_BYTES,
@@ -550,9 +554,10 @@ export class PaymentsService implements OnModuleInit {
     },
     today: string,
     testMode: boolean,
+    narrowing?: ReportNarrowing,
   ): Prisma.PaymentWhereInput {
     const and: Prisma.PaymentWhereInput[] = [
-      this.scopeWhere(user),
+      this.scopeWhere(user, narrowing),
       { voidedAt: null, testMode },
       {
         paidOn: {
@@ -612,6 +617,7 @@ export class PaymentsService implements OnModuleInit {
   async receivedByDay(
     user: AuthUser,
     range: { from: string; to: string },
+    narrowing?: ReportNarrowing,
   ): Promise<DayMoney[]> {
     try {
       if (!this.canReadMoney(user)) return [];
@@ -623,6 +629,7 @@ export class PaymentsService implements OnModuleInit {
           { paidFrom: range.from, paidTo: range.to },
           today,
           false,
+          narrowing,
         ),
         _sum: { amount: true },
         _count: { _all: true },
@@ -647,6 +654,7 @@ export class PaymentsService implements OnModuleInit {
   async receivedByDeal(
     user: AuthUser,
     windows: readonly { from: string; to: string }[],
+    narrowing?: ReportNarrowing,
   ): Promise<{ windows: DealMoney[][]; deals: Map<string, DealFacts> }> {
     try {
       if (!this.canReadMoney(user)) {
@@ -662,6 +670,7 @@ export class PaymentsService implements OnModuleInit {
               { paidFrom: window.from, paidTo: window.to },
               today,
               false,
+              narrowing,
             ),
             _sum: { amount: true },
             _count: { _all: true },
@@ -714,6 +723,7 @@ export class PaymentsService implements OnModuleInit {
   async testCount(
     user: AuthUser,
     range: { from: string; to: string },
+    narrowing?: ReportNarrowing,
   ): Promise<number> {
     try {
       if (!this.canReadMoney(user)) return 0;
@@ -724,6 +734,7 @@ export class PaymentsService implements OnModuleInit {
           { paidFrom: range.from, paidTo: range.to },
           today,
           true,
+          narrowing,
         ),
       });
     } catch (error) {
@@ -948,7 +959,10 @@ export class PaymentsService implements OnModuleInit {
 
   // --- helpers ------------------------------------------------------------------
 
-  private scopeWhere(user: AuthUser): Prisma.PaymentWhereInput {
+  private scopeWhere(
+    user: AuthUser,
+    narrowing?: ReportNarrowing,
+  ): Prisma.PaymentWhereInput {
     return {
       companyId: user.companyId,
       deal: {
@@ -956,6 +970,8 @@ export class PaymentsService implements OnModuleInit {
           AND: [
             ownerScope(user, DEALS, 'ownerId'),
             ownerScope(user, BILLING, 'ownerId'),
+            // A report's own scope and staff filter only narrow.
+            ...narrowingClauses(user, narrowing, 'ownerId'),
           ],
         },
       },

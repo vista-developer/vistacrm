@@ -1,54 +1,99 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { CheckmarkCircle02Icon } from "@hugeicons/core-free-icons";
 import { AttentionItem } from "@/components/dashboard/AttentionItem";
+import {
+  DeskRangePicker,
+  useDeskRange,
+} from "@/components/dashboard/DeskRange";
 import { FollowUpsByStaff } from "@/components/dashboard/FollowUpsByStaff";
 import { LeadsByStaff } from "@/components/dashboard/LeadsByStaff";
-import { TodayList } from "@/components/dashboard/TodayList";
+import { MyFollowUps, MyNewLeads } from "@/components/dashboard/MyRows";
 import { ContentSurface } from "@/components/layout/ContentSurface";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useStoredChoice } from "@/hooks/useStoredChoice";
-import { attentionItemsFor, REACH_LABEL } from "@/lib/dashboard";
-import type { Dashboard, DashboardReach } from "@/types";
+import { attentionItemsFor } from "@/lib/dashboard";
+import { useGetDashboardFollowUpsByOwnerQuery } from "@/store/api/dashboardApi";
+import type { Dashboard } from "@/types";
 
-const DESK_TABS = ["attention", "today"] as const;
+const DESK_TABS = ["attention", "leads", "followups"] as const;
 type DeskTab = (typeof DESK_TABS)[number];
 
-/** The widest reach among the sections the desk counts, for the caption. */
-function deskReach(data: Dashboard): DashboardReach | null {
-  const reaches = Object.values(data.overview)
-    .map((section) => section?.reach)
-    .filter((reach): reach is DashboardReach => reach !== undefined);
-  if (reaches.includes("COMPANY")) return "COMPANY";
-  if (reaches.includes("TEAM")) return "TEAM";
-  return reaches.length > 0 ? "OWN" : null;
+const NOTHING = (
+  <p className="rounded-xl bg-muted/30 px-3 py-4 text-sm text-muted-foreground">
+    Nothing for you here.
+  </p>
+);
+
+/** Leads tab: leads by staff (wider reach), then the reader's own new leads to contact. */
+function LeadsTab({ data, staff }: { data: Dashboard; staff: boolean }) {
+  const desk = useDeskRange("vista.dashboard.leads-range");
+  const own = (data.myRows.newLeads?.total ?? 0) > 0;
+  return (
+    <div className="flex flex-col gap-4">
+      {staff ? <DeskRangePicker desk={desk} /> : null}
+      {staff ? <LeadsByStaff desk={desk} /> : null}
+      <MyNewLeads data={data} />
+      {!staff && !own ? NOTHING : null}
+    </div>
+  );
+}
+
+/** Follow-ups tab: follow-ups by staff (wider reach), then the reader's own due today or late. */
+function FollowUpsTab({ data }: { data: Dashboard }) {
+  const desk = useDeskRange("vista.dashboard.followups-range");
+  // The same request the table makes, so this costs nothing extra: it says whether the table is
+  // drawn (null for readers whose reach is their own).
+  const staffQuery = useGetDashboardFollowUpsByOwnerQuery(desk.range, {
+    skip: desk.error !== null,
+  });
+  const staff = staffQuery.data !== null;
+  const own = (data.myRows.followUps?.total ?? 0) > 0;
+  return (
+    <div className="flex flex-col gap-4">
+      {staff ? <DeskRangePicker desk={desk} /> : null}
+      {staff ? <FollowUpsByStaff desk={desk} /> : null}
+      <MyFollowUps data={data} />
+      {!staff && !own ? NOTHING : null}
+    </div>
+  );
 }
 
 /**
- * The operations desk: "Needs attention" (counted items that open their filtered lists) and
- * "Today" (the reader's own rows). Opens on Needs attention when it has any item, else on Today;
- * the tab the reader chose is remembered on this device.
+ * The operations desk: "Needs attention" (counted items that open their filtered lists), "Leads"
+ * and "Follow-ups". The last two each show a staff table for readers who can see a team or the
+ * company, with a date range, and then the reader's own rows. A tab appears only when the reader
+ * may see its list. Opens on Needs attention when it has any item; the tab the reader chose is
+ * remembered on this device.
  */
 export function OperationsDesk({ data }: { data: Dashboard }) {
   const items = attentionItemsFor(data);
-  const hasStaffLeads =
+  const staffLeads =
     data.overview.leads !== null && data.overview.leads.reach !== "OWN";
-  const hasToday =
-    hasStaffLeads || Object.values(data.myRows).some((rows) => rows !== null);
+  const hasLeads = staffLeads || data.myRows.newLeads !== null;
+  const hasFollowUps = data.myRows.followUps !== null;
+  const available: DeskTab[] = [
+    "attention",
+    ...(hasLeads ? (["leads"] as const) : []),
+    ...(hasFollowUps ? (["followups"] as const) : []),
+  ];
   const { stored, choose } = useStoredChoice<DeskTab>(
     "vista.dashboard.desk",
     DESK_TABS,
   );
-  const reach = deskReach(data);
-  const fallback: DeskTab =
-    items.length > 0 || !hasToday ? "attention" : "today";
-  const tab: DeskTab = !hasToday ? "attention" : (stored ?? fallback);
+  const tab: DeskTab =
+    stored && available.includes(stored)
+      ? stored
+      : items.length > 0
+        ? "attention"
+        : (available[1] ?? "attention");
 
   const attention =
     items.length === 0 ? (
-      <div className="flex items-center gap-3 rounded-xl px-3 py-6 text-sm text-muted-foreground">
+      <div className="flex items-center gap-3 rounded-xl bg-muted/30 px-3 py-6 text-sm text-muted-foreground">
         <HugeiconsIcon
           icon={CheckmarkCircle02Icon}
           strokeWidth={2}
@@ -67,20 +112,21 @@ export function OperationsDesk({ data }: { data: Dashboard }) {
       </ul>
     );
 
+  const panel = (value: DeskTab, children: ReactNode) => (
+    <TabsContent value={value} className="pt-3">
+      {children}
+    </TabsContent>
+  );
+
   return (
     <ContentSurface
       aria-labelledby="dashboard-desk"
       className="flex flex-col gap-4"
     >
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <h2 id="dashboard-desk" className="text-base font-semibold">
-          Operations desk
-        </h2>
-        {reach ? (
-          <p className="text-xs text-muted-foreground">{REACH_LABEL[reach]}</p>
-        ) : null}
-      </div>
-      {hasToday ? (
+      <h2 id="dashboard-desk" className="text-base font-semibold">
+        Operations desk
+      </h2>
+      {available.length > 1 ? (
         <Tabs value={tab} onValueChange={(next) => choose(next as DeskTab)}>
           <TabsList className="max-md:h-12">
             <TabsTrigger value="attention" className="max-md:min-h-11">
@@ -91,22 +137,24 @@ export function OperationsDesk({ data }: { data: Dashboard }) {
                 </Badge>
               ) : null}
             </TabsTrigger>
-            <TabsTrigger value="today" className="max-md:min-h-11">
-              Today
-            </TabsTrigger>
-          </TabsList>
-          <TabsContent value="attention" className="pt-2">
-            {attention}
-          </TabsContent>
-          <TabsContent value="today" className="flex flex-col gap-4 pt-2">
-            {hasStaffLeads ? (
-              <>
-                <LeadsByStaff />
-                <FollowUpsByStaff />
-              </>
+            {hasLeads ? (
+              <TabsTrigger value="leads" className="max-md:min-h-11">
+                Leads
+              </TabsTrigger>
             ) : null}
-            <TodayList data={data} withStaff={hasStaffLeads} />
-          </TabsContent>
+            {hasFollowUps ? (
+              <TabsTrigger value="followups" className="max-md:min-h-11">
+                Follow-ups
+              </TabsTrigger>
+            ) : null}
+          </TabsList>
+          {panel("attention", attention)}
+          {hasLeads
+            ? panel("leads", <LeadsTab data={data} staff={staffLeads} />)
+            : null}
+          {hasFollowUps
+            ? panel("followups", <FollowUpsTab data={data} />)
+            : null}
         </Tabs>
       ) : (
         attention

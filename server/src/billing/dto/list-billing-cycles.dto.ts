@@ -8,6 +8,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -35,7 +36,16 @@ export const CYCLE_STATUS_FILTERS = [
 ] as const;
 export type CycleStatusFilter = (typeof CYCLE_STATUS_FILTERS)[number];
 
-export const DUE_FILTERS = ['OVERDUE', 'NEXT_30_DAYS', 'LATER'] as const;
+/** The last four are the receivables ageing's late buckets (plan 26 B). */
+export const DUE_FILTERS = [
+  'OVERDUE',
+  'NEXT_30_DAYS',
+  'LATER',
+  'LATE_1_30',
+  'LATE_31_60',
+  'LATE_61_90',
+  'LATE_OVER_90',
+] as const;
 export type DueFilter = (typeof DUE_FILTERS)[number];
 
 export const TAX_INVOICE_FILTERS = ['WITH', 'WITHOUT'] as const;
@@ -82,7 +92,10 @@ export class ListBillingCyclesDto {
   @Transform(toList)
   @IsArray()
   @ArrayMaxSize(MAX_LIST_FILTER_ITEMS)
-  @IsIn(DUE_FILTERS, { each: true })
+  @IsIn(DUE_FILTERS, {
+    each: true,
+    message: 'Choose a valid due date filter',
+  })
   due?: DueFilter[];
 
   @IsOptional()
@@ -91,6 +104,14 @@ export class ListBillingCyclesDto {
   @ArrayMaxSize(MAX_LIST_FILTER_ITEMS)
   @IsUUID('4', { each: true })
   accountIds?: string[];
+
+  /** Currencies of the period (plan 26 B). */
+  @IsOptional()
+  @Transform(toList)
+  @IsArray()
+  @ArrayMaxSize(MAX_LIST_FILTER_ITEMS)
+  @Matches(/^[A-Z]{3}$/, { each: true, message: 'Choose a valid currency' })
+  currencies?: string[];
 
   @IsOptional()
   @Transform(toList)

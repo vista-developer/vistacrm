@@ -29,6 +29,7 @@ import {
   parseListParam,
   type SetParams,
 } from "@/lib/list-params";
+import { useListCurrencyOptionsQuery } from "@/store/api/settingsApi";
 import type { BillingCycleStatus, BillingInterval } from "@/types";
 
 const NOUN = { singular: "period", plural: "periods" };
@@ -41,7 +42,13 @@ export type BillingFilterValues = {
   owners: string[];
   intervals: BillingInterval[];
   taxInvoice: TaxInvoiceFilter[];
+  /** Currency codes (the reports open the list in one currency). */
+  currencies: string[];
+  /** Company ids (set by links, such as the Money report's "Who owes most"). */
+  companies: string[];
 };
+
+const isCurrency = (value: string) => /^[A-Z]{3}$/.test(value);
 
 const statusOf = (value: string): value is BillingCycleStatus =>
   (BILLING_STATUS_FILTERS as string[]).includes(value);
@@ -83,6 +90,8 @@ export function readBillingFilters(
     owners: showOwnerFilter ? parseListParam(params.get("owner"), isUuid) : [],
     intervals: parseListParam(params.get("billing"), intervalOf) as BillingInterval[],
     taxInvoice: parseListParam(params.get("tax"), taxOf) as TaxInvoiceFilter[],
+    currencies: parseListParam(params.get("currency"), isCurrency),
+    companies: parseListParam(params.get("company"), isUuid),
   };
 }
 
@@ -94,6 +103,8 @@ export function countBillingFilters(values: BillingFilterValues): number {
     values.owners,
     values.intervals,
     values.taxInvoice,
+    values.currencies,
+    values.companies,
   ].filter((list) => list.length > 0).length;
 }
 
@@ -105,6 +116,8 @@ export function billingFilterApiParams(values: BillingFilterValues) {
     ownerIds: joinListParam(values.owners),
     intervals: joinListParam(values.intervals),
     taxInvoice: joinListParam(values.taxInvoice),
+    currencies: joinListParam(values.currencies),
+    accountIds: joinListParam(values.companies),
   };
 }
 
@@ -118,6 +131,8 @@ function useFieldHandlers(setParams: SetParams, names: BillingFilterNames) {
     }),
     billing: listFieldHandlers(setParams, "billing", { accept: intervalOf }),
     tax: listFieldHandlers(setParams, "tax", { accept: taxOf }),
+    currency: listFieldHandlers(setParams, "currency", { accept: isCurrency }),
+    company: listFieldHandlers(setParams, "company", { accept: isUuid }),
   };
 }
 
@@ -126,12 +141,15 @@ export function BillingFilterChips({
   names,
   setParams,
   onClearAll,
+  companyName,
   className,
 }: {
   values: BillingFilterValues;
   names: BillingFilterNames;
   setParams: SetParams;
   onClearAll: () => void;
+  /** Name of a chosen company, from the rows on screen. */
+  companyName: (id: string) => string;
   className?: string;
 }) {
   const fields = useFieldHandlers(setParams, names);
@@ -171,6 +189,20 @@ export function BillingFilterChips({
       nameOf: taxName,
       ...fields.tax,
     }),
+    ...listFilterChips({
+      key: "currency",
+      label: "Currency",
+      values: values.currencies,
+      nameOf: (v) => v,
+      ...fields.currency,
+    }),
+    ...listFilterChips({
+      key: "company",
+      label: "Company",
+      values: values.companies,
+      nameOf: companyName,
+      ...fields.company,
+    }),
   ];
   return (
     <ActiveFilterChips
@@ -201,6 +233,7 @@ export function BillingFilterPanel({
   onClearAll: () => void;
 }) {
   const fields = useFieldHandlers(setParams, names);
+  const currencyOptions = useListCurrencyOptionsQuery();
   return (
     <FilterPanel
       activeCount={countBillingFilters(values)}
@@ -254,6 +287,18 @@ export function BillingFilterPanel({
         nameOf={taxName}
         onToggle={fields.tax.onToggle}
         onClear={fields.tax.onClear}
+      />
+      <MultiFilterSelect
+        label="Currency"
+        allLabel="All currencies"
+        options={(currencyOptions.data?.active ?? []).map((code) => ({
+          value: code,
+          label: code,
+        }))}
+        selected={values.currencies}
+        nameOf={(v) => v}
+        onToggle={fields.currency.onToggle}
+        onClear={fields.currency.onClear}
       />
     </FilterPanel>
   );

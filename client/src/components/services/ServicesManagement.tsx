@@ -515,7 +515,10 @@ export function ServicesManagement() {
   return (
     <>
       <ListPageLayout toolbar={toolbar} footer={footer} stickyToolbar>
-        <ServiceWorkSummaryLine filters={apiFilters} />
+        {/* The summary counts open work only, so it would show misleading zeros for an outcome. */}
+        {filters.outcomes.length > 0 ? null : (
+          <ServiceWorkSummaryLine filters={apiFilters} />
+        )}
         {content}
       </ListPageLayout>
 

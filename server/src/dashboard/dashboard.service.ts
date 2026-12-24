@@ -24,7 +24,6 @@ import {
   DASHBOARD_MONEY_MONTHS,
   DASHBOARD_ROWS,
   type DashboardFunnelPeriod,
-  type DashboardLeadsByOwnerPeriod,
   type DashboardRankPeriod,
 } from '../common/constants';
 import { DASHBOARD_RANK_ROWS } from '../common/constants';
@@ -42,7 +41,7 @@ import { SettingsService } from '../settings/settings.service';
 import {
   dashboardDays,
   funnelWindow,
-  leadsByOwnerWindow,
+  deskRange,
   rankWindow,
   moneyWindow,
   type DashboardDays,
@@ -173,16 +172,18 @@ export class DashboardService {
   /** Leads received per owner. `null` without Leads View, and for an Own-reach reader. */
   leadsByOwner(
     user: AuthUser,
-    period: DashboardLeadsByOwnerPeriod,
+    range: { from?: string | undefined; to?: string | undefined },
   ): Promise<DashboardLeadsByOwner | null> {
     return this.guarded('leads-by-owner', user, async () => {
       if (!hasPermission(user, LEADS, 'view')) return null;
       const reach = reachOf(user, LEADS);
       if (reach === 'OWN') return null;
-      const days = dashboardDays(new Date(), user.company.timezone);
-      const window = leadsByOwnerWindow(period, days);
+      const window = deskRange(
+        range,
+        dashboardDays(new Date(), user.company.timezone).today,
+      );
       const { rows, totals } = await this.leads.countByOwner(user, window);
-      return { period, from: window.from, to: window.to, reach, rows, totals };
+      return { from: window.from, to: window.to, reach, rows, totals };
     });
   }
 
@@ -206,13 +207,25 @@ export class DashboardService {
     });
   }
 
-  /** Open follow-ups per assignee. `null` without Tasks View and for an Own-reach reader. */
-  followUpsByOwner(user: AuthUser): Promise<DashboardFollowUpsByOwner | null> {
+  /** Follow-ups due in a range per assignee. `null` without Tasks View and for an Own-reach reader. */
+  followUpsByOwner(
+    user: AuthUser,
+    range: { from?: string | undefined; to?: string | undefined },
+  ): Promise<DashboardFollowUpsByOwner | null> {
     return this.guarded('follow-ups-by-owner', user, async () => {
       if (!hasPermission(user, TASKS, 'view')) return null;
       const reach = reachOf(user, TASKS);
       if (reach === 'OWN') return null;
-      return { reach, ...(await this.followUps.countByAssignee(user)) };
+      const window = deskRange(
+        range,
+        dashboardDays(new Date(), user.company.timezone).today,
+      );
+      return {
+        from: window.from,
+        to: window.to,
+        reach,
+        ...(await this.followUps.countByAssignee(user, window)),
+      };
     });
   }
 

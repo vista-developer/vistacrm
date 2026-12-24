@@ -270,6 +270,8 @@ export function DealsManagement() {
       owner: null,
       tag: null,
       created: null,
+      closed: null,
+      reason: null,
       view: null,
     });
 
@@ -469,6 +471,8 @@ export function DealsManagement() {
                 owner: null,
                 tag: null,
                 created: null,
+                closed: null,
+                reason: null,
                 view: null,
               });
             }}
