@@ -1,4 +1,4 @@
-import { ATTACHMENT_MAX_BYTES } from './constants';
+import { ATTACHMENT_MAX_BYTES, IMPORT_MAX_BYTES } from './constants';
 
 /**
  * Memory storage, one file in the part named `file`, no other field or part.
@@ -35,4 +35,20 @@ export const PAYMENT_UPLOAD_OPTIONS = {
 export const TAX_INVOICE_UPLOAD_OPTIONS = {
   ...UPLOAD_OPTIONS,
   limits: { ...UPLOAD_OPTIONS.limits, fields: 4, parts: 5 },
+};
+
+/**
+ * An import file (CSV or Excel, at most 5 MB) with its three text fields
+ * (plan 27, 4 Part C). The limit is one byte above the maximum, as for
+ * attachments; the service refuses anything over it.
+ */
+export const IMPORT_UPLOAD_OPTIONS = {
+  limits: {
+    fileSize: IMPORT_MAX_BYTES + 1,
+    files: 1,
+    fields: 3,
+    parts: 4,
+    headerPairs: 20,
+  },
+  defParamCharset: 'utf8',
 };

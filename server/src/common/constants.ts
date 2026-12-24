@@ -539,3 +539,25 @@ export const EXPORT_TX_TIMEOUT_MS = 30_000;
 export const EXPORT_MAX_IDS = 100;
 export const EXPORT_MAX_COLUMNS = 60;
 export const EXPORT_XLSX_TEXT_MAX = 32_767;
+
+/** Import (plan 27, Part C and C2). */
+export const IMPORT_MAX_ROWS = 5_000;
+export const IMPORT_MAX_BYTES = 5 * 1024 * 1024;
+export const IMPORT_MAX_COLUMNS = 100;
+export const IMPORT_BATCH_SIZE = 200;
+export const IMPORT_ERRORS_MAX = 200;
+export const IMPORT_PREVIEW_TTL_HOURS = 24;
+/** A check nobody started keeps its file a little longer than it stays valid. */
+export const IMPORT_PREVIEW_CLEANUP_HOURS = 25;
+export const IMPORT_FIRST_RUN_MS = 20_000;
+export const IMPORT_POLL_INTERVAL_MS = 5_000;
+/** Longer than a batch transaction may run (`IMPORT_TX_OPTIONS`), so a lease never ends mid-batch. */
+export const IMPORT_LEASE_MS = 300_000;
+export const IMPORT_MAX_ATTEMPTS = 3;
+/** A csv-parse record bigger than this is refused. */
+export const IMPORT_MAX_RECORD_BYTES = 64 * 1024;
+/** One import batch of 200 rows is one transaction (plan 27, 5.10). */
+export const IMPORT_TX_OPTIONS = { maxWait: 5_000, timeout: 120_000 } as const;
+/** An uploaded .xlsx may open to at most this much XML (a zip bomb guard). */
+export const IMPORT_MAX_UNZIPPED_BYTES = 40 * 1024 * 1024;
+export const IMPORT_MAX_ZIP_ENTRIES = 500;

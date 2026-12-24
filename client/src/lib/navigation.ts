@@ -8,6 +8,7 @@ import {
   Coins01Icon,
   ContactBookIcon,
   DashboardSquare01Icon,
+  FileImportIcon,
   Invoice01Icon,
   Invoice03Icon,
   KanbanIcon,
@@ -143,6 +144,12 @@ export const SETTINGS_ITEMS: NavItem[] = [
     href: "/settings/reminders",
     icon: Notification03Icon,
     requires: { module: "REMINDERS", action: "view" },
+  },
+  {
+    label: "Imports",
+    href: "/settings/imports",
+    icon: FileImportIcon,
+    requires: { module: "IMPORTS", action: "view" },
   },
   {
     label: "Roles",
@@ -288,6 +295,7 @@ const PAGE_META: { href: string; meta: PageMeta }[] = [
   { href: "/reports", meta: { title: "Reports" } },
   { href: "/profile", meta: { title: "Profile" } },
   { href: "/settings", meta: { title: "Settings" } },
+  { href: "/settings/imports", meta: { title: "Imports" } },
   { href: "/settings/services", meta: { title: "Services" } },
   { href: "/settings/packages", meta: { title: "Packages" } },
   {

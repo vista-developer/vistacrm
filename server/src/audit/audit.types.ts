@@ -285,7 +285,7 @@ export type FileAuditPayloads = {
 
 /** Every action the log accepts, with the payload each one may carry. */
 export type AuditPayloads = FileAuditPayloads & {
-  'account.created': { after: { ownerId: string } };
+  'account.created': { after: { ownerId: string; importJobId?: string } };
   'account.updated': { before: FieldMap; after: FieldMap };
   'account.archived': { before?: FieldMap; after?: FieldMap };
   'account.unarchived': { before?: FieldMap; after?: FieldMap };
@@ -293,7 +293,7 @@ export type AuditPayloads = FileAuditPayloads & {
     before: { ownerId: string };
     after: { ownerId: string; via: Via };
   };
-  'contact.created': { after: { ownerId: string } };
+  'contact.created': { after: { ownerId: string; importJobId?: string } };
   'contact.updated': { before: FieldMap; after: FieldMap };
   'contact.archived': { before?: FieldMap; after?: FieldMap };
   'contact.unarchived': { before?: FieldMap; after?: FieldMap };
@@ -301,7 +301,7 @@ export type AuditPayloads = FileAuditPayloads & {
     before: { ownerId: string };
     after: { ownerId: string; via: Via };
   };
-  'lead.created': { after: { ownerId: string } };
+  'lead.created': { after: { ownerId: string; importJobId?: string } };
   'lead.updated': { before: FieldMap; after: FieldMap };
   'lead.archived': Record<never, never>;
   'lead.converted': {
@@ -638,6 +638,26 @@ export type AuditPayloads = FileAuditPayloads & {
     };
   };
   'dataexport.downloaded': { after: ExportAuditValues };
+  'importjob.started': {
+    after: {
+      entity: string;
+      totalRows: number;
+      readyRows: number;
+      duplicates: string;
+    };
+  };
+  'importjob.finished': {
+    after: {
+      status: string;
+      insertedCount: number;
+      skippedCount: number;
+      failedCount: number;
+      failure: string | null;
+    };
+  };
+  'importjob.cancelled': {
+    after: { processedRows: number; insertedCount: number };
+  };
 };
 
 /** What one export leaves in the log: names and counts, never values (plan 27, B2.6). */
@@ -837,6 +857,9 @@ export const ACTION_ENTITY: Record<AuditAction, AuditEntity> = {
   'tag.merged': AuditEntity.TAG,
   'tag.deleted': AuditEntity.TAG,
   'dataexport.downloaded': AuditEntity.DATA_EXPORT,
+  'importjob.started': AuditEntity.IMPORT_JOB,
+  'importjob.finished': AuditEntity.IMPORT_JOB,
+  'importjob.cancelled': AuditEntity.IMPORT_JOB,
 };
 
 const REMINDER_RULE_FIELDS: readonly string[] = [
@@ -1057,6 +1080,15 @@ export const AUDIT_FIELD_ALLOW_LIST: Partial<
     'selection',
     'table',
   ],
+  'importjob.started': ['entity', 'totalRows', 'readyRows', 'duplicates'],
+  'importjob.finished': [
+    'status',
+    'insertedCount',
+    'skippedCount',
+    'failedCount',
+    'failure',
+  ],
+  'importjob.cancelled': ['processedRows', 'insertedCount'],
   'quotation.signed_copy_added': ['kind', 'replaced'],
   'quotation.payment_switched': ['allowPayment'],
   'quotation.payment_received': [

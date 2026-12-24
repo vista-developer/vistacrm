@@ -24,6 +24,7 @@ import {
 } from "@/components/accounts/AccountTable";
 import { ArchiveAccountDialog } from "@/components/accounts/ArchiveAccountDialog";
 import { PermissionGate } from "@/components/auth/PermissionGate";
+import { ImportButton } from "@/components/imports/ImportButton";
 import {
   ListPagination,
   PAGE_SIZE_OPTIONS,
@@ -115,7 +116,8 @@ export function AccountsManagement() {
   // Push the debounced search into the URL.
   useEffect(() => {
     // Only once the debounce has caught up with the box (not a stale value after re-show).
-    if (debouncedSearch !== searchText.trim().slice(0, ACCOUNT_MAX_SEARCH)) return;
+    if (debouncedSearch !== searchText.trim().slice(0, ACCOUNT_MAX_SEARCH))
+      return;
     if (debouncedSearch !== urlSearch)
       setParams({ q: debouncedSearch || null });
     // Only react to the typed value, not to URL changes made elsewhere.
@@ -202,21 +204,26 @@ export function AccountsManagement() {
               onRefresh={() => void refetch()}
               isRefreshing={isFetching}
               actions={
-                <PermissionGate module="ACCOUNTS" action="create">
-                  <Button
-                    type="button"
-                    size="sm"
-                    className="max-md:h-11"
-                    onClick={() => formDialog.show({})}>
-                    <HugeiconsIcon
-                      icon={Add01Icon}
-                      strokeWidth={2}
-                      data-icon="inline-start"
-                    />
-                    New company
-                  </Button>
-                </PermissionGate>
-              }>
+                <>
+                  <ImportButton entity="accounts" />
+                  <PermissionGate module="ACCOUNTS" action="create">
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="max-md:h-11"
+                      onClick={() => formDialog.show({})}
+                    >
+                      <HugeiconsIcon
+                        icon={Add01Icon}
+                        strokeWidth={2}
+                        data-icon="inline-start"
+                      />
+                      New company
+                    </Button>
+                  </PermissionGate>
+                </>
+              }
+            >
               <FilterPanelTrigger
                 activeCount={countActiveFilters(filterValues)}
               />
@@ -281,7 +288,8 @@ export function AccountsManagement() {
           <div
             aria-busy="true"
             aria-label="Loading companies"
-            className="flex flex-col gap-2 p-4 lg:p-6">
+            className="flex flex-col gap-2 p-4 lg:p-6"
+          >
             {Array.from({ length: 8 }, (_, i) => (
               <Skeleton key={i} className="h-11 w-full" />
             ))}
@@ -298,7 +306,8 @@ export function AccountsManagement() {
               <Button
                 variant="secondary"
                 onClick={() => refetch()}
-                disabled={isFetching}>
+                disabled={isFetching}
+              >
                 Retry
               </Button>
             </div>
@@ -324,7 +333,8 @@ export function AccountsManagement() {
                       industry: null,
                       view: null,
                     });
-                  }}>
+                  }}
+                >
                   Clear filters
                 </Button>
               ) : (

@@ -205,7 +205,11 @@ export const REPORT_TABS: { key: ReportTabKey; label: string; href: string }[] =
 export function visibleReportTabs(me: MeResponse | undefined): typeof REPORT_TABS {
   if (!can(me, "REPORTS", "view")) return [];
   const sales = can(me, "LEADS", "view") || can(me, "DEALS", "view");
-  const money = can(me, "BILLING", "view") && can(me, "DEALS", "view");
+  // Money also needs a Team or Company reach on Billing: an Own reach never sees it.
+  const money =
+    can(me, "BILLING", "view") &&
+    can(me, "DEALS", "view") &&
+    (me?.isSuperAdmin === true || me?.permissions.BILLING?.scope !== "OWN");
   const services = can(me, "CLIENT_SERVICES", "view");
   const allowed: Record<ReportTabKey, boolean> = { sales, money, services };
   return REPORT_TABS.filter((tab) => allowed[tab.key]);

@@ -98,7 +98,9 @@ describe('audit values', () => {
                             ? 'TAX_INVOICE'
                             : prefix === 'DATAEXPORT'
                               ? 'DATA_EXPORT'
-                              : prefix;
+                              : prefix === 'IMPORTJOB'
+                                ? 'IMPORT_JOB'
+                                : prefix;
       expect(ACTION_ENTITY[action]).toBe(entity);
     }
     expect(

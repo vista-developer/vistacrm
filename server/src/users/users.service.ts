@@ -50,6 +50,7 @@ import { UsersAccessService, type ManageAccess } from './users-access.service';
 import { hasCode, lockCompany, p2002Targets } from '../common/db-helpers';
 import type {
   AssigneeOption,
+  ImportAssignee,
   OwnerOption,
   Paginated,
   Recipient,
@@ -356,6 +357,121 @@ export class UsersService {
     } catch (error) {
       throw this.fail('ownerOptions', error, MSG_LOAD_FAILED);
     }
+  }
+
+  /**
+   * An import runs as the person who started it (plan 27, 5.10): the same
+   * access as a sign-in, rebuilt from the database each time. Null when the
+   * person is gone from this company or no longer active.
+   */
+  async actingUserFor(
+    companyId: string,
+    userId: string,
+    db: Pick<Prisma.TransactionClient, 'user'> = this.prisma,
+  ): Promise<AuthUser | null> {
+    const row = await db.user.findFirst({
+      where: { id: userId, companyId },
+      select: AUTH_USER_SELECT,
+    });
+    if (
+      row === null ||
+      !row.isActive ||
+      row.companyRole.companyId !== row.companyId
+    ) {
+      return null;
+    }
+    return {
+      id: row.id,
+      companyId: row.companyId,
+      email: row.email,
+      name: row.name,
+      teamId: row.teamId,
+      reportingManagerId: row.reportingManagerId,
+      sessionId: 'import',
+      company: row.company,
+      ...buildAccess(row),
+    };
+  }
+
+  /**
+   * An import's "Assigned to" column (plan 27, 5.7): active people matched by
+   * email, or by exact name when that is unique, each with whether the caller
+   * could give them records of `module` (the checks `lockAssignee` makes).
+   * Keys are the lower-cased text as typed. Nothing is locked here.
+   */
+  async importAssignees(
+    user: AuthUser,
+    module: PermissionModule,
+    values: readonly string[],
+  ): Promise<Map<string, ImportAssignee>> {
+    const wanted = [...new Set(values.map((v) => v.trim().toLowerCase()))];
+    const found = new Map<string, ImportAssignee>();
+    if (wanted.length === 0) return found;
+    const byId = new Map<
+      string,
+      { id: string; email: string; name: string; companyRoleId: string }
+    >();
+    // Names are matched in chunks, like the emails, so no value is left out.
+    for (let i = 0; i < wanted.length; i += 200) {
+      const chunk = wanted.slice(i, i + 200);
+      const rows = await this.prisma.user.findMany({
+        where: {
+          companyId: user.companyId,
+          isActive: true,
+          OR: [
+            { email: { in: chunk } },
+            ...chunk.map((name): Prisma.UserWhereInput => ({
+              name: { equals: name, mode: 'insensitive' },
+            })),
+          ],
+        },
+        select: { id: true, email: true, name: true, companyRoleId: true },
+      });
+      for (const row of rows) byId.set(row.id, row);
+    }
+    const people = [...byId.values()];
+    const roleIds = new Set(
+      await this.roles.roleIdsAllowing(
+        user.companyId,
+        [module],
+        ['view', 'edit'],
+      ),
+    );
+    const scoped = new Set(
+      (
+        await this.prisma.user.findMany({
+          where: {
+            companyId: user.companyId,
+            id: { in: people.map((person) => person.id) },
+            ...ownerScope(user, module, 'id'),
+          },
+          select: { id: true },
+        })
+      ).map((row) => row.id),
+    );
+    const byName = new Map<string, string[]>();
+    for (const person of people) {
+      const key = person.name.trim().toLowerCase();
+      byName.set(key, [...(byName.get(key) ?? []), person.id]);
+    }
+    for (const value of wanted) {
+      const byEmail = people.find((person) => person.email === value);
+      const names = byName.get(value) ?? [];
+      const id = byEmail?.id ?? (names.length === 1 ? names[0] : undefined);
+      if (id === undefined) {
+        if (names.length > 1) found.set(value, 'AMBIGUOUS');
+        continue;
+      }
+      const person = byId.get(id);
+      found.set(value, {
+        id,
+        assignable:
+          person !== undefined &&
+          roleIds.has(person.companyRoleId) &&
+          scoped.has(id),
+      });
+    }
+    return found;
   }
 
   /**

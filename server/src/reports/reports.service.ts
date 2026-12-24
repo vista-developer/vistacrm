@@ -29,7 +29,7 @@ import type {
 } from './dto/report.dto';
 import { periodTotals, reportCurrencies } from './report-money';
 import { monthSpan, previousWindow, reportPeriod } from './report-period';
-import { reportLinks, reportReach } from './report-scope';
+import { canSeeMoneyReport, reportLinks, reportReach } from './report-scope';
 import type {
   MoneyReport,
   ReportBase,
@@ -132,7 +132,8 @@ export class ReportsService {
     return this.guarded('money', user, async () => {
       if (
         !hasPermission(user, BILLING, 'view') ||
-        !hasPermission(user, DEALS, 'view')
+        !hasPermission(user, DEALS, 'view') ||
+        !canSeeMoneyReport(user)
       ) {
         throw new ForbiddenException(MSG_CANNOT_SEE);
       }

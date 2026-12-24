@@ -52,6 +52,7 @@ model Company {
   updatedAt           DateTime             @updatedAt @db.Timestamptz(3)
 
   roles                CompanyRole[]
+  importJobs           ImportJob[]
   rolePermissions      RolePermission[]
   users                User[]
   teams                Team[]
@@ -153,6 +154,7 @@ model RolePermission {
 }
 
 model User {
+  importJobs ImportJob[] @relation("ImportJobCreator")
   id                 String    @id @default(uuid()) @db.Uuid
   companyId          String    @db.Uuid
   companyRoleId      String    @db.Uuid
@@ -471,6 +473,7 @@ enum AuditEntity {
   CLIENT_SERVICE
   SERVICE_CYCLE
   DATA_EXPORT
+  IMPORT_JOB
 }
 
 // Sources that code must be able to find whatever they are renamed to.
@@ -2344,4 +2347,77 @@ model DocumentRequest {
   @@index([accountId])
   @@index([requestedById])
   @@index([closedById])
+}
+
+enum ImportEntity {
+  LEADS
+  ACCOUNTS
+  CONTACTS
+}
+
+enum ImportStatus {
+  PREVIEWED
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELLED
+  EXPIRED
+}
+
+enum ImportFailure {
+  IMPORTER_INACTIVE
+  PERMISSION_LOST
+  FILE_MISSING
+  UNEXPECTED
+}
+
+enum ImportFileFormat {
+  CSV
+  XLSX
+}
+
+model ImportJob {
+  id              String           @id @default(uuid()) @db.Uuid
+  companyId       String           @db.Uuid
+  createdById     String           @db.Uuid
+  entity          ImportEntity
+  format          ImportFileFormat
+  status          ImportStatus     @default(PREVIEWED)
+  /// Sanitized display name, max 200. Never logged or audited.
+  fileName        String           @db.VarChar(200)
+  byteSize        Int
+  /// imports/{companyId}/{id}.csv or .xlsx while the content is kept; null once removed.
+  storageKey      String?
+  /// [{ header, field | null }] in file order; null field = ignored column.
+  columns         Json
+  /// { defaultSourceId?, ownerId?, duplicates: 'SKIP' | 'IMPORT' }
+  options         Json
+  /// Null for .xlsx.
+  delimiter       String?          @db.VarChar(1)
+  totalRows       Int
+  readyRows       Int
+  duplicateRows   Int
+  errorRows       Int
+  processedRows   Int              @default(0)
+  insertedCount   Int              @default(0)
+  skippedCount    Int              @default(0)
+  failedCount     Int              @default(0)
+  /// [{ row, column | null, kind, message }], at most IMPORT_ERRORS_MAX. Never a cell value.
+  errors          Json             @default("[]")
+  errorsTruncated Boolean          @default(false)
+  failure         ImportFailure?
+  attempts        Int              @default(0)
+  leaseUntil      DateTime?        @db.Timestamptz(3)
+  startedAt       DateTime?        @db.Timestamptz(3)
+  finishedAt      DateTime?        @db.Timestamptz(3)
+  expiresAt       DateTime         @db.Timestamptz(3)
+  createdAt       DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime         @updatedAt @db.Timestamptz(3)
+
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  createdBy User    @relation("ImportJobCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([companyId, createdAt])
+  @@index([companyId, createdById, createdAt])
 }

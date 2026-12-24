@@ -81,3 +81,6 @@ export type Recipient = {
     'id' | 'companyId' | 'companyRole' | 'permissions' | 'teamScopeUserIds'
   >;
 };
+
+/** One "Assigned to" value of an import file after matching (plan 27, 5.7). */
+export type ImportAssignee = { id: string; assignable: boolean } | 'AMBIGUOUS';

@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Collapsible } from "@/components/ui/collapsible";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PermissionGate } from "@/components/auth/PermissionGate";
+import { ImportButton } from "@/components/imports/ImportButton";
 import { ColumnsMenu } from "@/components/common/ColumnsMenu";
 import { FilterPanelTrigger } from "@/components/common/FilterPanel";
 import {
@@ -124,7 +125,8 @@ export function ContactsManagement() {
   // Push the debounced search into the URL.
   useEffect(() => {
     // Only once the debounce has caught up with the box (not a stale value after re-show).
-    if (debouncedSearch !== searchText.trim().slice(0, CONTACT_MAX_SEARCH)) return;
+    if (debouncedSearch !== searchText.trim().slice(0, CONTACT_MAX_SEARCH))
+      return;
     if (debouncedSearch !== urlSearch)
       setParams({ q: debouncedSearch || null });
     // Only react to the typed value, not to URL changes made elsewhere.
@@ -213,21 +215,24 @@ export function ContactsManagement() {
               onRefresh={() => void refetch()}
               isRefreshing={isFetching}
               actions={
-                <PermissionGate module="CONTACTS" action="create">
-                  <Button
-                    type="button"
-                    size="sm"
-                    className="max-md:h-11"
-                    onClick={() => formDialog.show({})}
-                  >
-                    <HugeiconsIcon
-                      icon={Add01Icon}
-                      strokeWidth={2}
-                      data-icon="inline-start"
-                    />
-                    New contact
-                  </Button>
-                </PermissionGate>
+                <>
+                  <ImportButton entity="contacts" />
+                  <PermissionGate module="CONTACTS" action="create">
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="max-md:h-11"
+                      onClick={() => formDialog.show({})}
+                    >
+                      <HugeiconsIcon
+                        icon={Add01Icon}
+                        strokeWidth={2}
+                        data-icon="inline-start"
+                      />
+                      New contact
+                    </Button>
+                  </PermissionGate>
+                </>
               }
             >
               <FilterPanelTrigger

@@ -106,6 +106,28 @@ export class TagsService {
     return new Map(rows.map(({ id, name }) => [id, name]));
   }
 
+  /**
+   * Which of these tag names do not exist yet (an import's Tags column, plan
+   * 27, 5.7): their match keys (`normalizeTagName(cleanTagName(name))`).
+   */
+  async unknownNames(
+    companyId: string,
+    names: readonly string[],
+  ): Promise<Set<string>> {
+    const keys = new Set<string>();
+    for (const name of names) {
+      const key = normalizeTagName(cleanTagName(name));
+      if (key !== '') keys.add(key);
+    }
+    if (keys.size === 0) return new Set();
+    const rows = await this.prisma.tag.findMany({
+      where: { companyId, normalizedName: { in: [...keys] } },
+      select: { normalizedName: true },
+    });
+    const known = new Set(rows.map((row) => row.normalizedName));
+    return new Set([...keys].filter((key) => !known.has(key)));
+  }
+
   // --- reading ---------------------------------------------------------------
 
   async options(

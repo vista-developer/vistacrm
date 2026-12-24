@@ -3757,3 +3757,100 @@ export type ReportTableExportArgs = ReportTableCountArgs & {
   format: ExportFormat;
   columns?: string;
 };
+
+// ---------------------------------------------------------------------------
+// Import (feature 27, part C). Mirrors section 4 Part C and C2.2 of plans/27-search-import-export-audit.md.
+// ---------------------------------------------------------------------------
+
+export type ImportEntity = "LEADS" | "ACCOUNTS" | "CONTACTS";
+
+/** The path segment of `/imports/<entity>`. */
+export type ImportTarget = "leads" | "accounts" | "contacts";
+
+export type ImportStatus =
+  | "PREVIEWED"
+  | "QUEUED"
+  | "RUNNING"
+  | "COMPLETED"
+  | "FAILED"
+  | "CANCELLED"
+  | "EXPIRED";
+
+export type ImportFailure =
+  | "IMPORTER_INACTIVE"
+  | "PERMISSION_LOST"
+  | "FILE_MISSING"
+  | "UNEXPECTED";
+
+export type ImportFileFormat = "CSV" | "XLSX";
+
+export type ImportDuplicates = "SKIP" | "IMPORT";
+
+export type ImportRowError = {
+  /** 1-based data row; the header is row 0. */
+  row: number;
+  /** The heading as in the file. */
+  column: string | null;
+  kind: "ERROR" | "DUPLICATE";
+  /** Never a cell value. */
+  message: string;
+};
+
+export type ImportJobListItem = {
+  id: string;
+  entity: ImportEntity;
+  status: ImportStatus;
+  fileName: string;
+  format: ImportFileFormat;
+  createdBy: { id: string; name: string; active: boolean };
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  totalRows: number;
+  insertedCount: number;
+  skippedCount: number;
+  failedCount: number;
+};
+
+export type ImportJobView = ImportJobListItem & {
+  readyRows: number;
+  duplicateRows: number;
+  errorRows: number;
+  processedRows: number;
+  /** `label` null: the column is ignored. */
+  columns: { header: string; field: string | null; label: string | null }[];
+  options: {
+    defaultSource: { id: string; name: string } | null;
+    owner: { id: string; name: string } | null;
+    duplicates: ImportDuplicates;
+  };
+  errors: ImportRowError[];
+  errorsTruncated: boolean;
+  failure: ImportFailure | null;
+  expiresAt: string;
+  actions: { start: boolean; cancel: boolean };
+};
+
+export type CheckImportRequest = {
+  entity: ImportTarget;
+  file: File;
+  defaultSourceId?: string;
+  ownerId?: string;
+  duplicates?: ImportDuplicates;
+  /** From `registerUploadProgress`. */
+  progressKey?: string;
+};
+
+export type ListImportsParams = {
+  page?: number;
+  limit?: number;
+  /** Comma-joined. */
+  entities?: string;
+  statuses?: string;
+  createdByIds?: string;
+};
+
+export type ImportTemplateRequest = {
+  entity: ImportTarget;
+  format: ExportFormat;
+};

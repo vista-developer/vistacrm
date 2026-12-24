@@ -1147,6 +1147,39 @@ export class ContactsService implements OwnedRecords, RecordAccess {
     dto: CreateContactDto,
     assigneeId?: string,
   ): Promise<ContactDetail> {
+    const created = await this.insertWithin(tx, user, dto, assigneeId);
+    if (assigneeId === undefined) {
+      this.logger.log(
+        `[contacts:create] actor=${user.id} contact=${created.id} changes=${this.providedFields(dto).join(',')}${created.demotedId ? ` demoted=${created.demotedId}` : ''}`,
+      );
+    }
+    return this.loadDetail(tx, user, created.id);
+  }
+
+  /**
+   * One contact from an import file (plan 27, 5.6): the same checks, row and
+   * `contact.created` audit row as the create form, with the import's id on
+   * the audit row. `assigneeId` is given only when the file or the import's
+   * "Assign to" names someone (the caller has locked them); without it the
+   * contact follows its company's owner, as on the form.
+   */
+  async importWithin(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    dto: CreateContactDto,
+    assigneeId: string | undefined,
+    importJobId: string,
+  ): Promise<void> {
+    await this.insertWithin(tx, user, dto, assigneeId, importJobId);
+  }
+
+  private async insertWithin(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    dto: CreateContactDto,
+    assigneeId?: string,
+    importJobId?: string,
+  ): Promise<{ id: string; demotedId: string | null }> {
     const phone = this.resolvePhone(dto.phone);
     const email = dto.email ?? null;
     const accountId = dto.accountId ?? null;
@@ -1205,14 +1238,14 @@ export class ContactsService implements OwnedRecords, RecordAccess {
       );
     }
     await this.audit.record(tx, user, [
-      { action: 'contact.created', entityId: created.id, after: { ownerId } },
+      {
+        action: 'contact.created',
+        entityId: created.id,
+        after:
+          importJobId === undefined ? { ownerId } : { ownerId, importJobId },
+      },
     ]);
-    if (assigneeId === undefined) {
-      this.logger.log(
-        `[contacts:create] actor=${user.id} contact=${created.id} changes=${this.providedFields(dto).join(',')}${demotedId ? ` demoted=${demotedId}` : ''}`,
-      );
-    }
-    return this.loadDetail(tx, user, created.id);
+    return { id: created.id, demotedId };
   }
 
   async conversionRef(

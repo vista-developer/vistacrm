@@ -3,7 +3,7 @@ import {
   type PermissionScope,
 } from '../generated/prisma/client';
 import type { AuthUser } from '../common/types/auth-user';
-import { reportLinks, reportReach } from './report-scope';
+import { canSeeMoneyReport, reportLinks, reportReach } from './report-scope';
 
 const ME = 'me';
 
@@ -125,5 +125,20 @@ describe('reportLinks', () => {
       ownerIds: null,
       exact: true,
     });
+  });
+});
+
+describe('canSeeMoneyReport', () => {
+  it('refuses a reader who sees only their own billing', () => {
+    expect(canSeeMoneyReport(userWith({ BILLING: 'OWN' }))).toBe(false);
+  });
+  it('allows Team and Company billing reach', () => {
+    expect(canSeeMoneyReport(userWith({ BILLING: 'TEAM' }))).toBe(true);
+    expect(canSeeMoneyReport(userWith({ BILLING: 'COMPANY' }))).toBe(true);
+  });
+  it('always allows Super Admin', () => {
+    expect(
+      canSeeMoneyReport(userWith({ BILLING: 'OWN' }, [ME], 'SUPER_ADMIN')),
+    ).toBe(true);
   });
 });

@@ -11,3 +11,11 @@ export function guardFormula(text: string): string {
   if (PLAIN_NUMBER.test(text)) return text;
   return `'${text}`;
 }
+
+/**
+ * Undoes `guardFormula` for a value read back from a file (plan 27, 5.7): a
+ * leading `'` before `=`, `+`, `-`, `@`, a tab or a carriage return is removed.
+ */
+export function unguardFormula(text: string): string {
+  return /^'[=+\-@\t\r]/.test(text) ? text.slice(1) : text;
+}

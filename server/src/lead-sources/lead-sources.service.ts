@@ -116,6 +116,19 @@ export class LeadSourcesService {
     return row ?? null;
   }
 
+  /**
+   * Active sources by lower-cased name, for an import's Source column (plan 27,
+   * 5.7). A name used twice maps to the first by id.
+   */
+  async activeByName(companyId: string): Promise<Map<string, string>> {
+    const rows = await this.prisma.leadSource.findMany({
+      where: { companyId, isActive: true },
+      orderBy: { id: 'desc' },
+      select: { id: true, name: true },
+    });
+    return new Map(rows.map(({ id, name }) => [name.trim().toLowerCase(), id]));
+  }
+
   /** Current names of the given sources in the caller's company (History). */
   async namesByIds(
     user: AuthUser,

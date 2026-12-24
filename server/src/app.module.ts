@@ -15,6 +15,7 @@ import { CatalogModule } from './catalog/catalog.module';
 import { ConversionModule } from './conversion/conversion.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { SearchModule } from './search/search.module';
+import { ImportsModule } from './imports/imports.module';
 import { ReportsModule } from './reports/reports.module';
 import { DealsModule } from './deals/deals.module';
 import { FollowUpsModule } from './follow-ups/follow-ups.module';
@@ -68,6 +69,7 @@ import { UsersModule } from './users/users.module';
     ClientsModule,
     DashboardModule,
     SearchModule,
+    ImportsModule,
     ReportsModule,
   ],
   controllers: [AppController],

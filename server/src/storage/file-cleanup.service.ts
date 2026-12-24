@@ -91,12 +91,16 @@ export class FileCleanupService implements OnModuleInit, OnModuleDestroy {
 
   // --- used by the upload and delete flows --------------------------------------
 
-  /** Before the content is saved: it may go if no row ever claims it. */
-  async expect(storageKey: string): Promise<void> {
+  /**
+   * Before the content is saved: it may go if no row ever claims it. Content
+   * that waits long before its record is written (an import check waiting to
+   * be started) passes a later `runAfter`.
+   */
+  async expect(storageKey: string, runAfter?: Date): Promise<void> {
     await this.prisma.fileCleanup.create({
       data: {
         storageKey,
-        runAfter: new Date(Date.now() + FILE_CLEANUP_GRACE_MS),
+        runAfter: runAfter ?? new Date(Date.now() + FILE_CLEANUP_GRACE_MS),
       },
     });
   }

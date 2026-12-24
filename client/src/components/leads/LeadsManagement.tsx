@@ -44,6 +44,7 @@ import { useColumnVisibility } from "@/hooks/useColumnVisibility";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { ReassignDialog } from "@/components/ownership/ReassignDialog";
 import { ownerSnapshot, type ReassignSnapshot } from "@/lib/ownership";
+import { ImportButton } from "@/components/imports/ImportButton";
 import { ExportButton } from "@/components/common/ExportButton";
 import { ExportDialog } from "@/components/common/ExportDialog";
 import { SelectionBar } from "@/components/common/SelectionBar";
@@ -366,6 +367,7 @@ export function LeadsManagement() {
               actions={
                 <>
                   <LayoutToggle value={layout} onChange={chooseLayout} />
+                  <ImportButton entity="leads" />
                   <PermissionGate module="LEADS" action="create">
                     <Button
                       type="button"

@@ -125,6 +125,7 @@ These are inconsistencies in `context/`. Until the docs are fixed, follow this t
 | Plan 01 open question / architecture: who may open the audit log | Plan 27: new permission module `AUDIT_LOG`, View only, always Company scope (DB CHECK), Admin on by default; the viewer shows stored old and new values; the log is never exported (developer decision, 2026-12-24) |
 | ui-rules: export is a bulk action on selected rows; CSV only | Plan 27 (B2): an Export button in each list toolbar opens an export dialog: CSV or Excel (.xlsx via `exceljs`, with formats, frozen header, filters and validation lists), all matching rows or only the selected ones, editable filters, column checklist, live row count, cap 10,000 (developer decision, 2026-12-24) |
 | architecture: CSV import (leads, companies, contacts) | Plan 27: CSV or .xlsx (first sheet); a dry-run check first; leads arrive New, companies as Prospects; duplicates skipped by default ("Add them anyway" for leads only) (developer decision, 2026-12-24) |
+| Plan 26 B: the Money report opens with REPORTS + BILLING view + DEALS view (any scope) | Money report (page and table exports) also needs BILLING scope Team or Company; own-only billing readers (built-in Sales) keep the Sales and Service work reports (developer decision, 2026-12-24) |
 | ui-tokens "Standard control `h-8`, large `h-9`" | 40 px controls, 44 px targets on phones (developer direction, 2026-12-22) |
 
 ## Commands

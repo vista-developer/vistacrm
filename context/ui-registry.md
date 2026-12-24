@@ -5102,6 +5102,176 @@ Last updated: 2026-12-24
 
 **Pattern notes:** The list page and the export read the same filter fields and build the same API params, so an export has the same rows as the list. Change a list's filters here only, never in a second copy for the export.
 
+### ImportButton
+
+Files: `client/src/components/imports/ImportButton.tsx` (`ImportButton`; `ImportFollower` in the same file)
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `Button variant="outline" size="sm"` |
+| Primary text | "Import" label; below `sm` the label is `sr-only` and the button is icon only (`aria-label` "Import from a file") |
+| Secondary text | None |
+| Spacing | `max-md:h-11 max-sm:w-11` (44 px targets on phones); sits in the list toolbar |
+| Interactive states | Opens `ImportDialog` for the entity. Shown only when the reader holds both `<module>.import` and `<module>.create` (two nested `PermissionGate`s) |
+| Feedback | None of its own; the dialog and the follower report |
+| Accent | None |
+
+**Pattern notes:** One Import button per list that accepts imports (Leads, Companies, Contacts). When the dialog closes on a running import, `ImportFollower` keeps polling that job until it finishes, so the list refreshes at the end. Do not poll from the toolbar itself.
+
+### ImportDialog
+
+Files: `client/src/components/imports/ImportDialog.tsx` (`ImportDialog`), opened by `ImportButton`
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Wide plain `DialogContent`: `sm:max-w-2xl md:max-w-[min(72rem,calc(100vw-4rem))]`, max height `calc(100svh-2rem)`; full screen on phones (`max-md:inset-0 max-md:h-svh`, no radius); footer pinned |
+| Primary text | Title "Import leads" (or companies, contacts); section titles `text-sm font-medium` |
+| Secondary text | Description and per-entity notes `text-sm text-muted-foreground`; hints `text-xs text-muted-foreground` |
+| Spacing | Header `px-6 pt-6 pb-4`; two panes from `lg` (`lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]`, divider `lg:border-s`), each pane scrolls on its own; one scrolling column below `lg`; buttons `max-md:h-11` |
+| Interactive states | Three steps in a `StepPath` (Choose file, Check, Import). File step: `ImportFileDrop`, `ImportTemplateMenu`, source for rows without one (`LeadSourceSelect`, leads only), owner (`OwnerSelect`, only with `<module>.assign`), duplicates (`ChoiceButtons`: Skip them or Add them anyway, leads only). Check step: figures, the column mapping and `ImportProblemsTable`. Import step: `ImportOutcomeSummary`, `ImportOutcomeProblems`, and Stop import with an `AlertDialog` confirmation |
+| Feedback | Field errors with `role="alert"` and `aria-describedby`; file problem alert; "Checking the file…" in a `role="status"` line; "There are no rows ready to add…" when nothing is ready; primary button reads "Import N rows" and is disabled at 0 |
+| Accent | None |
+
+**Pattern notes:** The one import dialog for every entity; add an entity in `IMPORT_ENTITIES` (`client/src/lib/imports.ts`), not in the dialog. Closing is blocked while a request is on its way. Closing during a run leaves it running, shows a toast with an Open link to `/settings/imports?job=…`, and calls `onLeftRunning`. Show problems as row, column and message only; the server never sends a cell value, so do not add one. Layout follows the export dialog.
+
+### ImportFigures
+
+Files: `client/src/components/imports/ImportFigures.tsx` (`ImportFigures`)
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `rounded-xl bg-muted/40 p-4` (a `dl`) |
+| Primary text | Value `text-lg font-semibold tabular-nums` |
+| Secondary text | Label `text-xs text-muted-foreground` |
+| Spacing | Grid `grid-cols-2 gap-x-6 gap-y-3`, `sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4` |
+| Interactive states | None |
+| Feedback | None |
+| Accent | None |
+
+**Pattern notes:** A quiet row of labelled counts (the check's Rows, Ready, Duplicates, Problems; the result's counts). Use it for any count row in a dialog. Numbers use the English thousands separator.
+
+### ImportProblemsTable
+
+Files: `client/src/components/imports/ImportProblemsTable.tsx` (`ImportProblemsTable`)
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `overflow-x-auto rounded-xl bg-muted/40`; row borders `border-border/60`, no row hover |
+| Primary text | Message cell, default text, `wrap-anywhere` |
+| Secondary text | "Whole row" `text-muted-foreground` when a problem has no column; truncation note `text-xs text-muted-foreground` |
+| Spacing | Cells `py-2`; Row column `w-16 text-end tabular-nums` |
+| Interactive states | None; scrolls inside its own pane |
+| Feedback | Empty state "No problems found." in a muted panel; a "Duplicate" `Badge variant="secondary"` beside the message (text, not colour alone); note "Showing the first N…" when truncated |
+| Accent | None |
+
+**Pattern notes:** Shows row number, column and a plain message. Its caption is screen-reader only. The server never sends a cell value, so never add one here.
+
+### ImportFileDrop and ImportTemplateMenu
+
+Files: `client/src/components/imports/ImportFileDrop.tsx` (`ImportFileDrop`), `client/src/components/imports/ImportTemplateMenu.tsx` (`ImportTemplateMenu`); template download through `client/src/hooks/useImportTemplate.ts`
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | See the file |
+| Primary text | See the file |
+| Secondary text | See the file |
+| Spacing | See the file |
+| Interactive states | `ImportFileDrop` takes the chosen file, `onChoose`, `disabled` and `describedBy`; `ImportTemplateMenu` downloads a blank template for the entity as CSV or Excel |
+| Feedback | The file problem (type, size) comes from `importFileProblem` in `lib/imports.ts` and is shown by the dialog; the server checks again |
+| Accent | None |
+
+**Pattern notes:** Keep file type and size limits in `lib/imports.ts` (`IMPORT_MAX_ROWS` and the file checks), never in a component.
+
+### ImportStatusBadge
+
+Files: `client/src/components/imports/ImportStatusBadge.tsx` (`ImportStatusBadge`); labels, variants and icons come from `IMPORT_STATUS` in `client/src/lib/imports.ts`
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `Badge`, with the variant from `IMPORT_STATUS` |
+| Primary text | The status label |
+| Secondary text | Muted entries use `text-muted-foreground` |
+| Spacing | Badge defaults; icon `data-icon="inline-start"` |
+| Interactive states | None |
+| Feedback | Word and icon, never colour alone; running states spin the icon with `motion-safe:animate-spin` |
+| Accent | None |
+
+**Pattern notes:** Use it for every import status (job list, job sheet, dialog). Add a status in `IMPORT_STATUS`, not in the badge.
+
+### ImportsManagement, ImportJobTable and ImportJobSheet (Settings > Imports)
+
+Files: `client/src/components/imports/ImportsManagement.tsx` (`ImportsManagement`), `ImportJobTable.tsx` (`ImportJobTable`), `ImportJobSheet.tsx` (`ImportJobSheet`); page `client/src/app/(protected)/settings/imports/`
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | See the files |
+| Primary text | See the files |
+| Secondary text | See the files |
+| Spacing | See the files |
+| Interactive states | The page reads a job id from `?job=<id>` (the link the dialog's Open action uses). Own jobs show by default; others' jobs need IMPORTS view |
+| Feedback | Statuses through `ImportStatusBadge` |
+| Accent | None |
+
+**Pattern notes:** The settings list of import jobs (the Imports tab in Settings). Reached with IMPORTS view. Do not change the `job` query key, because the dialog's Open link depends on it.
+
+### ImportOutcome (ImportOutcomeSummary and ImportOutcomeProblems)
+
+Files: `client/src/components/imports/ImportOutcome.tsx` (`ImportOutcomeSummary`, `ImportOutcomeProblems`)
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | See the file |
+| Primary text | See the file |
+| Secondary text | See the file |
+| Spacing | See the file |
+| Interactive states | `ImportOutcomeSummary` takes `timedOut` and `onFollowAgain`, so a slow import can be followed again |
+| Feedback | Result counts through `ImportFigures`; problems through `ImportProblemsTable` |
+| Accent | None |
+
+**Pattern notes:** Shows a started import's result in the dialog's Import step. Reuse it rather than building a second result view.
+
+### Import data layer (useImportJob, useImportTemplate, importsApi, lib/imports)
+
+Files: `client/src/hooks/useImportJob.ts` (`useImportJob(id, seed)`), `client/src/hooks/useImportTemplate.ts`, `client/src/store/api/importsApi.ts`, `client/src/lib/imports.ts`
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Not applicable (hooks and data) |
+| Primary text | Not applicable |
+| Secondary text | Not applicable |
+| Spacing | Not applicable |
+| Interactive states | `useImportJob` polls the job while it is active and stops when it finishes; the list queries are refreshed when it ends |
+| Feedback | Errors reach the caller as API errors (`isApiError`) |
+| Accent | Not applicable |
+
+**Pattern notes:** `lib/imports.ts` holds `IMPORT_ENTITIES`, `IMPORT_STATUS`, `FORMAT_LABEL`, `IMPORT_MAX_ROWS`, `IMPORT_ERRORS_MAX`, `importFileProblem`, `isActiveImport` and `isFinishedImport`. Components read limits and labels from there; do not repeat them. Use `importsApi` and these hooks for any import screen; do not call the endpoints from a component.
+
+### MoneyTabGate
+
+Files: `client/src/components/reports/MoneyTabGate.tsx` (`MoneyTabGate`), using `visibleReportTabs` from `client/src/lib/reports.ts`
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None of its own |
+| Primary text | None of its own; `AccessDenied` when shown instead |
+| Secondary text | None |
+| Spacing | None |
+| Interactive states | None |
+| Feedback | Shows `AccessDenied` to a reader without the Money tab |
+| Accent | None |
+
+**Pattern notes:** UX only. It hides the Money report from readers without BILLING Team or Company scope. The server (`canSeeMoneyReport` in `server/src/reports/report-scope.ts`) is the real check. Never rely on this gate alone, and use the same `visibleReportTabs` list for any other report tab gate.
+
 ## Planned patterns (register when built)
 
 - `StatusBadge` — maps lead/deal/task state to `status-*` tokens

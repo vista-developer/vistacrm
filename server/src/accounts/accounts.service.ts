@@ -728,6 +728,33 @@ export class AccountsService implements OwnedRecords, RecordAccess {
     dto: CreateAccountDto,
     ownerId: string,
   ): Promise<AccountDetail> {
+    const id = await this.insertWithin(tx, user, dto, ownerId);
+    return this.loadDetail(tx, user, id);
+  }
+
+  /**
+   * One company from an import file (plan 27, 5.6): the same checks, row and
+   * `account.created` audit row as the create form, with the import's id on
+   * the audit row. Always a Prospect. The caller holds the batch transaction
+   * and has checked the importer's Create right and the assignee.
+   */
+  async importWithin(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    dto: CreateAccountDto,
+    ownerId: string,
+    importJobId: string,
+  ): Promise<void> {
+    await this.insertWithin(tx, user, dto, ownerId, importJobId);
+  }
+
+  private async insertWithin(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    dto: CreateAccountDto,
+    ownerId: string,
+    importJobId?: string,
+  ): Promise<string> {
     const website = this.resolveWebsite(dto.website);
     const phone = this.resolvePhone(dto.phone);
     if (dto.parentAccountId) {
@@ -765,10 +792,11 @@ export class AccountsService implements OwnedRecords, RecordAccess {
       {
         action: 'account.created',
         entityId: created.id,
-        after: { ownerId },
+        after:
+          importJobId === undefined ? { ownerId } : { ownerId, importJobId },
       },
     ]);
-    return this.loadDetail(tx, user, created.id);
+    return created.id;
   }
 
   async conversionRef(
@@ -917,6 +945,64 @@ export class AccountsService implements OwnedRecords, RecordAccess {
 
   async unarchive(user: AuthUser, id: string): Promise<AccountDetail> {
     return this.setArchived(user, id, false);
+  }
+
+  /**
+   * Companies a contact import may link to (plan 27, 5.7): the ones the
+   * reader can see (ACCOUNTS scope, not archived) with one of these exact
+   * names (ignoring case) or website domains. Empty without ACCOUNTS view.
+   */
+  async importLookup(
+    user: AuthUser,
+    names: readonly string[],
+    domains: readonly string[],
+  ): Promise<{ id: string; name: string; domain: string | null }[]> {
+    if (!hasPermission(user, MODULE, 'view')) return [];
+    const found = new Map<
+      string,
+      { id: string; name: string; domain: string | null }
+    >();
+    const CHUNK = 100;
+    const select = { id: true, name: true, normalizedDomain: true } as const;
+    const list = [...new Set(names)];
+    for (let i = 0; i < list.length; i += CHUNK) {
+      const rows = await this.prisma.account.findMany({
+        where: {
+          ...this.scopeWhere(user),
+          archivedAt: null,
+          OR: list
+            .slice(i, i + CHUNK)
+            .map((name) => ({ name: { equals: name, mode: 'insensitive' } })),
+        },
+        select,
+      });
+      for (const row of rows) {
+        found.set(row.id, {
+          id: row.id,
+          name: row.name,
+          domain: row.normalizedDomain,
+        });
+      }
+    }
+    const hosts = [...new Set(domains)];
+    for (let i = 0; i < hosts.length; i += 500) {
+      const rows = await this.prisma.account.findMany({
+        where: {
+          ...this.scopeWhere(user),
+          archivedAt: null,
+          normalizedDomain: { in: hosts.slice(i, i + 500) },
+        },
+        select,
+      });
+      for (const row of rows) {
+        found.set(row.id, {
+          id: row.id,
+          name: row.name,
+          domain: row.normalizedDomain,
+        });
+      }
+    }
+    return [...found.values()];
   }
 
   /**

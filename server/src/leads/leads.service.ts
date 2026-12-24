@@ -1089,6 +1089,39 @@ export class LeadsService implements OwnedRecords, RecordAccess {
     ownerId: string,
     contact: EmailParts & PhoneParts,
   ): Promise<{ detail: LeadDetail; changes: string[] }> {
+    const id = await this.insertWithin(tx, user, dto, ownerId, contact);
+    return {
+      detail: await this.loadDetail(tx, user, id),
+      changes: this.providedFields(dto),
+    };
+  }
+
+  /**
+   * One lead from an import file (plan 27, 5.6): the same checks, the same
+   * row and the same `lead.created` audit row as the create form, with the
+   * import's id added to the audit row. Always New. The caller holds the batch
+   * transaction and has checked the importer's Create right. Throws what the
+   * form would; the caller records it against the row.
+   */
+  async importWithin(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    dto: CreateLeadDto,
+    ownerId: string,
+    importJobId: string,
+  ): Promise<void> {
+    const contact = this.contactParts(dto.email, dto.phone);
+    await this.insertWithin(tx, user, dto, ownerId, contact, importJobId);
+  }
+
+  private async insertWithin(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    dto: CreateLeadDto,
+    ownerId: string,
+    contact: EmailParts & PhoneParts,
+    importJobId?: string,
+  ): Promise<string> {
     if (ownerId !== user.id) {
       await this.users.lockAssignee(tx, user, ownerId, [MODULE], 'ownerId');
     }
@@ -1129,12 +1162,14 @@ export class LeadsService implements OwnedRecords, RecordAccess {
       );
     }
     await this.audit.record(tx, user, [
-      { action: 'lead.created', entityId: created.id, after: { ownerId } },
+      {
+        action: 'lead.created',
+        entityId: created.id,
+        after:
+          importJobId === undefined ? { ownerId } : { ownerId, importJobId },
+      },
     ]);
-    return {
-      detail: await this.loadDetail(tx, user, created.id),
-      changes: this.providedFields(dto),
-    };
+    return created.id;
   }
 
   async update(

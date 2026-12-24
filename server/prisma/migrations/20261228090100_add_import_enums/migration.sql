@@ -1,0 +1,14 @@
+-- CreateEnum
+CREATE TYPE "ImportEntity" AS ENUM ('LEADS', 'ACCOUNTS', 'CONTACTS');
+
+-- CreateEnum
+CREATE TYPE "ImportStatus" AS ENUM ('PREVIEWED', 'QUEUED', 'RUNNING', 'COMPLETED', 'FAILED', 'CANCELLED', 'EXPIRED');
+
+-- CreateEnum
+CREATE TYPE "ImportFailure" AS ENUM ('IMPORTER_INACTIVE', 'PERMISSION_LOST', 'FILE_MISSING', 'UNEXPECTED');
+
+-- CreateEnum
+CREATE TYPE "ImportFileFormat" AS ENUM ('CSV', 'XLSX');
+
+-- AlterEnum
+ALTER TYPE "AuditEntity" ADD VALUE 'IMPORT_JOB';

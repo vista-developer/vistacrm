@@ -6,11 +6,12 @@
  */
 import {
   narrowestScope,
+  reachOf,
   type Reach,
 } from '../common/authorization/narrowest-scope';
 import { scopeUserIds } from '../common/authorization/owner-scope';
 import { MAX_LIST_FILTER_ITEMS } from '../common/transforms';
-import { PermissionModule } from '../generated/prisma/client';
+import { PermissionModule, PermissionScope } from '../generated/prisma/client';
 import type { AuthUser } from '../common/types/auth-user';
 
 type ScopeUser = Pick<
@@ -65,4 +66,13 @@ export function reportLinks(
     return { ownerIds: [], exact: false };
   }
   return { ownerIds: ids, exact: true };
+}
+
+/**
+ * The Money report is for readers whose billing reach is Team or Company
+ * (Super Admin always). Someone who sees only their own billing may not open
+ * it. Pure; the export routes go through `ReportsService.money`, so they share it.
+ */
+export function canSeeMoneyReport(user: ScopeUser): boolean {
+  return reachOf(user, PermissionModule.BILLING) !== PermissionScope.OWN;
 }
