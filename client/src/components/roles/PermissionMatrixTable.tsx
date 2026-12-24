@@ -23,6 +23,7 @@ import {
   PERMISSION_MODULE_META,
   SCOPES,
   SCOPE_LABELS,
+  VIEW_ONLY_COMPANY_MODULES,
 } from "@/lib/permission-modules";
 import type {
   PermissionAction,
@@ -125,6 +126,7 @@ export function PermissionMatrixTable({
             </TableRow>,
             ...rows.map(({ entry, index }) => {
               const meta = PERMISSION_MODULE_META[entry.module];
+              const viewOnly = VIEW_ONLY_COMPANY_MODULES.includes(entry.module);
               return (
                 <TableRow key={entry.module}>
                   <TableCell className="sticky start-0 z-10 bg-card whitespace-normal">
@@ -138,8 +140,18 @@ export function PermissionMatrixTable({
                         remove a file.
                       </div>
                     )}
+                    {viewOnly && (
+                      <div className="text-xs text-muted-foreground">
+                        Can only be viewed, by the whole company.
+                      </div>
+                    )}
                   </TableCell>
                   <TableCell>
+                    {viewOnly ? (
+                      <span className="text-sm text-muted-foreground">
+                        Whole company
+                      </span>
+                    ) : (
                     <Select
                       value={entry.scope}
                       items={SCOPE_ITEMS}
@@ -164,12 +176,13 @@ export function PermissionMatrixTable({
                         ))}
                       </SelectContent>
                     </Select>
+                    )}
                   </TableCell>
                   {CAPABILITIES.map((c) => (
                     <TableCell key={c.action} className="text-center">
                       <Checkbox
                         checked={entry[c.action]}
-                        disabled={disabled}
+                        disabled={disabled || (viewOnly && c.action !== "view")}
                         aria-label={`${meta.label} – ${c.label}`}
                         onCheckedChange={(checked) =>
                           toggle(index, c.action, checked === true)

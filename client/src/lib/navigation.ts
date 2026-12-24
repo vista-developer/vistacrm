@@ -9,6 +9,7 @@ import {
   ContactBookIcon,
   DashboardSquare01Icon,
   FileImportIcon,
+  FileSearchIcon,
   Invoice01Icon,
   Invoice03Icon,
   KanbanIcon,
@@ -150,6 +151,12 @@ export const SETTINGS_ITEMS: NavItem[] = [
     href: "/settings/imports",
     icon: FileImportIcon,
     requires: { module: "IMPORTS", action: "view" },
+  },
+  {
+    label: "Audit log",
+    href: "/settings/audit-log",
+    icon: FileSearchIcon,
+    requires: { module: "AUDIT_LOG", action: "view" },
   },
   {
     label: "Roles",
@@ -296,6 +303,7 @@ const PAGE_META: { href: string; meta: PageMeta }[] = [
   { href: "/profile", meta: { title: "Profile" } },
   { href: "/settings", meta: { title: "Settings" } },
   { href: "/settings/imports", meta: { title: "Imports" } },
+  { href: "/settings/audit-log", meta: { title: "Audit log" } },
   { href: "/settings/services", meta: { title: "Services" } },
   { href: "/settings/packages", meta: { title: "Packages" } },
   {

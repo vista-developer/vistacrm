@@ -57,6 +57,7 @@ import type {
   RoleOption,
   UserDetail,
   UserOption,
+  UserRef,
   UserStatus,
   UserSummary,
 } from './users.types';
@@ -494,6 +495,25 @@ export class UsersService {
       select: { id: true, name: true },
     });
     return new Map(rows.map(({ id, name }) => [id, name]));
+  }
+
+  /**
+   * Staff names for the audit log viewer: any user of the company, whatever
+   * the reader's scope (staff names only, no customer data; plan 27, 5.15).
+   * Callers must already hold the audit log right.
+   */
+  async staffRefs(
+    companyId: string,
+    ids?: readonly string[],
+  ): Promise<UserRef[]> {
+    if (ids !== undefined && ids.length === 0) return [];
+    return this.prisma.user.findMany({
+      where: {
+        companyId,
+        ...(ids === undefined ? {} : { id: { in: [...ids] } }),
+      },
+      select: { id: true, name: true, isActive: true },
+    });
   }
 
   async roleOptions(user: AuthUser): Promise<Paginated<RoleOption>> {

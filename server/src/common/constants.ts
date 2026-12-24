@@ -561,3 +561,8 @@ export const IMPORT_TX_OPTIONS = { maxWait: 5_000, timeout: 120_000 } as const;
 /** An uploaded .xlsx may open to at most this much XML (a zip bomb guard). */
 export const IMPORT_MAX_UNZIPPED_BYTES = 40 * 1024 * 1024;
 export const IMPORT_MAX_ZIP_ENTRIES = 500;
+
+/** Audit log viewer (plan 27, 5.17). */
+export const AUDIT_LOG_MAX_LIMIT = 100;
+export const AUDIT_LOG_RANGE_MAX_DAYS = 366;
+export const AUDIT_LOG_DEFAULT_DAYS = 30;

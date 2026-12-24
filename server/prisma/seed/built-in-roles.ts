@@ -58,6 +58,7 @@ export const PERMISSION_MODULES: readonly PermissionModule[] = [
   'ROLES',
   'SETTINGS',
   'IMPORTS',
+  'AUDIT_LOG',
 ];
 
 const CODE_TO_CAPABILITY: Record<string, Capability> = {
@@ -86,6 +87,8 @@ function p(scope: PermissionScope, codes: string): PermissionDefault {
 }
 
 const NONE = p('OWN', '-');
+// AUDIT_LOG has no scope: the database requires COMPANY on every row, even a switched-off one.
+const NONE_COMPANY = p('COMPANY', '-');
 
 const ADMIN: Record<PermissionModule, PermissionDefault> = {
   LEADS: p('COMPANY', 'V C E D Im Ex As Cf'),
@@ -105,6 +108,7 @@ const ADMIN: Record<PermissionModule, PermissionDefault> = {
   ROLES: NONE,
   SETTINGS: p('COMPANY', 'V'),
   IMPORTS: p('COMPANY', 'V C Im'),
+  AUDIT_LOG: p('COMPANY', 'V'),
 };
 
 const MANAGER: Record<PermissionModule, PermissionDefault> = {
@@ -125,6 +129,7 @@ const MANAGER: Record<PermissionModule, PermissionDefault> = {
   ROLES: NONE,
   SETTINGS: NONE,
   IMPORTS: NONE,
+  AUDIT_LOG: NONE_COMPANY,
 };
 
 const SALES: Record<PermissionModule, PermissionDefault> = {
@@ -147,6 +152,7 @@ const SALES: Record<PermissionModule, PermissionDefault> = {
   ROLES: NONE,
   SETTINGS: NONE,
   IMPORTS: NONE,
+  AUDIT_LOG: NONE_COMPANY,
 };
 
 const SERVICE_STAFF: Record<PermissionModule, PermissionDefault> = {
@@ -168,6 +174,7 @@ const SERVICE_STAFF: Record<PermissionModule, PermissionDefault> = {
   ROLES: NONE,
   SETTINGS: NONE,
   IMPORTS: NONE,
+  AUDIT_LOG: NONE_COMPANY,
 };
 
 export const BUILT_IN_ROLES: readonly BuiltInRole[] = [

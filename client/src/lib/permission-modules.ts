@@ -88,7 +88,16 @@ export const PERMISSION_MODULE_META: Record<PermissionModule, ModuleMeta> = {
     description: "Bulk data imports. Scope does not apply",
     group: "Administration",
   },
+  AUDIT_LOG: {
+    label: "Audit log",
+    description:
+      "Every recorded change across the company. View only, always the whole company",
+    group: "Administration",
+  },
 };
+
+/** Modules that can only be viewed, and only for the whole company (the server refuses more). */
+export const VIEW_ONLY_COMPANY_MODULES: PermissionModule[] = ["AUDIT_LOG"];
 
 /** Enum order, matching the API response order. */
 export const PERMISSION_MODULES = Object.keys(
@@ -118,7 +127,7 @@ export const SCOPES: PermissionScope[] = ["OWN", "TEAM", "COMPANY"];
 function blankEntry(module: PermissionModule): RolePermissionEntry {
   return {
     module,
-    scope: "OWN",
+    scope: VIEW_ONLY_COMPANY_MODULES.includes(module) ? "COMPANY" : "OWN",
     view: false,
     create: false,
     edit: false,

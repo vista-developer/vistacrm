@@ -37,7 +37,8 @@ export type PermissionModule =
   | "USERS"
   | "ROLES"
   | "SETTINGS"
-  | "IMPORTS";
+  | "IMPORTS"
+  | "AUDIT_LOG";
 
 export type PermissionScope = "OWN" | "TEAM" | "COMPANY";
 
@@ -3853,4 +3854,87 @@ export type ListImportsParams = {
 export type ImportTemplateRequest = {
   entity: ImportTarget;
   format: ExportFormat;
+};
+
+/** Audit log viewer (feature 27, part D). Mirrors `server/src/audit/`. */
+export type AuditEntity =
+  | "ACCOUNT"
+  | "CONTACT"
+  | "USER"
+  | "TEAM"
+  | "ROLE"
+  | "LEAD_SOURCE"
+  | "TAG"
+  | "LEAD"
+  | "PIPELINE_STAGE"
+  | "DEAL"
+  | "SETTING"
+  | "FOLLOW_UP"
+  | "REMINDER_RULE"
+  | "SERVICE"
+  | "SERVICE_PACKAGE"
+  | "QUOTATION"
+  | "QUOTATION_TEMPLATE"
+  | "BRAND_IMAGE"
+  | "PROFORMA"
+  | "ENGAGEMENT"
+  | "PAYMENT"
+  | "TAX_INVOICE"
+  | "CLIENT_SERVICE"
+  | "SERVICE_CYCLE"
+  | "DATA_EXPORT"
+  | "IMPORT_JOB";
+
+export type AuditKind =
+  | "CREATED"
+  | "CHANGED"
+  | "REMOVED"
+  | "RESTORED"
+  | "REASSIGNED"
+  | "SENT"
+  | "OPENED"
+  | "MONEY"
+  | "EXPORTED"
+  | "IMPORTED"
+  | "ACCESS";
+
+export type AuditValue =
+  | string
+  | number
+  | boolean
+  | string[]
+  | null
+  | { json: string };
+
+export type AuditChange = { field: string; from: AuditValue; to: AuditValue };
+
+export type AuditPerson = { id: string; name: string; active: boolean };
+
+export type AuditLogItem = {
+  id: string;
+  at: string;
+  /** Null means System (a job, or a signed-out password reset). */
+  actor: AuditPerson | null;
+  action: string;
+  kind: AuditKind;
+  entity: AuditEntity;
+  entityId: string;
+  changes: AuditChange[];
+};
+
+export type AuditLogPage = Paginated<AuditLogItem> & {
+  people: Record<string, { name: string; active: boolean }>;
+};
+
+export type ListAuditLogParams = {
+  page?: number;
+  limit?: number;
+  /** Company dates, inclusive. */
+  from?: string;
+  to?: string;
+  /** Comma-joined user ids and the word `system`. */
+  actorIds?: string;
+  entities?: string;
+  kinds?: string;
+  entityId?: string;
 };

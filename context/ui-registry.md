@@ -5272,6 +5272,57 @@ Last updated: 2026-12-24
 
 **Pattern notes:** UX only. It hides the Money report from readers without BILLING Team or Company scope. The server (`canSeeMoneyReport` in `server/src/reports/report-scope.ts`) is the real check. Never rely on this gate alone, and use the same `visibleReportTabs` list for any other report tab gate.
 
+### AuditLogManagement (Settings > Audit log)
+
+Files: `client/src/components/audit/AuditLogManagement.tsx` (`AuditLogManagement`); page `client/src/app/(protected)/settings/audit-log/page.tsx`
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `ContentSurface` with `overflow-hidden p-0 sm:p-0`; toolbar and footer separated by `border-b` / `border-t border-border/60` |
+| Primary text | Table rows (`AuditLogTable`) |
+| Secondary text | "Without dates, the last 30 days are shown." `text-xs text-muted-foreground`; empty text "Nothing was recorded for these filters." |
+| Spacing | Toolbar `px-4 py-2.5 lg:px-6`; footer `px-4 py-2 lg:px-6`; skeleton rows `gap-2` |
+| Interactive states | Filters live in the URL (`dates`, `people`, `type`, `what`, `record`, `page`, `size`); `FilterPanelTrigger` and `FilterPanel`; `ActiveFilterChips` when the panel is closed; refresh; `ListPagination`; a page past the end moves to the last page |
+| Feedback | Skeleton rows with `aria-busy` while loading; destructive `Alert` with Retry on failure; a 400 date error shows under the date filter with `role="alert"` |
+| Accent | None |
+
+**Pattern notes:** The Settings page for the audit log. It always shows the whole company (the server has no narrower scope for it) and is never exported. Build the filters from the shared list parts (`DateRangeFilter`, `MultiFilterSelect`, `ActiveFilterChips`), not new ones. "Show everything about this record" widens the dates to the last 12 months. Settings pages use `ContentSurface`, not `ListPageLayout`.
+
+### AuditLogTable
+
+Files: `client/src/components/audit/AuditLogTable.tsx` (`AuditLogTable`); labels, action text and links come from `client/src/lib/audit-log.ts`
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Focusable scroll region `overflow-x-auto` with `focus-visible:ring-2`; rows `border-border/60`, hover `bg-muted/40` |
+| Primary text | When (`tabular-nums`, a text button); What (`font-medium`, truncated at `max-w-72`) |
+| Secondary text | Who "System" and "(inactive)" in `text-muted-foreground`; Changes summary `text-muted-foreground` |
+| Spacing | Rows `h-12`; cells `py-1` (`py-0` for When and Record); phones `max-md:[&_td]:py-3`; TABLE_HEAD / EDGE classes from `SortHead` |
+| Interactive states | Clicking a row or its When button opens `AuditEntryDialog`; an "Open" ghost button goes to the record when `auditRecordHref` has a page; phones get 44 px targets (`max-md:h-11`, `max-md:min-h-11`) |
+| Feedback | None of its own; the parent shows loading and errors |
+| Accent | None |
+
+**Pattern notes:** A dense, full-width table of audit rows, with the same header classes as the other lists. It shows no field values; those belong in `AuditEntryDialog`. Do not add values or edit controls to this table.
+
+### AuditEntryDialog
+
+Files: `client/src/components/audit/AuditEntryDialog.tsx` (`AuditEntryDialog`, with the internal `AuditValueView`)
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Wide `DialogContent` (`sm:max-w-2xl`, `md:max-w-[min(64rem,calc(100vw-4rem))]`, height capped at `100svh-2rem`); details panel `rounded-xl bg-muted/40`; footer `border-t border-border/60`; full screen on phones (`max-md:inset-0 max-md:h-svh`) |
+| Primary text | Action label as the title (`DialogTitle`); field and values in the table |
+| Secondary text | Who, When, Record and Record id in a `dl`; "This entry has no field values." when empty; "Show details" for nested values |
+| Spacing | Header `px-6 pt-6 pb-4 pe-14`; body `gap-5 px-6 pb-4`; footer `px-6 py-4` |
+| Interactive states | Copy record id (`aria-label="Copy record id"`); "Show everything about this record"; a Collapsible "Show details" for JSON values; "Open" links for the record and for changed fields that name a record; Close |
+| Feedback | Toast "Record id copied", or an error toast when the clipboard fails |
+| Accent | None |
+
+**Pattern notes:** The wide dialog that shows one audit entry: Field, Before and After side by side. Use it for any "what changed" view of a record, not a Sheet. Values are shown as stored and this dialog never edits. People are named from the list response's `people` map (inactive people are suffixed). Keep the footer pinned and the height capped.
+
 ## Planned patterns (register when built)
 
 - `StatusBadge` — maps lead/deal/task state to `status-*` tokens

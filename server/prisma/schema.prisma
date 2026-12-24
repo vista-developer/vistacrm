@@ -35,6 +35,7 @@ enum PermissionModule {
   ROLES
   SETTINGS
   IMPORTS
+  AUDIT_LOG
 }
 
 enum PermissionScope {

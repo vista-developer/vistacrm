@@ -65,3 +65,23 @@ describe('buildPermissionMatrix', () => {
     expect(m.USERS.scope).toBe('OWN');
   });
 });
+
+describe('AUDIT_LOG in the matrix', () => {
+  it('is view only at COMPANY scope even if a row says more', () => {
+    const m = buildPermissionMatrix({ systemRole: SystemRole.ADMIN }, [
+      row('AUDIT_LOG', 'OWN', true),
+    ]);
+    expect(m.AUDIT_LOG).toMatchObject({
+      scope: 'COMPANY',
+      view: true,
+      export: false,
+      edit: false,
+      configure: false,
+    });
+  });
+
+  it('is denied without a row', () => {
+    const m = buildPermissionMatrix({ systemRole: SystemRole.SALES }, []);
+    expect(m.AUDIT_LOG.view).toBe(false);
+  });
+});

@@ -71,7 +71,7 @@ function idOf(payload: unknown, key: string): string | null {
 }
 
 /** Keys that must never be stored, whatever the caller passes. */
-const FORBIDDEN_KEY = /pass|hash|token|secret|link|url/i;
+export const FORBIDDEN_KEY = /pass|hash|token|secret|link|url/i;
 
 /** Carries no message from the database: those can quote the row. */
 export class AuditWriteError extends Error {

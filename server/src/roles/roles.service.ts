@@ -48,6 +48,8 @@ const MSG_DEFAULT = 'The default role cannot be deleted.';
 const MSG_NOT_FOUND = 'Role not found';
 const MSG_DUPLICATE = 'A role with this name already exists';
 const MSG_SAVE_FAILED = 'Failed to save role';
+const MSG_AUDIT_VIEW_ONLY =
+  'The audit log can only be viewed, by the whole company';
 const CODE_MAX_LENGTH = 60;
 
 const ROLE_INCLUDE = {
@@ -517,6 +519,16 @@ export class RolesService {
         fieldErrors[`permissions.${index}.view`] = [MSG_ROLES_LOCKED];
         return;
       }
+      if (
+        entry.module === PermissionModule.AUDIT_LOG &&
+        (entry.scope !== PermissionScope.COMPANY ||
+          PERMISSION_ACTIONS.some(
+            (action) => action !== 'view' && entry[action],
+          ))
+      ) {
+        fieldErrors[`permissions.${index}.view`] = [MSG_AUDIT_VIEW_ONLY];
+        return;
+      }
       const otherOn = PERMISSION_ACTIONS.some(
         (action) => action !== 'view' && entry[action],
       );
@@ -624,7 +636,11 @@ export class RolesService {
       const row = byModule.get(module);
       return {
         module,
-        scope: row?.scope ?? PermissionScope.OWN,
+        scope:
+          row?.scope ??
+          (module === PermissionModule.AUDIT_LOG
+            ? PermissionScope.COMPANY
+            : PermissionScope.OWN),
         view: row?.canView ?? false,
         create: row?.canCreate ?? false,
         edit: row?.canEdit ?? false,

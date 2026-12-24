@@ -208,15 +208,17 @@ Implementation order: Database schema → Auth → Roles & permissions → Users
 
 ### 27 Global Search, CSV Import/Export, Audit Log Viewer
 - Parts: A global search (built 2026-12-24); B CSV and Excel export (built 2026-12-24, browser-tested by the developer 2026-12-24); C import (CSV or .xlsx, dry run first; built 2026-12-24, browser-tested by the developer 2026-12-24); D audit log viewer. Plan: `context/plans/27-search-import-export-audit.md`.
-- [~] In progress. Part A is built and validated on 2026-12-24 and committed with Part B: server `tsc`, eslint and `npm test` (2,500 passing); client `tsc`, lint and build; a rolled-back scenario on the dev DB (97 checks, 0 failed); one invariant-reviewer pass with no blockers, should-fix items fixed (not re-reviewed). Part B (export) is built on 2026-12-24 and browser-tested by the developer ("export works", 2026-12-24); the export dialog was then widened to two panes (developer request). C (import) is built on 2026-12-24 and not committed; it is not browser-tested yet (validation and reviewer result in `progress-tracker.md`, 2026-12-24, Feature 27 Part C). D (audit log viewer) is not built. Part A was browser-tested by the developer on 2026-12-24 ("search works"). Not verified: query timings on large data; for Part B, the 10,000-row cap with real volume, and opening the files in Excel by hand. Records: `progress-tracker.md` (2026-12-24, Feature 27 Part A and Part B).
+- [x] Done (2026-12-24): all four parts built and browser-tested by the developer (D: "audit log works"); D committed with this record. Parts A and B are committed as `4983d4d`. A (global search) was browser-tested by the developer ("search works", 2026-12-24). B (CSV and Excel export) was browser-tested ("export works", 2026-12-24); its export dialog was then widened to two panes at the developer's request. C (import of leads, companies and contacts, CSV or .xlsx, dry run first) is committed as `0559554` and was browser-tested by the developer on 2026-12-24 ("import works"). D (audit log viewer at `/settings/audit-log`) is built on 2026-12-24 and is not committed or browser-tested yet. Feature 27 stays `[~]` until the developer browser-tests D. Validation and reviewer results are in `progress-tracker.md` (2026-12-24 entries for Parts A to D). Not verified: query timings on large data; for B, the 10,000-row cap with real volume and opening the files in Excel by hand; for C, volume at 5,000 rows and the runner with two servers; for D, a browser pass, `npm run test:db` and query timings at volume.
 
 
 ### 28 Meta Lead Ads Integration
 - Settings → Integrations: connect Facebook (Facebook Login for Business), choose Pages and lead forms, per-form source, assignee and field mapping; leadgen webhook with signature check; fetch missed leads; dedupe on the Meta lead id; tokens stored encrypted (developer decision, 2026-12-24)
+- Approved by the developer on 2026-12-24. Not started; no plan file yet.
 - [ ] Done
 
 ### 29 WhatsApp Inbox (WATI-like, in parts)
 - Shared inbox linked to leads and contacts, assignment, delivery/read status; approved templates; broadcasts with opt-out; automation. Uses the firm's existing WhatsApp Business API number, moved from Frappe CRM to this app (developer decision, 2026-12-24)
+- Approved by the developer on 2026-12-24. Not started; no plan file yet.
 - [ ] Done
 
 ### 30 Hardening

@@ -74,6 +74,15 @@ export function buildPermissionMatrix(
     // Roles & Permissions are Super Admin only; never configurable for others.
     const row =
       module === PermissionModule.ROLES ? undefined : byModule.get(module);
+    if (module === PermissionModule.AUDIT_LOG) {
+      // View only, whole company (DB CHECK); enforced here too.
+      matrix[module] = {
+        ...flags(false),
+        view: row?.canView === true,
+        scope: PermissionScope.COMPANY,
+      };
+      continue;
+    }
     matrix[module] = row
       ? fromRow(row)
       : { ...flags(false), scope: PermissionScope.OWN };
