@@ -7,7 +7,11 @@ import type {
   BillingCycleRow,
   DealEngagement,
   ListBillingCyclesParams,
+  ListPaymentsParams,
   Paginated,
+  PaymentFilterParams,
+  PaymentListRow,
+  PaymentsSummary,
   ReceivablesSummary,
   ReceivablesSummaryParams,
   RecordPaymentRequest,
@@ -42,6 +46,7 @@ function afterSetup(dealId: string, accountId: string) {
 
 const CYCLE_LIST = { type: "BillingCycle", id: "LIST" } as const;
 const CYCLE_SUMMARY = { type: "BillingCycle", id: "SUMMARY" } as const;
+const PAYMENT_LIST = { type: "Payment", id: "LIST" } as const;
 const WAITING = { type: "Payment", id: "WAITING" } as const;
 
 /**
@@ -115,6 +120,18 @@ export const billingApi = baseApi.injectEndpoints({
           id,
         })) ?? []),
       ],
+    }),
+    /**
+     * Money received (live, non-test payments) by the date it arrived. Also tagged as billing
+     * periods, so recording or voiding a payment refreshes it.
+     */
+    listPayments: builder.query<Paginated<PaymentListRow>, ListPaymentsParams>({
+      query: (params) => ({ url: "/payments", params }),
+      providesTags: [PAYMENT_LIST, CYCLE_LIST],
+    }),
+    getPaymentsSummary: builder.query<PaymentsSummary, PaymentFilterParams>({
+      query: (params) => ({ url: "/payments/summary", params }),
+      providesTags: [PAYMENT_LIST, CYCLE_LIST],
     }),
     getReceivablesSummary: builder.query<
       ReceivablesSummary,
@@ -378,6 +395,8 @@ export const {
   useGetDealEngagementQuery,
   useGetEngagementQuery,
   useListBillingCyclesQuery,
+  useListPaymentsQuery,
+  useGetPaymentsSummaryQuery,
   useGetReceivablesSummaryQuery,
   useGetBillingCycleQuery,
   useListWaitingPaymentsQuery,

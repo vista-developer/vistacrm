@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
+import { format } from "date-fns";
 import {
   ActiveFilterChips,
   listFilterChips,
@@ -11,7 +12,9 @@ import {
   SEARCH_THRESHOLD,
   type SelectOption,
 } from "@/components/common/FilterSelect";
+import { DatePicker, parseDay } from "@/components/common/DatePicker";
 import { FilterPanel } from "@/components/common/FilterPanel";
+import { Label } from "@/components/ui/label";
 import { MultiFilterSelect } from "@/components/common/MultiFilterSelect";
 import { OwnerFilterSelect } from "@/components/common/OwnerFilterSelect";
 import { TagFilterSelect } from "@/components/common/TagFilterSelect";
@@ -37,6 +40,9 @@ export type LeadFilterValues = {
   sources: string[];
   owners: string[];
   tags: string[];
+  /** Added between, "YYYY-MM-DD" or "" when that end is open. */
+  addedFrom: string;
+  addedTo: string;
   archived: boolean;
 };
 
@@ -89,8 +95,38 @@ function statusLabel(param: string): string {
   return STATUS_OPTIONS.find((o) => o.value === param)?.label ?? param;
 }
 
+const ADDED_PATTERN = /^(\d{4}-\d{2}-\d{2})?\.\.(\d{4}-\d{2}-\d{2})?$/;
+
+/** `?added=FROM..TO` (either end may be empty). Bad dates, or an end before the start, are dropped. */
+function readAdded(raw: string | null): { from: string; to: string } {
+  const match = ADDED_PATTERN.exec(raw ?? "");
+  const from = match?.[1] && parseDay(match[1]) ? match[1] : "";
+  const to = match?.[2] && parseDay(match[2]) ? match[2] : "";
+  if (from && to && to < from) return { from: "", to: "" };
+  return { from, to };
+}
+
+/** The URL value for the Added filter; null when neither end is set. */
+function writeAdded(from: string, to: string): string | null {
+  return from || to ? `${from}..${to}` : null;
+}
+
+function addedText(from: string, to: string): string {
+  const start = parseDay(from);
+  const end = parseDay(to);
+  if (start && end) {
+    return start.getFullYear() === end.getFullYear()
+      ? `${format(start, "d MMM")} – ${format(end, "d MMM yyyy")}`
+      : `${format(start, "d MMM yyyy")} – ${format(end, "d MMM yyyy")}`;
+  }
+  if (start) return `from ${format(start, "d MMM yyyy")}`;
+  if (end) return `until ${format(end, "d MMM yyyy")}`;
+  return "";
+}
+
 /** Reads the filters from a URL query. Invalid and duplicate values are dropped. */
 export function readLeadFilters(params: URLSearchParams): LeadFilterValues {
+  const added = readAdded(params.get("added"));
   return {
     statuses: parseListParam(params.get("status"), isStatusParam).flatMap(
       (p) => STATUS_ORDER.find((s) => toParam(s) === p) ?? [],
@@ -101,6 +137,8 @@ export function readLeadFilters(params: URLSearchParams): LeadFilterValues {
     sources: parseListParam(params.get("source"), isUuid),
     owners: parseListParam(params.get("owner"), isUuid),
     tags: parseListParam(params.get("tag"), isUuid),
+    addedFrom: added.from,
+    addedTo: added.to,
     archived: params.get("view") === "archived",
   };
 }
@@ -114,7 +152,9 @@ export function countActiveFilters(values: LeadFilterValues): number {
       values.sources,
       values.owners,
       values.tags,
-    ].filter((v) => v.length > 0).length + (values.archived ? 1 : 0)
+    ].filter((v) => v.length > 0).length +
+    (values.addedFrom || values.addedTo ? 1 : 0) +
+    (values.archived ? 1 : 0)
   );
 }
 
@@ -126,6 +166,8 @@ export function leadFilterApiParams(values: LeadFilterValues) {
     sourceIds: joinListParam(values.sources),
     ownerIds: joinListParam(values.owners),
     tagIds: joinListParam(values.tags),
+    createdFrom: values.addedFrom || undefined,
+    createdTo: values.addedTo || undefined,
   };
 }
 
@@ -215,6 +257,13 @@ export function LeadFilterChips({
       ...fields.tag,
     }),
   ];
+  if (values.addedFrom || values.addedTo) {
+    chips.push({
+      key: "added",
+      label: `Added ${addedText(values.addedFrom, values.addedTo)}`,
+      onRemove: () => setParams({ added: null }),
+    });
+  }
   if (values.archived) {
     chips.push({
       key: "view",
@@ -228,6 +277,58 @@ export function LeadFilterChips({
       onClearAll={onClearAll}
       className={className}
     />
+  );
+}
+
+/** Two date fields in one filter cell: leads added from one day to another, both included. */
+function AddedBetween({
+  from,
+  to,
+  setParams,
+}: {
+  from: string;
+  to: string;
+  setParams: SetParams;
+}) {
+  const id = useId();
+  return (
+    <div
+      role="group"
+      aria-labelledby={`${id}-title`}
+      className="flex min-w-0 flex-col gap-1.5 sm:col-span-2"
+    >
+      <span id={`${id}-title`} className="text-xs text-muted-foreground">
+        Added between
+      </span>
+      <div className="grid grid-cols-2 gap-2">
+        <div className="flex min-w-0 flex-col gap-1">
+          <Label htmlFor={`${id}-from`} className="sr-only">
+            Added from
+          </Label>
+          <DatePicker
+            id={`${id}-from`}
+            label="Added from"
+            placeholder="From"
+            value={from}
+            max={to || undefined}
+            onChange={(next) => setParams({ added: writeAdded(next, to) })}
+          />
+        </div>
+        <div className="flex min-w-0 flex-col gap-1">
+          <Label htmlFor={`${id}-to`} className="sr-only">
+            Added until
+          </Label>
+          <DatePicker
+            id={`${id}-to`}
+            label="Added until"
+            placeholder="Until"
+            value={to}
+            min={from || undefined}
+            onChange={(next) => setParams({ added: writeAdded(from, next) })}
+          />
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -331,6 +432,11 @@ export function LeadFilterPanel({
         nameOf={names.tagName}
         onToggle={fields.tag.onToggle}
         onClear={fields.tag.onClear}
+      />
+      <AddedBetween
+        from={values.addedFrom}
+        to={values.addedTo}
+        setParams={setParams}
       />
       <FilterSelect
         label="Records"

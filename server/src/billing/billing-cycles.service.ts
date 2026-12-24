@@ -22,7 +22,10 @@ import { ReminderHistoryService } from '../reminders/reminder-history.service';
 import { PeriodDocumentRegistry } from '../sales-documents/period-document.registry';
 import type { CycleProforma } from '../proformas/proformas.types';
 import { dateOnly, toDate } from '../sales-documents/dates';
-import type { ListBillingCyclesDto } from './dto/list-billing-cycles.dto';
+import type {
+  BillingCycleFilters,
+  ListBillingCyclesDto,
+} from './dto/list-billing-cycles.dto';
 import { clientEmailRows } from './client-email-rows';
 import { isOverdue, outstandingOf } from './cycle-rules';
 import { laterDay } from './payment-reminder-text';
@@ -200,7 +203,7 @@ export class BillingCyclesService {
 
   async summary(
     user: AuthUser,
-    query: ListBillingCyclesDto,
+    query: BillingCycleFilters,
   ): Promise<ReceivablesSummary> {
     try {
       if (!hasPermission(user, DEALS, 'view')) return { byCurrency: [] };
@@ -224,6 +227,7 @@ export class BillingCyclesService {
           overdue: Prisma.Decimal;
           soon: Prisma.Decimal;
           periods: number;
+          late: number;
         }
       >();
       for (const row of rows) {
@@ -233,11 +237,16 @@ export class BillingCyclesService {
           overdue: new Prisma.Decimal(0),
           soon: new Prisma.Decimal(0),
           periods: 0,
+          late: 0,
         };
         const due = dateOnly(row.dueDate);
         sum.outstanding = sum.outstanding.plus(left);
-        if (due < today) sum.overdue = sum.overdue.plus(left);
-        else if (due <= soon) sum.soon = sum.soon.plus(left);
+        if (due < today) {
+          sum.overdue = sum.overdue.plus(left);
+          sum.late += 1;
+        } else if (due <= soon) {
+          sum.soon = sum.soon.plus(left);
+        }
         sum.periods += 1;
         sums.set(row.currency, sum);
       }
@@ -250,6 +259,7 @@ export class BillingCyclesService {
             overdue: fixed(sum.overdue, currency),
             dueNext30Days: fixed(sum.soon, currency),
             periods: sum.periods,
+            latePeriods: sum.late,
           })),
       };
     } catch (error) {
@@ -318,7 +328,7 @@ export class BillingCyclesService {
 
   private listWhere(
     user: AuthUser,
-    query: ListBillingCyclesDto,
+    query: BillingCycleFilters,
   ): Prisma.BillingCycleWhereInput {
     const and: Prisma.BillingCycleWhereInput[] = [this.scopeWhere(user)];
     const today = companyDay(new Date(), user.company.timezone);

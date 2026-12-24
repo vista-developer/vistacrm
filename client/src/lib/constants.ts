@@ -201,3 +201,12 @@ export const SIGNED_COPY_MAX_BYTES = 10 * 1024 * 1024;
 // Mirrors server constants (feature 20). Proformas reuse the QUOTATION_* limits for lines, emails and numbering.
 export const PROFORMA_NOTE_MAX_LENGTH = 1000;
 export const PROFORMA_DUE_DAYS_MAX = 365;
+
+/** Dashboard (feature 26). Mirrors the server's constants of the same name. */
+export const DASHBOARD_FUNNEL_PERIODS = [
+  "THIS_MONTH",
+  "LAST_MONTH",
+  "LAST_3_MONTHS",
+] as const;
+/** A tab focus within this long of the last load does not reload the dashboard. */
+export const DASHBOARD_FOCUS_FLOOR_MS = 30_000;

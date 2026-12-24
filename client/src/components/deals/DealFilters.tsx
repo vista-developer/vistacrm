@@ -11,6 +11,11 @@ import {
   SEARCH_THRESHOLD,
   type SelectOption,
 } from "@/components/common/FilterSelect";
+import {
+  DateRangeFilter,
+  dateRangeText,
+  readDateRange,
+} from "@/components/common/DateRangeFilter";
 import { FilterPanel } from "@/components/common/FilterPanel";
 import { MultiFilterSelect } from "@/components/common/MultiFilterSelect";
 import { OwnerFilterSelect } from "@/components/common/OwnerFilterSelect";
@@ -41,6 +46,9 @@ export type DealFilterValues = {
   owners: string[];
   tags: string[];
   archived: boolean;
+  /** Created between, "YYYY-MM-DD" or "" when that end is open. */
+  createdFrom: string;
+  createdTo: string;
 };
 
 const RECORD_OPTIONS: SelectOption[] = [
@@ -53,7 +61,10 @@ export function readDealFilters(
   params: URLSearchParams,
   canFilterByCompany: boolean,
 ): DealFilterValues {
+  const created = readDateRange(params.get("created"));
   return {
+    createdFrom: created.from,
+    createdTo: created.to,
     stages: parseListParam(params.get("stage"), isUuid),
     // Without ACCOUNTS.view the company filter does not exist, so a stale URL value is ignored.
     companies: canFilterByCompany
@@ -70,7 +81,9 @@ export function countActiveFilters(values: DealFilterValues): number {
   return (
     [values.stages, values.companies, values.owners, values.tags].filter(
       (v) => v.length > 0,
-    ).length + (values.archived ? 1 : 0)
+    ).length +
+    (values.archived ? 1 : 0) +
+    (values.createdFrom || values.createdTo ? 1 : 0)
   );
 }
 
@@ -81,6 +94,8 @@ export function dealFilterApiParams(values: DealFilterValues) {
     accountIds: joinListParam(values.companies),
     ownerIds: joinListParam(values.owners),
     tagIds: joinListParam(values.tags),
+    createdFrom: values.createdFrom || undefined,
+    createdTo: values.createdTo || undefined,
   };
 }
 
@@ -160,6 +175,13 @@ export function DealFilterChips({
       ...fields.tag,
     }),
   ];
+  if (values.createdFrom || values.createdTo) {
+    chips.push({
+      key: "created",
+      label: `Created ${dateRangeText(values.createdFrom, values.createdTo)}`,
+      onRemove: () => setParams({ created: null }),
+    });
+  }
   if (values.archived) {
     chips.push({
       key: "view",
@@ -282,6 +304,14 @@ export function DealFilterPanel({
         nameOf={names.tagName}
         onToggle={fields.tag.onToggle}
         onClear={fields.tag.onClear}
+      />
+      <DateRangeFilter
+        title="Created between"
+        verb="Created"
+        param="created"
+        from={values.createdFrom}
+        to={values.createdTo}
+        setParams={setParams}
       />
       <FilterSelect
         label="Records"

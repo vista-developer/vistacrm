@@ -18,7 +18,7 @@ import {
   type SetParams,
 } from "@/lib/list-params";
 import { FOLLOW_UP_TYPE_LABEL, FOLLOW_UP_TYPES } from "@/lib/follow-ups";
-import type { FollowUpType, FollowUpView } from "@/types";
+import type { FollowUpDueFilter, FollowUpType, FollowUpView } from "@/types";
 
 const NOUN = { singular: "follow-up", plural: "follow-ups" };
 
@@ -40,7 +40,15 @@ export type FollowUpFilterValues = {
   view: FollowUpView;
   types: FollowUpType[];
   assignees: string[];
+  /** Only the late, only the due-today, or every open follow-up (the dashboard's links). */
+  due: FollowUpDueFilter | null;
 };
+
+const DUE_FILTERS: { value: FollowUpDueFilter; param: string; label: string }[] = [
+  { value: "LATE", param: "late", label: "Late only" },
+  { value: "TODAY", param: "today", label: "Due today" },
+  { value: "OPEN", param: "open", label: "All open" },
+];
 
 /** The URL spells types in lower case ("call"). */
 const toParam = (type: FollowUpType) => type.toLowerCase();
@@ -66,6 +74,7 @@ export function readFollowUpFilters(
       (p) => FOLLOW_UP_TYPES.find((t) => toParam(t) === p) ?? [],
     ),
     assignees: parseListParam(params.get("assignee"), isUuid),
+    due: DUE_FILTERS.find((d) => d.param === params.get("due"))?.value ?? null,
   };
 }
 
@@ -75,6 +84,7 @@ export function countActiveFilters(values: FollowUpFilterValues): number {
     values.view !== "DUE",
     values.types.length > 0,
     values.assignees.length > 0,
+    values.due !== null,
   ].filter(Boolean).length;
 }
 
@@ -84,6 +94,7 @@ export function followUpFilterApiParams(values: FollowUpFilterValues) {
     view: values.view,
     types: joinListParam(values.types),
     assigneeIds: joinListParam(values.assignees),
+    due: values.due ?? undefined,
   };
 }
 
@@ -117,7 +128,17 @@ export function FollowUpFilterChips({
 }) {
   const fields = useFieldHandlers(setParams, names);
   const view = VIEWS.find((v) => v.value === values.view);
+  const due = DUE_FILTERS.find((d) => d.value === values.due);
   const chips: FilterChip[] = [
+    ...(due
+      ? [
+          {
+            key: "due",
+            label: due.label,
+            onRemove: () => setParams({ due: null }),
+          },
+        ]
+      : []),
     ...(view && view.value !== "DUE"
       ? [
           {

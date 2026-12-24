@@ -60,6 +60,7 @@ import { ServiceCyclesService } from './service-cycles.service';
   ],
   exports: [
     ClientServicesService,
+    ServiceCyclesService,
     EngagementLookupRegistry,
     ServiceCycleFilesAccess,
   ],

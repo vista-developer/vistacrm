@@ -6,10 +6,12 @@ import type {
   VatMode,
 } from '../generated/prisma/client';
 import type { StageRef } from '../pipelines/pipelines.types';
+import type { MoneyByInterval, StageSummary } from './pipeline-summary';
 import type { TagRef } from '../tags/tags.types';
 import type { UserRef } from '../users/users.types';
 
 export type { Paginated } from '../common/types/paginated';
+export type { MoneyByInterval, StageSummary };
 export type {
   AccountRef,
   BillingInterval,
@@ -111,4 +113,23 @@ export type QuotationDealFacts = {
   serviceId: string | null;
   packageId: string | null;
   primaryContactId: string | null;
+};
+
+/** The dashboard's open-deal figures (plan 26). Mirrored in client/src/types/index.ts. */
+export type PipelineSummary = {
+  /** Open deals, archived left out: the count `/deals?stage=<openStageIds>` shows. */
+  openDeals: number;
+  /** Deals in the Awaiting Payment stage. */
+  awaitingPayment: number;
+  /** Open deals with no amount yet. */
+  withoutAmount: number;
+  byCurrency: MoneyByInterval[];
+  /** Every current stage of type OPEN, Awaiting Payment included. */
+  openStageIds: string[];
+  /** Found by its system key, never by name; null when the stage is gone. */
+  awaitingPaymentStageId: string | null;
+  /** Open stages in pipeline order, empty stages included (plan 26 A2). */
+  byStage: StageSummary[];
+  /** The default pipeline's Won stage, found by type; null without a pipeline. */
+  wonStageId: string | null;
 };

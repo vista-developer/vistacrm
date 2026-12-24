@@ -48,7 +48,7 @@ import {
   taxInvoiceEmail,
 } from '../mail/templates/tax-invoice.template';
 import { PrismaService } from '../prisma/prisma.service';
-import { toDate } from '../sales-documents/dates';
+import { dateOnly, toDate } from '../sales-documents/dates';
 import { currencyDecimals } from '../settings/currencies';
 import { SettingsService } from '../settings/settings.service';
 import { FileCleanupService } from '../storage/file-cleanup.service';
@@ -69,6 +69,7 @@ import type {
 import type { AttachTaxInvoiceDto } from './dto/attach-tax-invoice.dto';
 import type { SendTaxInvoiceDto } from './dto/send-tax-invoice.dto';
 import type { VoidDto } from './dto/void.dto';
+import type { DayInvoiced } from './money-months';
 import type { UploadedBytes } from './payments.service';
 
 const BILLING = PermissionModule.BILLING;
@@ -286,6 +287,44 @@ export class TaxInvoicesService implements OnModuleInit {
         throw this.numberUsed(number);
       }
       throw this.fail('attach', error, MSG_SAVE_FAILED);
+    }
+  }
+
+  // --- invoiced (plan 26 A2) ----------------------------------------------------
+
+  /**
+   * Live tax invoices by issue day and currency, for the dashboard's money
+   * chart. Same scope as the billing list: the invoice's period must be in the
+   * reader's DEALS and BILLING scope. Net and VAT stay `Decimal`; the caller
+   * rolls the days up by the stored DATE string.
+   */
+  async invoicedByDay(
+    user: AuthUser,
+    range: { from: string; to: string },
+  ): Promise<DayInvoiced[]> {
+    try {
+      if (!hasPermission(user, BILLING, 'view')) return [];
+      if (!hasPermission(user, DEALS, 'view')) return [];
+      const groups = await this.prisma.taxInvoice.groupBy({
+        by: ['issueDate', 'currency'],
+        where: {
+          companyId: user.companyId,
+          voidedAt: null,
+          issueDate: { gte: toDate(range.from), lte: toDate(range.to) },
+          billingCycle: { is: this.cycles.scopeWhere(user) },
+        },
+        _sum: { subtotal: true, vatAmount: true },
+        _count: { _all: true },
+      });
+      return groups.map((group) => ({
+        day: dateOnly(group.issueDate),
+        currency: group.currency,
+        net: group._sum.subtotal ?? new Prisma.Decimal(0),
+        vat: group._sum.vatAmount ?? new Prisma.Decimal(0),
+        invoices: group._count._all,
+      }));
+    } catch (error) {
+      throw this.fail('invoicedByDay', error, MSG_LOAD_FAILED);
     }
   }
 

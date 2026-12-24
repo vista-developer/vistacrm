@@ -213,7 +213,8 @@ export function LeadsManagement() {
     useListLeadsQuery(params, { skip: layout !== "list" });
 
   // The board asks for one column at a time; the list's page and size do not apply to it.
-  const { sourceIds, ownerIds, tagIds, followUps } = leadFilterApiParams(filters);
+  const { sourceIds, ownerIds, tagIds, followUps, createdFrom, createdTo } =
+    leadFilterApiParams(filters);
   const board = useLeadBoard({
     enabled: layout === "board",
     filters: {
@@ -222,6 +223,8 @@ export function LeadsManagement() {
       ownerIds,
       tagIds,
       followUps,
+      createdFrom,
+      createdTo,
       archived: filters.archived || undefined,
       sort,
     },
@@ -266,6 +269,7 @@ export function LeadsManagement() {
       source: null,
       owner: null,
       tag: null,
+      added: null,
       view: null,
     });
 
@@ -502,6 +506,7 @@ export function LeadsManagement() {
                       source: null,
                       owner: null,
                       tag: null,
+                      added: null,
                       view: null,
                     });
                   }}

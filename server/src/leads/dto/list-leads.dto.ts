@@ -8,6 +8,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -39,6 +40,8 @@ export const LEAD_FOLLOW_UP_FILTERS = [
   'NONE',
 ] as const;
 export type LeadFollowUpFilter = (typeof LEAD_FOLLOW_UP_FILTERS)[number];
+
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 const LEAD_STATUS_VALUES: readonly LeadStatus[] = Object.values(LeadStatus);
 
@@ -96,6 +99,16 @@ export class ListLeadsDto {
   @ArrayMaxSize(MAX_LIST_FILTER_ITEMS)
   @IsIn(LEAD_FOLLOW_UP_FILTERS, { each: true })
   followUps?: LeadFollowUpFilter[];
+
+  /** First day (company date) a lead was added; the range is checked in the service. */
+  @IsOptional()
+  @Matches(DATE_PATTERN, { message: 'Enter a valid date' })
+  createdFrom?: string;
+
+  /** Last day (company date) a lead was added, inclusive. */
+  @IsOptional()
+  @Matches(DATE_PATTERN, { message: 'Enter a valid date' })
+  createdTo?: string;
 
   @IsOptional()
   @Transform(toBool)

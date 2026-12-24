@@ -93,6 +93,8 @@ export function describeDue(
   timeZone: string,
   today: string,
   now: number = Date.now(),
+  /** The word for a late one; the dashboard says "Late". */
+  lateWord = "Overdue",
 ): DueText {
   const shown =
     item.status === "DONE" || item.status === "CANCELLED"
@@ -110,7 +112,7 @@ export function describeDue(
   if (new Date(item.dueAt).getTime() < now) {
     return {
       kind: "OVERDUE",
-      text: `Overdue · ${day === today && clock ? clock : shortDay(day, today)}`,
+      text: `${lateWord} · ${day === today && clock ? clock : shortDay(day, today)}`,
     };
   }
   if (day === today) {

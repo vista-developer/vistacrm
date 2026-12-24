@@ -114,6 +114,12 @@ export class ListBillingCyclesDto {
   taxInvoice?: TaxInvoiceFilter[];
 }
 
+/** The filters alone, with no paging or sort: what a summary needs. */
+export type BillingCycleFilters = Omit<
+  ListBillingCyclesDto,
+  'page' | 'limit' | 'sort' | 'order'
+>;
+
 /** Paging only (the waiting payments). */
 export class ListWaitingPaymentsDto {
   @IsOptional()

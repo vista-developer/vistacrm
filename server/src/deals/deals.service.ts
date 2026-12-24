@@ -66,6 +66,7 @@ import {
   MSG_STAGE_GONE,
   PipelinesService,
 } from '../pipelines/pipelines.service';
+import type { PipelineStage } from '../pipelines/pipelines.types';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
 import { currencyDecimals } from '../settings/currencies';
@@ -75,6 +76,8 @@ import { TagsService } from '../tags/tags.service';
 import { UsersService } from '../users/users.service';
 import { DealCloseGuardRegistry } from './deal-close-guard.registry';
 import { resolveStageMove } from './deal-stage';
+import { createdAtRange } from '../common/created-range';
+import { moneyLines, stageLines, type StageGroup } from './pipeline-summary';
 import {
   assertCanChangeLink,
   linkValue,
@@ -106,6 +109,7 @@ import type {
   DealDetail,
   DealListItem,
   DealStageMove,
+  PipelineSummary,
   QuotationDealFacts,
 } from './deals.types';
 import type { VatSplitResult } from '../catalog/catalog.types';
@@ -1049,6 +1053,156 @@ export class DealsService implements OwnedRecords, RecordAccess, OnModuleInit {
     }
   }
 
+  /**
+   * Deals created in two company-date windows (plan 26 A2.11): the deals
+   * list's own scope, archived rule and `createdFrom/createdTo` filter, so
+   * each count equals the list's total for the same filters.
+   */
+  async createdCounts(
+    user: AuthUser,
+    windows: {
+      thisMonth: { from: string; to: string };
+      lastMonthToDate: { from: string; to: string };
+    },
+  ): Promise<{ createdThisMonth: number; createdLastMonthToDate: number }> {
+    try {
+      const count = (window: { from: string; to: string }): Promise<number> =>
+        this.prisma.deal.count({
+          where: this.listWhere(user, {
+            archived: false,
+            sort: '-createdAt',
+            createdFrom: window.from,
+            createdTo: window.to,
+          }),
+        });
+      const [createdThisMonth, createdLastMonthToDate] = await Promise.all([
+        count(windows.thisMonth),
+        count(windows.lastMonthToDate),
+      ]);
+      return { createdThisMonth, createdLastMonthToDate };
+    } catch (error) {
+      throw this.fail('createdCounts', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  /** The default pipeline's current stages, or null when there is none. */
+  async defaultStages(user: AuthUser): Promise<PipelineStage[] | null> {
+    try {
+      return (await this.pipelines.getDefault(user)).stages;
+    } catch (error) {
+      if (error instanceof NotFoundException) return null;
+      throw this.fail('defaultStages', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  /**
+   * The dashboard's open-deal figures (plan 26). Same scope and not-archived
+   * rule as the list, over every current OPEN stage, so `openDeals` equals the
+   * list's `total` for `stage=<openStageIds>`. `ownerId` only narrows (ANDed
+   * with the scope). Money is summed per stage, currency and billing interval
+   * by the database, then weighed per line (`pipeline-summary.ts`). Pass
+   * `stages` (from `defaultStages`) to share one load between calls; null or
+   * no pipeline gives empty figures.
+   */
+  async pipelineSummary(
+    user: AuthUser,
+    input: { ownerId?: string; stages?: PipelineStage[] | null },
+  ): Promise<PipelineSummary> {
+    try {
+      const empty: PipelineSummary = {
+        openDeals: 0,
+        awaitingPayment: 0,
+        withoutAmount: 0,
+        byCurrency: [],
+        openStageIds: [],
+        awaitingPaymentStageId: null,
+        byStage: [],
+        wonStageId: null,
+      };
+      const stages =
+        input.stages === undefined
+          ? await this.defaultStages(user)
+          : input.stages;
+      if (stages === null) return empty;
+      const wonStageId =
+        stages.find((stage) => stage.type === 'WON')?.id ?? null;
+      const open = stages.filter((stage) => stage.type === 'OPEN');
+      const openStageIds = open.map((stage) => stage.id);
+      const awaiting = open.find(
+        (stage) => stage.systemKey === 'AWAITING_PAYMENT',
+      );
+      // The owner only narrows: it is ANDed with the scope, never replaces it.
+      const where: Prisma.DealWhereInput = {
+        ...this.scopeWhere(user),
+        archivedAt: null,
+        stageId: { in: openStageIds },
+        ...(input.ownerId === undefined
+          ? {}
+          : { AND: [{ ownerId: input.ownerId }] }),
+      };
+      const groups = await this.prisma.deal.groupBy({
+        by: ['stageId', 'currency', 'billingInterval'],
+        where,
+        _sum: { netAmount: true },
+        _count: { _all: true, netAmount: true },
+      });
+      const probability = new Map(
+        open.map((stage) => [stage.id, stage.probability] as const),
+      );
+      let openDeals = 0;
+      let awaitingPayment = 0;
+      let priced = 0;
+      const money: StageGroup[] = [];
+      for (const group of groups) {
+        openDeals += group._count._all;
+        priced += group._count.netAmount;
+        if (group.stageId === awaiting?.id) {
+          awaitingPayment += group._count._all;
+        }
+        money.push({
+          stageId: group.stageId,
+          deals: group._count._all,
+          probability: probability.get(group.stageId) ?? 0,
+          currency: group.currency,
+          billingInterval: group.billingInterval,
+          net: group._sum.netAmount,
+          priced: group._count.netAmount,
+        });
+      }
+      return {
+        openDeals,
+        awaitingPayment,
+        withoutAmount: openDeals - priced,
+        byCurrency: moneyLines(money),
+        openStageIds,
+        awaitingPaymentStageId: awaiting?.id ?? null,
+        byStage: stageLines(open, money),
+        wonStageId,
+      };
+    } catch (error) {
+      throw this.fail('pipelineSummary', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  /**
+   * The deals that are won, for the lead funnel's last step (plan 26 A2): the
+   * reader's DEALS scope, not archived, in the default pipeline's Won stage.
+   * One definition, so the funnel and the Won stage of `/deals` agree.
+   */
+  wonWhere(user: AuthUser): Prisma.DealWhereInput {
+    return {
+      ...this.scopeWhere(user),
+      archivedAt: null,
+      stage: {
+        is: {
+          type: 'WON',
+          archivedAt: null,
+          pipeline: { is: { isDefault: true } },
+        },
+      },
+    };
+  }
+
   async get(user: AuthUser, id: string): Promise<DealDetail> {
     try {
       return await this.loadDetail(this.prisma, user, id);
@@ -1793,6 +1947,8 @@ export class DealsService implements OwnedRecords, RecordAccess, OnModuleInit {
           : { id: { in: [] } },
       );
     }
+    const created = createdAtRange(query, user.company.timezone);
+    if (created !== null) and.push(created);
     if (query.search) and.push(...this.searchClauses(user, query.search));
     return { ...this.scopeWhere(user), AND: and };
   }

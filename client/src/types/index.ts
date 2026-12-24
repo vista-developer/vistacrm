@@ -877,6 +877,9 @@ export type ListLeadsParams = {
   statuses?: string;
   /** Comma-separated `LeadFollowUpFilter` values. */
   followUps?: string;
+  /** Added between, company dates "YYYY-MM-DD", both ends included. */
+  createdFrom?: string;
+  createdTo?: string;
   archived?: boolean;
   sort?: LeadSort;
 };
@@ -1019,6 +1022,9 @@ export type ListDealsParams = {
   ownerIds?: string;
   accountIds?: string;
   tagIds?: string;
+  /** Created between, company dates "YYYY-MM-DD", both ends included. */
+  createdFrom?: string;
+  createdTo?: string;
   archived?: boolean;
   sort?: DealSort;
 };
@@ -1135,6 +1141,8 @@ export type CompleteResult = {
 export type FollowUpView = "DUE" | "UPCOMING" | "DONE" | "ALL";
 export type FollowUpSort = "dueAt" | "-dueAt" | "closedAt" | "-closedAt";
 
+export type FollowUpDueFilter = "LATE" | "TODAY" | "OPEN";
+
 export type ListFollowUpsParams = {
   page?: number;
   limit?: number;
@@ -1143,6 +1151,7 @@ export type ListFollowUpsParams = {
   /** Comma-separated lists. */
   types?: string;
   assigneeIds?: string;
+  due?: FollowUpDueFilter;
   sort?: FollowUpSort;
 };
 
@@ -3068,3 +3077,342 @@ export type UpdateServiceCycleRequest = {
 };
 
 export type ChangeServiceDueRequest = { dueDate: string; reason: string };
+
+// Dashboard (feature 26, Part A2). Mirrors sections 4.1 and A2.4 of plans/26-dashboard-and-reports.md
+// and server/src/dashboard/dashboard.types.ts. Money is a decimal string; the client never adds it.
+/** A section's reach: the reader's Own / Team / Company scope on what it counts. */
+export type DashboardReach = PermissionScope;
+
+export type DashboardMoneyByInterval = {
+  currency: string;
+  billingInterval: BillingInterval;
+  /** Sum of the deals' net amounts. */
+  value: string;
+  /** Sum of net amount x stage probability / 100, rounded once per line. */
+  weighted: string;
+  deals: number;
+};
+
+export type DashboardStageSummary = {
+  stage: {
+    id: string;
+    name: string;
+    probability: number;
+    awaitingPayment: boolean;
+  };
+  deals: number;
+  withoutAmount: number;
+  byCurrency: DashboardMoneyByInterval[];
+};
+
+export type DashboardMoneyReceivedLine = {
+  currency: string;
+  thisMonth: string;
+  payments: number;
+  lastMonthToDate: string;
+  /** Whole percent; null when last month to date is 0. */
+  changePercent: number | null;
+};
+
+export type DashboardFollowUpRow = {
+  id: string;
+  type: FollowUpType;
+  title: string | null;
+  dueAt: string;
+  allDay: boolean;
+  late: boolean;
+  /** Null when the record is hidden from the reader. */
+  record: { entity: ReassignEntity; id: string; name: string } | null;
+};
+
+export type DashboardWorkRow = {
+  id: string;
+  status: ServiceCycleStatus;
+  dueDate: string;
+  late: boolean;
+  periodStart: string;
+  periodEnd: string | null;
+  frequency: BillingInterval;
+  service: { id: string; name: string };
+  client: { id: string; name: string | null };
+};
+
+export type DashboardLeadRow = {
+  id: string;
+  name: string;
+  createdAt: string;
+  source: { id: string; name: string } | null;
+};
+
+export type DashboardBillRow = {
+  id: string;
+  dueDate: string;
+  status: BillingCycleStatus;
+  currency: string;
+  outstanding: string;
+  client: { id: string; name: string | null };
+};
+
+export type DashboardRows<T> = { items: T[]; total: number };
+
+/** Every section is null when the reader may not see the list behind it. */
+export type Dashboard = {
+  today: string;
+  monthStart: string;
+  lastMonthStart: string;
+  lastMonthEnd: string;
+  lastMonthSameDay: string;
+  companyCurrency: string;
+  me: { id: string };
+  myWork: {
+    followUps: { dueToday: number; late: number } | null;
+    serviceWork: { late: number; dueNext7Days: number } | null;
+    quotations: { awaitingAnswer: number; expiringNext7Days: number } | null;
+    deals: {
+      awaitingPayment: number;
+      open: number;
+      /** Null when the company has no Awaiting Payment stage. */
+      awaitingPaymentStageId: string | null;
+      openStageIds: string[];
+    } | null;
+    leads: {
+      notContacted: number;
+      followUpLate: number;
+      followUpToday: number;
+    } | null;
+  };
+  myRows: {
+    followUps: DashboardRows<DashboardFollowUpRow> | null;
+    work: DashboardRows<DashboardWorkRow> | null;
+    newLeads: DashboardRows<DashboardLeadRow> | null;
+  };
+  overview: {
+    leads: {
+      reach: DashboardReach;
+      addedThisMonth: number;
+      addedLastMonth: number;
+      addedLastMonthToDate: number;
+      notContacted: number;
+    } | null;
+    pipeline: {
+      reach: DashboardReach;
+      openDeals: number;
+      withoutAmount: number;
+      byCurrency: DashboardMoneyByInterval[];
+      openStageIds: string[];
+      /** Deals created this month and in the same days of last month (the Open deals card caption). */
+      createdThisMonth: number;
+      createdLastMonthToDate: number;
+      byStage: DashboardStageSummary[];
+      wonStageId: string | null;
+    } | null;
+    receivables: {
+      reach: DashboardReach;
+      byCurrency: (ReceivablesSummary["byCurrency"][number] & {
+        latePeriods: number;
+      })[];
+    } | null;
+    serviceWork: {
+      reach: DashboardReach;
+      late: number;
+      dueNext7Days: number;
+      open: number;
+      servicesWithoutAssignee: number | null;
+      states: {
+        late: number;
+        waitingDocuments: number;
+        inProgress: number;
+        notStarted: number;
+      };
+      waitingDocumentsAll: number;
+    } | null;
+    clients: { reach: DashboardReach; active: number; settingUp: number } | null;
+    followUps: {
+      reach: DashboardReach;
+      dueToday: number;
+      late: number;
+    } | null;
+    quotations: {
+      reach: DashboardReach;
+      awaitingAnswer: number;
+      expiringNext7Days: number;
+    } | null;
+    proformas: { reach: DashboardReach; drafts: number } | null;
+    waitingPayments: { reach: DashboardReach; count: number } | null;
+    moneyReceived: {
+      reach: DashboardReach;
+      byCurrency: DashboardMoneyReceivedLine[];
+    } | null;
+  };
+  comingUp: { bills: DashboardRows<DashboardBillRow> | null };
+};
+
+export type DashboardMoneyCell = {
+  currency: string;
+  received: string;
+  payments: number;
+  invoicedNet: string;
+  invoicedVat: string;
+  invoicedTotal: string;
+  invoices: number;
+};
+
+/** `GET /dashboard/money`: null without Billing and Deals view. */
+export type DashboardMoney = {
+  reach: DashboardReach;
+  from: string;
+  to: string;
+  currencies: string[];
+  /** Exactly 12, oldest first; every month has one cell per currency. */
+  months: { month: string; byCurrency: DashboardMoneyCell[] }[];
+  testPaymentsLeftOut: number;
+  /** Server-made sums for the 6 and 12 month ranges, per currency. Nothing is added in the client. */
+  totals: {
+    months: 6 | 12;
+    byCurrency: { currency: string; received: string; invoiced: string }[];
+  }[];
+};
+
+export type DashboardFunnelPeriod = "THIS_MONTH" | "LAST_MONTH" | "LAST_3_MONTHS";
+
+/** `GET /dashboard/leads?period=`: null without Leads view. */
+export type DashboardFunnel = {
+  reach: DashboardReach;
+  period: DashboardFunnelPeriod;
+  from: string;
+  to: string;
+  funnel: {
+    added: number;
+    contacted: number;
+    qualified: number;
+    converted: number;
+    /** Null without Deals view. */
+    won: number | null;
+  };
+  alsoCounted: {
+    stillNew: number;
+    attempted: number;
+    unqualified: number;
+    junk: number;
+  };
+  wonStageId: string | null;
+};
+
+/** `GET /payments`: money received, newest first. */
+export type PaymentListRow = {
+  id: string;
+  paidOn: string;
+  amount: string;
+  currency: string;
+  method: PaymentMethod;
+  source: PaymentSource;
+  client: { id: string; name: string | null };
+  deal: { id: string; title: string; owner: { id: string; name: string } };
+  /** Null while waiting for the setup. */
+  billingCycleId: string | null;
+  proforma: { id: string; number: string } | null;
+};
+
+export type PaymentFilterParams = {
+  paidFrom?: string;
+  paidTo?: string;
+  /** Comma-separated currency codes. */
+  currencies?: string;
+  /** Comma-separated deal owner ids. */
+  ownerIds?: string;
+  /** Comma-separated company ids. */
+  accountIds?: string;
+};
+export type ListPaymentsParams = PaymentFilterParams & {
+  page?: number;
+  limit?: number;
+};
+export type PaymentsSummary = {
+  byCurrency: { currency: string; amount: string; payments: number }[];
+};
+
+export type DashboardStaffPeriod = "TODAY" | "THIS_MONTH" | "LAST_MONTH";
+
+export type DashboardStaffCounts = {
+  received: number;
+  new: number;
+  atc: number;
+  contacted: number;
+  qualified: number;
+  converted: number;
+  /** Unqualified and junk together. */
+  closed: number;
+};
+
+/** `GET /dashboard/leads-by-owner?period=`: null for readers whose leads reach is Own. */
+export type DashboardLeadsByOwner = {
+  period: DashboardStaffPeriod;
+  from: string;
+  to: string;
+  reach: "TEAM" | "COMPANY";
+  rows: ({
+    owner: { id: string; name: string; active: boolean };
+  } & DashboardStaffCounts)[];
+  totals: DashboardStaffCounts;
+} | null;
+
+export type DashboardLeadSourcePeriod = "THIS_MONTH" | "LAST_MONTH" | "LAST_3_MONTHS";
+
+/** `GET /dashboard/lead-sources?period=`: null without Leads view. */
+export type DashboardLeadSources = {
+  period: DashboardLeadSourcePeriod;
+  from: string;
+  to: string;
+  reach: DashboardReach;
+  rows: { source: { id: string; name: string } | null; count: number }[];
+  others: number;
+  total: number;
+} | null;
+
+/** `GET /dashboard/follow-ups-by-owner`: null for Own-scope readers. */
+export type DashboardFollowUpsByOwner = {
+  reach: "TEAM" | "COMPANY";
+  rows: {
+    assignee: { id: string; name: string; active: boolean };
+    open: number;
+    today: number;
+    late: number;
+  }[];
+  totals: { open: number; today: number; late: number };
+} | null;
+
+export type DashboardRankPeriod = "THIS_QUARTER" | "THIS_YEAR";
+
+/** `GET /dashboard/top-clients?period=`: null without Billing and Deals view. */
+export type DashboardTopClients = {
+  period: DashboardRankPeriod;
+  from: string;
+  to: string;
+  companyCurrency: string;
+  byCurrency: {
+    currency: string;
+    rows: {
+      account: { id: string; name: string };
+      amount: string;
+      payments: number;
+    }[];
+  }[];
+} | null;
+
+/** `GET /dashboard/top-staff?period=`: null without Billing and Deals view. */
+export type DashboardTopStaff = {
+  period: DashboardRankPeriod;
+  from: string;
+  to: string;
+  previousFrom: string;
+  previousTo: string;
+  byCurrency: {
+    currency: string;
+    rows: {
+      owner: { id: string; name: string; active: boolean };
+      amount: string;
+      previous: string;
+      changePercent: number | null;
+    }[];
+  }[];
+} | null;

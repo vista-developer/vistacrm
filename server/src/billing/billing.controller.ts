@@ -29,6 +29,8 @@ import { BillingCyclesService } from './billing-cycles.service';
 import type {
   BillingCycleDetail,
   BillingCycleRow,
+  MoneyCount,
+  PaymentListRow,
   PaymentProofDownload,
   ReceivablesSummary,
   TaxInvoiceSendOptions,
@@ -40,6 +42,7 @@ import {
   ListBillingCyclesDto,
   ListWaitingPaymentsDto,
 } from './dto/list-billing-cycles.dto';
+import { ListPaymentsDto, PaymentFiltersDto } from './dto/list-payments.dto';
 import { RecordPaymentDto } from './dto/record-payment.dto';
 import { SendTaxInvoiceDto } from './dto/send-tax-invoice.dto';
 import { VoidDto } from './dto/void.dto';
@@ -116,7 +119,26 @@ export class BillingController {
     return this.payments.record(user, id, dto, file);
   }
 
-  // Declared before 'payments/:id/...' routes.
+  // The payments received list and its summary (plan 26 A2.4.3). Static
+  // paths are declared before 'payments/:id/...' so they are never read as ids.
+  @Get('payments')
+  @RequirePermission(B, 'view')
+  receivedList(
+    @CurrentUser() user: AuthUser,
+    @Query() query: ListPaymentsDto,
+  ): Promise<Paginated<PaymentListRow>> {
+    return this.payments.list(user, query);
+  }
+
+  @Get('payments/summary')
+  @RequirePermission(B, 'view')
+  async receivedSummary(
+    @CurrentUser() user: AuthUser,
+    @Query() query: PaymentFiltersDto,
+  ): Promise<{ byCurrency: MoneyCount[] }> {
+    return { byCurrency: await this.payments.receivedSummary(user, query) };
+  }
+
   @Get('payments/waiting')
   @RequirePermission(B, 'view')
   waiting(

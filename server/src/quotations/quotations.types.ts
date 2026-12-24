@@ -205,3 +205,11 @@ export type QuotationPdf = {
   content: Buffer;
   filename: string;
 };
+
+/** What the dashboard reads of the quotations list (plan 26); latest versions only. */
+export type QuotationDashboardCounts = {
+  /** `status=SENT`. */
+  awaitingAnswer: number;
+  /** `expiring=7`. */
+  expiringNext7Days: number;
+};

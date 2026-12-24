@@ -89,8 +89,15 @@ import {
   searchWhere,
   type SearchScopes,
 } from './follow-up-access';
+import { DUE_LATE, DUE_TODAY, dueWhere } from './follow-up-due-filter';
+import {
+  assigneeRows,
+  type AssigneeRow,
+  type StaffCounts,
+} from './follow-up-by-owner';
 import type {
   CompleteResult,
+  FollowUpDueCounts,
   FollowUpItem,
   RecordFollowUps,
 } from './follow-ups.types';
@@ -321,31 +328,36 @@ export class FollowUpsService implements OwnedRecords {
         listScope(user),
         RECORD_NOT_ARCHIVED,
       ];
-      switch (query.view) {
-        case 'DUE':
-          and.push({ status: 'OPEN', dueAt: { lt: tomorrow } });
-          break;
-        case 'UPCOMING':
-          and.push({ status: 'OPEN', dueAt: { gte: tomorrow } });
-          break;
-        case 'DONE':
-          and.push({
-            OR: [{ status: 'DONE' }, { status: 'CANCELLED', planId: null }],
-          });
-          break;
-        case 'ALL':
-          // Due, upcoming and done together; plan steps not reached yet or
-          // dropped with the plan stay out, as in those views.
-          and.push({
-            OR: [
-              { status: { in: ['OPEN', 'DONE'] } },
-              { status: 'CANCELLED', planId: null },
-            ],
-          });
-          break;
-        default: {
-          const unreachable: never = query.view;
-          return unreachable;
+      if (query.due !== undefined) {
+        // `due` decides the rows (open, late or due today); `view` is not used.
+        and.push(...dueWhere(query.due, new Date(), tomorrow));
+      } else {
+        switch (query.view) {
+          case 'DUE':
+            and.push({ status: 'OPEN', dueAt: { lt: tomorrow } });
+            break;
+          case 'UPCOMING':
+            and.push({ status: 'OPEN', dueAt: { gte: tomorrow } });
+            break;
+          case 'DONE':
+            and.push({
+              OR: [{ status: 'DONE' }, { status: 'CANCELLED', planId: null }],
+            });
+            break;
+          case 'ALL':
+            // Due, upcoming and done together; plan steps not reached yet or
+            // dropped with the plan stay out, as in those views.
+            and.push({
+              OR: [
+                { status: { in: ['OPEN', 'DONE'] } },
+                { status: 'CANCELLED', planId: null },
+              ],
+            });
+            break;
+          default: {
+            const unreachable: never = query.view;
+            return unreachable;
+          }
         }
       }
       if (query.types?.length) and.push({ type: { in: query.types } });
@@ -362,7 +374,7 @@ export class FollowUpsService implements OwnedRecords {
           where,
           orderBy: [
             // All: the open ones first, then the most recently finished.
-            ...(query.view === 'ALL'
+            ...(query.due === undefined && query.view === 'ALL'
               ? [{ closedAt: { sort: 'desc', nulls: 'first' } } as const]
               : []),
             SORT_MAP[query.sort],
@@ -381,6 +393,101 @@ export class FollowUpsService implements OwnedRecords {
       };
     } catch (error) {
       throw this.fail('list', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  /**
+   * The dashboard's follow-up figures (plan 26): open follow-ups in the
+   * reader's TASKS scope whose record is not archived, the list's `DUE` view
+   * (`dueAt < tomorrow`) split at this moment: `late + dueToday` equals that
+   * view's total. `assigneeId` only narrows (My work).
+   */
+  async dueCounts(
+    user: AuthUser,
+    input: { assigneeId?: string },
+  ): Promise<FollowUpDueCounts> {
+    try {
+      const now = new Date();
+      const tomorrow = startOfNextDay(now, user.company.timezone);
+      const base: Prisma.FollowUpWhereInput[] = [
+        listScope(user),
+        RECORD_NOT_ARCHIVED,
+        { status: 'OPEN' },
+        ...(input.assigneeId === undefined
+          ? []
+          : [{ assigneeId: input.assigneeId }]),
+      ];
+      const [late, dueToday] = await Promise.all([
+        this.prisma.followUp.count({
+          where: { AND: [...base, DUE_LATE(now)] },
+        }),
+        this.prisma.followUp.count({
+          where: { AND: [...base, DUE_TODAY(now, tomorrow)] },
+        }),
+      ]);
+      return { late, dueToday };
+    } catch (error) {
+      throw this.fail('dueCounts', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  /**
+   * Open follow-ups per assignee for the dashboard (plan 26 A2.11): the list's
+   * scope and archived-record rule with the same late and due-today fragments
+   * as `dueCounts`. `open` is every OPEN follow-up (due today, late or
+   * upcoming). The caller decides who may see it (Team or Company reach).
+   */
+  async countByAssignee(
+    user: AuthUser,
+  ): Promise<{ rows: AssigneeRow[]; totals: StaffCounts }> {
+    try {
+      const now = new Date();
+      const tomorrow = startOfNextDay(now, user.company.timezone);
+      const base: Prisma.FollowUpWhereInput[] = [
+        listScope(user),
+        RECORD_NOT_ARCHIVED,
+        { status: 'OPEN' },
+      ];
+      const countBy = async (
+        extra: Prisma.FollowUpWhereInput,
+      ): Promise<Map<string, number>> => {
+        const groups = await this.prisma.followUp.groupBy({
+          by: ['assigneeId'],
+          where: { AND: [...base, extra] },
+          _count: { _all: true },
+        });
+        return new Map(
+          groups.map((group) => [group.assigneeId, group._count._all]),
+        );
+      };
+      const [open, today, late] = await Promise.all([
+        countBy({}),
+        countBy(DUE_TODAY(now, tomorrow)),
+        countBy(DUE_LATE(now)),
+      ]);
+      const people =
+        open.size === 0
+          ? []
+          : await this.prisma.user.findMany({
+              where: {
+                companyId: user.companyId,
+                id: { in: [...open.keys()] },
+              },
+              select: { id: true, name: true, isActive: true },
+            });
+      return assigneeRows(
+        open,
+        today,
+        late,
+        new Map(
+          people.map((person) => [
+            person.id,
+            { id: person.id, name: person.name, active: person.isActive },
+          ]),
+        ),
+      );
+    } catch (error) {
+      throw this.fail('countByAssignee', error, MSG_LOAD_FAILED);
     }
   }
 

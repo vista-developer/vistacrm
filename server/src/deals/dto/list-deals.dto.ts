@@ -8,6 +8,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -72,6 +73,16 @@ export class DealFiltersDto {
   @ArrayMaxSize(MAX_LIST_FILTER_ITEMS)
   @IsUUID('4', { each: true })
   tagIds?: string[];
+
+  /** First company day a deal was created; the range is checked in the service. */
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Enter a valid date' })
+  createdFrom?: string;
+
+  /** Last company day a deal was created, inclusive. */
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Enter a valid date' })
+  createdTo?: string;
 
   @IsOptional()
   @Transform(toBool)

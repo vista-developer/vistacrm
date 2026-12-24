@@ -8,5 +8,6 @@ import { ClientsService } from './clients.service';
   imports: [BillingModule],
   controllers: [ClientsController],
   providers: [ClientsService],
+  exports: [ClientsService],
 })
 export class ClientsModule {}

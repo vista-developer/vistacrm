@@ -388,6 +388,22 @@ export class ProformasService implements OnModuleInit {
   }
 
   /**
+   * The dashboard's proforma figure (plan 26 A2): proformas in the list's
+   * `DRAFT` state, in proforma scope, so it equals `/proformas?status=DRAFT`.
+   */
+  async dashboardCounts(user: AuthUser): Promise<{ drafts: number }> {
+    try {
+      const today = companyDay(new Date(), user.company.timezone);
+      const drafts = await this.prisma.proformaInvoice.count({
+        where: { AND: [proformaScope(user), this.stateWhere('DRAFT', today)] },
+      });
+      return { drafts };
+    } catch (error) {
+      throw this.fail('dashboardCounts', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  /**
    * The where-fragment of one state (plan 20, 5.7). Paid and confirming
    * include a first payment taken through the accepted quotation; the
    * test-payment rule stays in `OnlinePaymentsService`.

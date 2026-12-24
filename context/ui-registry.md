@@ -2170,7 +2170,7 @@ Last updated: 2026-12-17
 | Spacing | `h-6 px-2.5`; solid badges add `gap-1.5` for the icon |
 | Interactive states | None; the badge is not a control |
 | Feedback | Label and icon together: `Alert02Icon` (Overdue), `Clock01Icon` (Today), `CheckmarkCircle02Icon` (Done), `CancelCircleIcon` (Cancelled); icons `aria-hidden` |
-| Accent | `--due-*` tokens in `globals.css`: `due-overdue` = `lead-unqualified`, `due-today` = `lead-atc`, `due-done` = `lead-converted`, `due-cancelled` = `lead-junk`, plus `due-foreground`. Used only through this badge |
+| Accent | `--due-*` tokens in `globals.css`: `due-overdue` = `lead-unqualified`, `due-today` = `lead-atc`, `due-done` = `lead-converted`, `due-cancelled` = `lead-junk`, plus `due-foreground`. Used only through this badge. Note: the `due-*` tokens are badge backgrounds, not text colours; late or overdue figures in text use `text-destructive` (`LATE_TEXT_CLASS` in `lib/dashboard.ts`) |
 
 **Pattern notes:** Use it wherever a follow-up's due date shows. Dates and "today" use the company time zone (`useCompanyTimeZone`, `useCompanyToday`). Pass `allDay` so a timed follow-up shows its time. Do not colour a date anywhere else.
 
@@ -4405,8 +4405,355 @@ Last updated: 2026-12-23
 
 **Pattern notes:** `useMoveServiceWork({ onAsk })` lets a page offer the ask right after a card moves to Waiting for documents. The hook does not send anything itself; the ask dialog does.
 
+### MoneyLines
+
+Files: `client/src/components/dashboard/MoneyLines.tsx`
+Last updated: 2026-12-23
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Not recorded for this entry |
+| Primary text | One line per currency and billing interval |
+| Secondary text | Not recorded for this entry |
+| Spacing | Not recorded for this entry |
+| Interactive states | None |
+| Feedback | Up to six lines; more than six show "+N more" |
+| Accent | None |
+
+**Pattern notes:** Use for any money figure that can mix currencies or intervals, so no total is ever added across currencies.
+
+### Dashboard helpers (lib/dashboard.ts)
+
+Files: `client/src/lib/dashboard.ts` (`dashboardLinks`, `REACH_LABEL`, `LATE_TEXT_CLASS`, `hasAmount`, `greetingFor`, `statCardsFor`, `attentionItemsFor`, `funnelSteps`, `percentOf`, `companyCurrencyFirst`)
+Last updated: 2026-12-23
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Not applicable (helpers, no markup) |
+| Primary text | `LATE_TEXT_CLASS` = `text-destructive` |
+| Secondary text | `REACH_LABEL` is the reach caption shown on each section |
+| Spacing | Not applicable |
+| Interactive states | `dashboardLinks` builds the list URLs each card, row and chart opens, including `moneyReceived`, `serviceRing`, `funnelStep`, `proformaDrafts`, `waitingDocuments`, `billingCycle`, `workSheet` and `followUpRecord` |
+| Feedback | `hasAmount` tells whether a row has an amount; `statCardsFor` and `attentionItemsFor` build only the items the reader may see |
+| Accent | None |
+
+**Pattern notes:** Keep every dashboard link and late colour here, so a card and its list stay in step. `statCardsFor`, `attentionItemsFor` and `greetingFor(hour)` also live here. Do not add a second late colour.
+
+### Leads "Added between" filter
+
+Files: `client/src/components/leads/LeadFilters.tsx`, `client/src/components/leads/LeadsManagement.tsx`
+Last updated: 2026-12-23
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Two `DatePicker` fields in the filter panel, with a removable chip in `ActiveFilterChips` |
+| Primary text | Not recorded for this entry |
+| Secondary text | Not recorded for this entry |
+| Spacing | Not recorded for this entry |
+| Interactive states | Each date is a `DatePicker` |
+| Feedback | Set filters show as a chip (`ActiveFilterChips`) |
+| Accent | None |
+
+**Pattern notes:** URL key `added=FROM..TO` (both dates as "YYYY-MM-DD"). The server filters by `createdFrom` and `createdTo` on the leads list. Use this shape for any other "created between" filter. Do not add a second date widget.
+
+### DashboardView
+
+Files: `client/src/components/dashboard/DashboardView.tsx` (used by `client/src/app/(protected)/dashboard/page.tsx`)
+Last updated: 2026-12-23
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None on the page; each block is a `ContentSurface` or a stat card |
+| Primary text | Greeting (`DashboardHeader`, h2); block headings `text-base font-semibold` |
+| Secondary text | Reach captions from `REACH_LABEL` |
+| Spacing | `gap-4 md:gap-6`; stat cards `grid-cols-1 sm:grid-cols-2 xl:grid-cols-4`; main and side columns `xl:grid-cols-[minmax(0,1fr)_22rem]` |
+| Interactive states | Refresh button invalidates the `Dashboard` tag, so the page and the shown chart reload; Try again after a failed load |
+| Feedback | `DashboardSkeleton` while loading; an alert with Try again on failure; "There is nothing for you here yet." when every section is null |
+| Accent | None |
+
+**Pattern notes:** The order is header, stat cards, desk and charts, then the side column. A block the reader may not see is not drawn (the server returns null). It refreshes on open and on tab focus through `useDashboardFocusRefetch`; there is no timer. Do not add a block that has no server data behind it.
+
+### DashboardHeader
+
+Files: `client/src/components/dashboard/DashboardHeader.tsx`
+Last updated: 2026-12-23
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None (plain header row) |
+| Primary text | Greeting `text-xl font-semibold md:text-2xl`: "Good morning, {first name}" (morning, afternoon or evening) |
+| Secondary text | Company date `text-sm text-muted-foreground`, long form (e.g. "Wednesday, 23 December 2026") |
+| Spacing | `flex items-start justify-between gap-3` |
+| Interactive states | Outline icon button "Refresh the dashboard" (`max-md:size-11`); disabled while refreshing |
+| Feedback | Refresh icon spins while refreshing; `motion-reduce:animate-none` |
+| Accent | None |
+
+**Pattern notes:** The greeting hour and the date come from the company time zone (`useCompanyTimeZone`), never the browser's. The page title is in the app header, so the greeting is an h2.
+
+### DashboardStatCard
+
+Files: `client/src/components/dashboard/DashboardStatCard.tsx` (takes a `StatCardSpec` from `client/src/lib/dashboard.ts`)
+Last updated: 2026-12-23
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Whole card is a link: `rounded-2xl bg-card p-5 ring-1 ring-foreground/5`, no border; `min-h-11` |
+| Primary text | Count `text-2xl font-semibold tabular-nums`, or `MoneyLines` (large, two lines at most) |
+| Secondary text | Label `text-sm text-muted-foreground`; detail lines `text-xs text-muted-foreground` |
+| Spacing | `gap-4` between icon chip and text; `gap-1` inside the text column |
+| Interactive states | Opens the list with the same filters; hover `bg-muted/50`; focus ring `ring-3 ring-ring/50` |
+| Feedback | Late count in `LATE_TEXT_CLASS` with the alert icon and the word "late" in its detail line; up and down arrows always come with words and are never coloured good or bad |
+| Accent | Icon chip `size-10 rounded-xl bg-primary/10 text-primary`; late chip `bg-destructive/10 text-destructive` |
+
+**Pattern notes:** Use for each headline figure from `statCardsFor`. Red is used only for late figures. Do not add a second late colour (use `LATE_TEXT_CLASS`). Money figures go through `MoneyLines`, so currencies are never added together.
+
+### Operations desk (OperationsDesk, AttentionItem, TodayList)
+
+Files: `client/src/components/dashboard/OperationsDesk.tsx`, `AttentionItem.tsx`, `TodayList.tsx`
+Last updated: 2026-12-23
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `ContentSurface` for the desk; rows `rounded-xl` (attention) and `rounded-lg` (today); hover `bg-muted/50` |
+| Primary text | Attention label `text-sm font-medium`, count `text-lg font-semibold tabular-nums`; group headings `text-sm font-medium` |
+| Secondary text | Detail `text-xs text-muted-foreground`; "N of M" in group headings; reach caption |
+| Spacing | Attention grid `gap-1 sm:grid-cols-2`; today groups `gap-5`, rows divided by `divide-border/60`; rows `min-h-11` |
+| Interactive states | Each row is a link to its list or record; "See all" per group; tabs Needs attention (with count badge) and Today; the chosen tab is remembered under `vista.dashboard.desk` |
+| Feedback | Late rows use the alert icon, `LATE_TEXT_CLASS` and the word "Late"; empty states: "Nothing needs attention right now."; a hidden record reads "A record you can't see" or "Hidden company" |
+| Accent | Attention chip `bg-destructive/10 text-destructive` when late, else `bg-muted`; check icon in primary |
+
+**Pattern notes:** The desk shows the counted items from `attentionItemsFor` and the reader's own rows. Each count opens the list with the same filters. It opens on Needs attention when there are items, else on Today. Do not add a "Recent activity" feed (not built; plan Q2).
+
+### Dashboard charts (DashboardCharts, MoneyChart, DealStageChart, FunnelChart)
+
+Files: `client/src/components/dashboard/DashboardCharts.tsx` (the tab card), `MoneyChart.tsx`, `DealStageChart.tsx`, `FunnelChart.tsx`
+Last updated: 2026-12-23
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `ContentSurface`; chart box `h-64 md:h-72` |
+| Primary text | "Charts" heading `text-base font-semibold`; captions `text-sm text-muted-foreground` |
+| Secondary text | Tables and step lists `text-sm`; "Also:" line `text-sm text-muted-foreground` |
+| Spacing | Tab panels `pt-3`; controls `gap-3` |
+| Interactive states | Tabs Money, Deals, Leads (only those the reader may see; remembered under `vista.dashboard.chart`); 6 or 12 months toggle (`ButtonGroup`, `aria-pressed`); currency select when there is more than one; funnel period select; deal stage names and funnel steps are links |
+| Feedback | `ChartLoading` skeleton and `ChartError` with Try again per chart; empty texts such as "No open deals." and "No leads added in this period." |
+| Accent | Money: received `chart-1`, invoiced `chart-5` (`MONEY_CHART_CONFIG`); deals and leads `chart-1` |
+
+**Pattern notes:** Money and Leads ask the server only while their tab is shown (`useGetDashboardMoneyQuery`, `useGetDashboardFunnelQuery`). Deals draws from the dashboard's own data. Money plots one currency at a time, and never puts two currencies on one axis. Deal bars count deals, because money in one stage mixes currencies; the table gives the money line by line. Every chart has words (legend, tooltip or table), never colour alone.
+
+### ChartFrame, ChartLoading and ChartError
+
+Files: `client/src/components/dashboard/ChartFrame.tsx`
+Last updated: 2026-12-23
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None on the frame (a `figure`, `gap-3`) |
+| Primary text | None |
+| Secondary text | Caption in `figcaption`, `text-sm text-muted-foreground` |
+| Spacing | Chart box `h-64 md:h-72` |
+| Interactive states | "Show as table" / "Hide table" ghost button (`max-md:h-11`) with `aria-expanded` and `aria-controls`; the table stays in the page as `sr-only` while hidden |
+| Feedback | `ChartLoading`: role status, `aria-busy`, a skeleton of chart height; `ChartError`: destructive alert "The chart could not be loaded." with Try again (`max-md:h-11`) |
+| Accent | None |
+
+**Pattern notes:** Wrap every dashboard chart in `ChartFrame`. The table is the text version of the chart. It is told whether it is visible, so hidden links are not focusable. Pass `table` only when the page has no text version beside the chart (the funnel's step list is one).
+
+### ServiceWorkRing
+
+Files: `client/src/components/dashboard/ServiceWorkRing.tsx`
+Last updated: 2026-12-23
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `ContentSurface` |
+| Primary text | "Service work" heading `text-base font-semibold`; centre count `text-2xl font-semibold tabular-nums` |
+| Secondary text | Reach caption; centre "open" `text-xs`; shares `text-xs text-muted-foreground` |
+| Spacing | `gap-4`; rows `min-h-11` |
+| Interactive states | Each of the four rows links to the Services list with that part's filters; "N due in 7 days" link (`max-md:py-3`); the ring's tooltip on hover and focus (`accessibilityLayer`) |
+| Feedback | "No open service work." when there is none; counts and percentages in words beside the ring |
+| Accent | Late `chart-4` (red), waiting `chart-3` (amber), in progress `chart-1` (blue), not started `chart-5` (grey), via `SERVICE_RING_CONFIG` and `SERVICE_RING_DOT` |
+
+**Pattern notes:** Four parts in a fixed order: late, waiting for documents, in progress, not started. They add up to the open count. Takes `overview.serviceWork`. Do not add a fifth segment; "due in 7 days" is a link, not a slice.
+
+### BillsComingUp
+
+Files: `client/src/components/dashboard/BillsComingUp.tsx`
+Last updated: 2026-12-23
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `ContentSurface`; rows `rounded-lg`, hover `bg-muted/50` |
+| Primary text | Heading `text-base font-semibold`; client name `text-sm font-medium`; amount `text-sm font-medium tabular-nums` |
+| Secondary text | "Due {short day}" `text-xs text-muted-foreground` |
+| Spacing | `gap-3`; rows `min-h-11`, divided by `divide-border/60` |
+| Interactive states | Each row opens its billing period; "See all" opens bills due in the next 30 days |
+| Feedback | "No bills due in the next 30 days." when empty; a hidden company reads "Hidden company" |
+| Accent | None |
+
+**Pattern notes:** The next bills to fall due, earliest first (five at most). Each amount is the outstanding amount in the bill's own currency, never added across currencies.
+
+### QuickActions
+
+Files: `client/src/components/dashboard/QuickActions.tsx`
+Last updated: 2026-12-23
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `ContentSurface` |
+| Primary text | Heading "Quick actions" `text-base font-semibold` |
+| Secondary text | None |
+| Spacing | `gap-3`; grid `grid-cols-2 gap-2` |
+| Interactive states | Outline buttons `h-auto min-h-10 w-full justify-start` (`max-md:min-h-11`), labels wrap. Add lead, Add deal and Add company open the same sheets as the list pages; Collect a payment, Services board and Follow-ups are links |
+| Feedback | A shortcut is drawn only when the reader's permission allows it (`usePermission`); four at most; nothing is drawn when none is allowed |
+| Accent | Outline buttons; icons from `@hugeicons/react` |
+
+**Pattern notes:** Each shortcut uses the same rights as the real control; the API enforces them. Collect a payment also needs Billing create and the overview's waiting-payments section (`canSeeBilling`, passed in by `DashboardView`). Do not add more than four shortcuts.
+
+### DashboardSkeleton
+
+Files: `client/src/components/dashboard/DashboardSkeleton.tsx`
+Last updated: 2026-12-23
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `ContentSurface` for the panels; `Skeleton` blocks |
+| Primary text | None |
+| Secondary text | None |
+| Spacing | Same grid as `DashboardView` (`gap-4 md:gap-6`) |
+| Interactive states | None |
+| Feedback | `role="status"`, `aria-busy="true"`, `aria-label="Loading the dashboard"` |
+| Accent | None |
+
+**Pattern notes:** Keep its shape in step with `DashboardView`: header, four card blocks, the desk, a chart and three side panels.
+
+### PaymentsManagement (Payments received)
+
+Files: `client/src/components/billing/PaymentsManagement.tsx`; page `client/src/app/(protected)/billing/payments/page.tsx` (title "Payments received")
+Last updated: 2026-12-23
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | List inside `ListPageLayout`; table as the other lists |
+| Primary text | Amounts `MoneyValue`; totals line per currency from `/payments/summary` |
+| Secondary text | Client, deal and owner in `text-xs` |
+| Spacing | Toolbar `ListToolbar`; pagination `ListPagination` |
+| Interactive states | Filters: Paid between (two `DatePicker`s), Currency (`MultiFilterSelect`), Owner (`OwnerFilterSelect`, shown only when the reach is wider than Own); `ActiveFilterChips`. A row opens its billing period, or its deal while the payment waits for a set-up. All filters are in the URL (`useUrlQuery`) |
+| Feedback | Filter names from `useSelectedFilterNames`; totals are per currency |
+| Accent | None |
+
+**Pattern notes:** The list behind the dashboard's "Money received" figures. It uses the same where-clause as the summary, the card and the chart, so the counts agree. Its reach is the narrower of the Billing and Deals scopes. Linked from `/billing` as "Payments received"; it is not a nav item.
+
+### useDashboardFocusRefetch
+
+Files: `client/src/components/dashboard/useDashboardFocusRefetch.ts`
+Last updated: 2026-12-23
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Not applicable (hook, no markup) |
+| Primary text | None |
+| Secondary text | None |
+| Spacing | Not applicable |
+| Interactive states | Reacts to window focus and to the tab becoming visible |
+| Feedback | Not applicable |
+| Accent | None |
+
+**Pattern notes:** `useDashboardFocusRefetch(loadedAt)` invalidates the `Dashboard` tag when the window regains focus or the tab is shown again, but not within `DASHBOARD_FOCUS_FLOOR_MS` (30 s) of the last successful load. It replaces plain `refetchOnFocus` for dashboard queries. There is no timer.
+
+### Hooks: useStoredChoice and usePrefersReducedMotion
+
+Files: `client/src/hooks/useStoredChoice.ts`, `client/src/hooks/usePrefersReducedMotion.ts`
+Last updated: 2026-12-23
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Not applicable (hooks, no markup) |
+| Primary text | None |
+| Secondary text | None |
+| Spacing | Not applicable |
+| Interactive states | `useStoredChoice<T>(key, allowed)` returns `{ stored, choose }` |
+| Feedback | `usePrefersReducedMotion()` returns true when the reader asked for less motion |
+| Accent | None |
+
+**Pattern notes:** `useStoredChoice` remembers a choice on this device (localStorage). It falls back to the session when storage is blocked, and it returns null on the server and during hydration, so the first render matches the server. `usePrefersReducedMotion` returns false on the server and before hydration; pass it to each chart's `isAnimationActive`.
+
+### lib/chart-colors.ts
+
+Files: `client/src/lib/chart-colors.ts`
+Last updated: 2026-12-23
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Not applicable (config only) |
+| Primary text | Not applicable |
+| Secondary text | Not applicable |
+| Spacing | Not applicable |
+| Interactive states | Not applicable |
+| Feedback | Every series has a word label in its config, and the legend and tooltips use it |
+| Accent | `--chart-1` blue, `--chart-3` amber, `--chart-4` red, `--chart-5` grey; `--chart-2` green is not used by any dashboard chart yet |
+
+**Pattern notes:** The only place chart colours are named. Exports `MONEY_CHART_CONFIG`, `DEAL_CHART_CONFIG`, `FUNNEL_CHART_CONFIG`, `SERVICE_RING_CONFIG`, and the decoration dots `SERVICE_RING_DOT` and `MONEY_DOT`. Do not use `--chart-n` anywhere else.
+
+### Chart (shadcn, installed)
+
+Files: `client/src/components/ui/chart.tsx` (added with the shadcn CLI; not edited)
+Last updated: 2026-12-23
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `ChartContainer` defaults; charts set `aspect-auto h-full w-full` |
+| Primary text | None |
+| Secondary text | `ChartTooltipContent` and `ChartLegendContent` text |
+| Spacing | shadcn default |
+| Interactive states | Tooltips on hover and focus (`accessibilityLayer` on each chart) |
+| Feedback | Legends and tooltips give the series words |
+| Accent | Series colours come from `var(--color-<key>)` set by the configs in `lib/chart-colors.ts` |
+
+**Pattern notes:** Use only through the configs in `lib/chart-colors.ts`. Do not edit it. The install added only this file: recharts stays 3.11.3, and the CLI's recharts downgrade and `card.tsx` overwrite were not taken, awaiting the developer's confirmation.
+
 ## Planned patterns (register when built)
 
 - `StatusBadge` — maps lead/deal/task state to `status-*` tokens
 - `QuickLogDialog` — log call / meeting / note + optional follow-up task
-- `KpiCard`, `FunnelChart`, `ForecastChart`
+
+## Removed
+
+Entries for code that was deleted. Kept so nobody rebuilds them without reading why they went.
+
+### KpiCard (removed 2026-12-23)
+
+Files: was `client/src/components/dashboard/KpiCard.tsx`, deleted in feature 26 Part A2. Replaced by `DashboardStatCard`.
+Last updated: 2026-12-23
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Whole tile was a Next `Link`; `rounded-xl`, `p-5`, hover `hover:bg-muted/50`; no border |
+| Primary text | Figure `text-2xl font-semibold tabular-nums` |
+| Secondary text | Label `text-sm text-muted-foreground` |
+| Spacing | `min-h-11` (44 px target on phones) |
+| Interactive states | The whole tile was a link; hover tint as above |
+| Feedback | Late state: figure coloured with `LATE_TEXT_CLASS` (`text-destructive`), plus an icon and the word "late" |
+| Accent | None |
+
+**Pattern notes (as written):** One card per number, always linking to the list that shows the same rows. Do not colour a figure red without the icon and the word.
+
+### DashboardSection (removed 2026-12-23)
+
+Files: was `client/src/components/dashboard/DashboardSection.tsx`, deleted in feature 26 Part A2. Its tile grid was the only user of `KpiCard`; the page now uses `DashboardView` with the entries above.
+Last updated: 2026-12-23
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `ContentSurface` (the panel) |
+| Primary text | Section heading |
+| Secondary text | Reach caption (`REACH_LABEL` from `lib/dashboard.ts`) |
+| Spacing | Grid `grid-cols-2 md:grid-cols-3 xl:grid-cols-4` of `KpiCard` |
+| Interactive states | None on the section itself; the cards were links |
+| Feedback | Skeleton while loading |
+| Accent | None |
+
+**Pattern notes (as written):** One section per area. Sections the reader may not see were not rendered (the server returned `null`).
+
+### ForecastChart (dropped, never built)
+
+Planned in the first registry list. Dropped by the plan 26 decision (2026-12-23): the open deals by stage table and bars (see "Dashboard charts") are used instead.

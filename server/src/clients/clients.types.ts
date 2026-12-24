@@ -44,3 +44,11 @@ export type ClientDetail = {
   billingContacts: { id: string; name: string; email: string | null }[];
   canViewEngagements: boolean;
 };
+
+/** What the dashboard reads of the clients list (plan 26). */
+export type ClientDashboardCounts = {
+  /** `status=ACTIVE`. */
+  active: number;
+  /** `status=SETTING_UP`. */
+  settingUp: number;
+};

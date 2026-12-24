@@ -60,3 +60,11 @@ export type CompleteResult = {
   next: FollowUpItem | null;
   suggestUnreachable: boolean;
 };
+
+/** What the dashboard reads of the follow-ups list (plan 26): its `DUE` view split at this moment. */
+export type FollowUpDueCounts = {
+  /** Open and due before now. */
+  late: number;
+  /** Open and due from now to the end of the company's day. */
+  dueToday: number;
+};

@@ -1,5 +1,5 @@
-import { DashboardPlaceholder } from "@/components/auth/DashboardPlaceholder";
+import { DashboardView } from "@/components/dashboard/DashboardView";
 
 export default function DashboardPage() {
-  return <DashboardPlaceholder />;
+  return <DashboardView />;
 }

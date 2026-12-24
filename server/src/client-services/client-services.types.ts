@@ -139,6 +139,18 @@ export type ServiceWorkSummary = {
   servicesWithoutAssignee: number | null;
 };
 
+/** Open work split for the dashboard ring (plan 26 A2). */
+export type ServiceWorkStates = {
+  states: {
+    late: number;
+    waitingDocuments: number;
+    inProgress: number;
+    notStarted: number;
+  };
+  /** Every open WAITING_DOCUMENTS piece, late or not. */
+  waitingDocumentsAll: number;
+};
+
 export type ServiceWorkHistoryAction =
   | 'STATUS_CHANGED'
   | 'UPDATED'

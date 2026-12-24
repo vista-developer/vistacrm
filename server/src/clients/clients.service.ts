@@ -16,9 +16,13 @@ import { PermissionModule, type Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { dateOnly } from '../sales-documents/dates';
 import { currencyDecimals } from '../settings/currencies';
-import { clientStatus } from './client-status';
+import { clientStatus, type ClientStatus } from './client-status';
 import type { ListClientsDto } from './dto/list-clients.dto';
-import type { ClientDetail, ClientListItem } from './clients.types';
+import type {
+  ClientDashboardCounts,
+  ClientDetail,
+  ClientListItem,
+} from './clients.types';
 
 const ACCOUNTS = PermissionModule.ACCOUNTS;
 const BILLING = PermissionModule.BILLING;
@@ -130,6 +134,28 @@ export class ClientsService {
       };
     } catch (error) {
       throw this.fail('list', error);
+    }
+  }
+
+  /**
+   * The dashboard's client figures (plan 26): the same `clientWhere` as the
+   * list, split by the list's own status rules, so `active` equals
+   * `/clients?status=ACTIVE` and `settingUp` equals `SETTING_UP`.
+   */
+  async dashboardCounts(user: AuthUser): Promise<ClientDashboardCounts> {
+    try {
+      const base = this.clientWhere(user);
+      const [active, settingUp] = await Promise.all([
+        this.prisma.account.count({
+          where: { AND: [base, this.statusWhere('ACTIVE')] },
+        }),
+        this.prisma.account.count({
+          where: { AND: [base, this.statusWhere('SETTING_UP')] },
+        }),
+      ]);
+      return { active, settingUp };
+    } catch (error) {
+      throw this.fail('dashboardCounts', error);
     }
   }
 
@@ -281,6 +307,13 @@ export class ClientsService {
     };
   }
 
+  /** The one definition of a client status filter, shared by the list and the dashboard. */
+  private statusWhere(status: ClientStatus): Prisma.AccountWhereInput {
+    return status === 'SETTING_UP'
+      ? { status: 'PROSPECT', engagements: { some: {} } }
+      : { status };
+  }
+
   private listWhere(
     user: AuthUser,
     query: ListClientsDto,
@@ -296,11 +329,7 @@ export class ClientsService {
     }
     if (query.statuses && query.statuses.length > 0) {
       and.push({
-        OR: query.statuses.map((status): Prisma.AccountWhereInput =>
-          status === 'SETTING_UP'
-            ? { status: 'PROSPECT', engagements: { some: {} } }
-            : { status },
-        ),
+        OR: query.statuses.map((status) => this.statusWhere(status)),
       });
     }
     if (query.ownerIds && query.ownerIds.length > 0) {

@@ -73,6 +73,21 @@ import {
   mergeDuplicates,
   type LeadCheckPart,
 } from './lead-duplicates';
+import { createdRangeWhere } from './lead-created-range';
+import { rankSources, type SourceRow } from './lead-source-rank';
+import {
+  foldOwnerCounts,
+  ownerRows,
+  type OwnerCounts,
+  type OwnerLeadRow,
+  type OwnerRef,
+} from './lead-by-owner';
+import {
+  funnelCounts,
+  type AlsoCounted,
+  type FunnelCounts,
+  type StatusCounts,
+} from './lead-funnel';
 import { readIntakeAnswers } from './lead-intake';
 import { resolveStatus, statusAfterOutcome } from './lead-status';
 import type {
@@ -80,6 +95,7 @@ import type {
   LeadDuplicateMatch,
   LeadDuplicateReason,
   LeadDuplicates,
+  LeadDashboardCounts,
   LeadListItem,
   LeadStatus,
 } from './leads.types';
@@ -476,6 +492,8 @@ export class LeadsService implements OwnedRecords, RecordAccess {
         ),
       });
     }
+    const created = createdRangeWhere(query, user.company.timezone);
+    if (created !== null) and.push(created);
     if (query.search) and.push(...this.searchClauses(query.search));
 
     const where: Prisma.LeadWhereInput = {
@@ -501,6 +519,226 @@ export class LeadsService implements OwnedRecords, RecordAccess {
       };
     } catch (error) {
       throw this.fail('list', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  /**
+   * The dashboard's lead figures (plan 26): the same scope, archived rule and
+   * where-fragments the list uses (`status=NEW`, the follow-up filter, Added
+   * between), so each count equals the list's `total` for the same filters.
+   * `ownerId` only narrows (My work); it never widens the scope.
+   */
+  async dashboardCounts(
+    user: AuthUser,
+    input: {
+      ownerId?: string;
+      followUps: boolean;
+      added: {
+        thisMonth: { from: string; to: string };
+        lastMonth: { from: string; to: string };
+        /** Last month up to the same day, for a like-for-like comparison. */
+        lastMonthToDate?: { from: string; to: string };
+      } | null;
+    },
+  ): Promise<LeadDashboardCounts> {
+    try {
+      const timeZone = user.company.timezone;
+      // The owner only narrows: it is ANDed with the scope, never replaces it.
+      const base: Prisma.LeadWhereInput = {
+        ...this.scopeWhere(user),
+        archivedAt: null,
+        ...(input.ownerId === undefined
+          ? {}
+          : { AND: [{ ownerId: input.ownerId }] }),
+      };
+      const count = (extra: Prisma.LeadWhereInput): Promise<number> =>
+        this.prisma.lead.count({ where: { AND: [base, extra] } });
+      const now = new Date();
+      const tomorrow = startOfNextDay(now, timeZone);
+      const range = (from: string, to: string): Promise<number> => {
+        const created = createdRangeWhere(
+          { createdFrom: from, createdTo: to },
+          timeZone,
+        );
+        return count(created ?? {});
+      };
+      const [
+        notContacted,
+        followUpLate,
+        followUpToday,
+        thisMonth,
+        lastMonth,
+        lastToDate,
+      ] = await Promise.all([
+        count({ status: 'NEW' }),
+        input.followUps
+          ? count(this.followUpFilter('OVERDUE', now, tomorrow))
+          : Promise.resolve(null),
+        input.followUps
+          ? count(this.followUpFilter('TODAY', now, tomorrow))
+          : Promise.resolve(null),
+        input.added === null
+          ? Promise.resolve(null)
+          : range(input.added.thisMonth.from, input.added.thisMonth.to),
+        input.added === null
+          ? Promise.resolve(null)
+          : range(input.added.lastMonth.from, input.added.lastMonth.to),
+        input.added?.lastMonthToDate === undefined
+          ? Promise.resolve(null)
+          : range(
+              input.added.lastMonthToDate.from,
+              input.added.lastMonthToDate.to,
+            ),
+      ]);
+      return {
+        notContacted,
+        followUpLate,
+        followUpToday,
+        addedThisMonth: thisMonth,
+        addedLastMonth: lastMonth,
+        addedLastMonthToDate: lastToDate,
+      };
+    } catch (error) {
+      throw this.fail('dashboardCounts', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  /**
+   * Leads received per owner (plan 26 A2.10): the cohort of `funnel` (reader's
+   * scope, not archived, `added=from..to` in company time), counted by owner
+   * and current status. The rows are the owners in the reader's scope. Names
+   * only. The caller decides who may see it (Team or Company reach).
+   */
+  async countByOwner(
+    user: AuthUser,
+    window: { from: string; to: string },
+  ): Promise<{ rows: OwnerLeadRow[]; totals: OwnerCounts }> {
+    try {
+      const created = createdRangeWhere(
+        { createdFrom: window.from, createdTo: window.to },
+        user.company.timezone,
+      );
+      const groups = await this.prisma.lead.groupBy({
+        by: ['ownerId', 'status'],
+        where: {
+          AND: [this.scopeWhere(user), { archivedAt: null }, created ?? {}],
+        },
+        _count: { _all: true },
+      });
+      const counts = foldOwnerCounts(
+        groups.map((group) => ({
+          ownerId: group.ownerId,
+          status: group.status,
+          count: group._count._all,
+        })),
+      );
+      const people =
+        counts.size === 0
+          ? []
+          : await this.prisma.user.findMany({
+              where: {
+                companyId: user.companyId,
+                id: { in: [...counts.keys()] },
+              },
+              select: { id: true, name: true, isActive: true },
+            });
+      const owners = new Map<string, OwnerRef>(
+        people.map((person) => [
+          person.id,
+          { id: person.id, name: person.name, active: person.isActive },
+        ]),
+      );
+      return ownerRows(counts, owners);
+    } catch (error) {
+      throw this.fail('countByOwner', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  /**
+   * Where leads came from (plan 26 A2.11): the funnel's cohort (reader's
+   * scope, not archived, `added=from..to` in company time) counted by source.
+   */
+  async countBySource(
+    user: AuthUser,
+    window: { from: string; to: string },
+  ): Promise<{ rows: SourceRow[]; others: number; total: number }> {
+    try {
+      const created = createdRangeWhere(
+        { createdFrom: window.from, createdTo: window.to },
+        user.company.timezone,
+      );
+      const groups = await this.prisma.lead.groupBy({
+        by: ['sourceId'],
+        where: {
+          AND: [this.scopeWhere(user), { archivedAt: null }, created ?? {}],
+        },
+        _count: { _all: true },
+      });
+      const ids = groups.flatMap((group) =>
+        group.sourceId === null ? [] : [group.sourceId],
+      );
+      const named =
+        ids.length === 0
+          ? []
+          : await this.prisma.leadSource.findMany({
+              where: { companyId: user.companyId, id: { in: ids } },
+              select: { id: true, name: true },
+            });
+      return rankSources(
+        groups.map((group) => ({
+          sourceId: group.sourceId,
+          count: group._count._all,
+        })),
+        new Map(named.map((source) => [source.id, source.name])),
+      );
+    } catch (error) {
+      throw this.fail('countBySource', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  /**
+   * The lead funnel of the dashboard (plan 26 A2): leads added from `from` to
+   * `to` (company dates, both included) in the reader's scope and not
+   * archived, and how far each has got today. The cohort is the list's own
+   * `added=from..to` filter. The Won step is read only with DEALS view and
+   * counts converted leads whose deal matches `DealsService.wonWhere`; without
+   * it `won` is null, never zero.
+   */
+  async funnel(
+    user: AuthUser,
+    window: { from: string; to: string },
+  ): Promise<{ funnel: FunnelCounts; alsoCounted: AlsoCounted }> {
+    try {
+      const created = createdRangeWhere(
+        { createdFrom: window.from, createdTo: window.to },
+        user.company.timezone,
+      );
+      const cohort: Prisma.LeadWhereInput = {
+        AND: [this.scopeWhere(user), { archivedAt: null }, created ?? {}],
+      };
+      const [groups, won] = await Promise.all([
+        this.prisma.lead.groupBy({
+          by: ['status'],
+          where: cohort,
+          _count: { _all: true },
+        }),
+        hasPermission(user, 'DEALS', 'view')
+          ? this.prisma.lead.count({
+              where: {
+                AND: [
+                  cohort,
+                  { status: 'CONVERTED' },
+                  { convertedDeal: { is: this.deals.wonWhere(user) } },
+                ],
+              },
+            })
+          : Promise.resolve(null),
+      ]);
+      const statuses: StatusCounts = {};
+      for (const group of groups) statuses[group.status] = group._count._all;
+      return funnelCounts(statuses, won);
+    } catch (error) {
+      throw this.fail('funnel', error, MSG_LOAD_FAILED);
     }
   }
 

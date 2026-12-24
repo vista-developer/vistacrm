@@ -89,3 +89,18 @@ export type LeadDuplicates = {
   /** One total over the checks that ran: no type, name, owner or reason. */
   hiddenCount: number;
 };
+
+/** What the dashboard reads of the leads list (plan 26); each is the list's `total` for its filters. */
+export type LeadDashboardCounts = {
+  /** `status=NEW`. */
+  notContacted: number;
+  /** `followup=OVERDUE`; null when not asked for. */
+  followUpLate: number | null;
+  /** `followup=TODAY`; null when not asked for. */
+  followUpToday: number | null;
+  /** `added=<monthStart>..<today>`; null when not asked for. */
+  addedThisMonth: number | null;
+  addedLastMonth: number | null;
+  /** `added=<lastMonthStart>..<lastMonthSameDay>`; null when not asked for. */
+  addedLastMonthToDate: number | null;
+};

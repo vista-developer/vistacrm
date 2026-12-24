@@ -34,6 +34,7 @@ import {
   QUOTATION_NUMBER_MAX,
   QUOTATION_PDF_MAX_BYTES,
   QUOTATION_SENT_TO_MAX,
+  DASHBOARD_SOON_DAYS,
 } from '../common/constants';
 import { hasCode, isDeadlock, p2002Targets } from '../common/db-helpers';
 import {
@@ -150,6 +151,7 @@ import {
 import type {
   DealQuotations,
   QuotationDealRef,
+  QuotationDashboardCounts,
   QuotationDetail,
   QuotationLine,
   QuotationListItem,
@@ -194,6 +196,20 @@ const MODULE = PermissionModule.QUOTATIONS;
 const DEALS = PermissionModule.DEALS;
 
 type Recipient = { id: string; name: string };
+
+/** SENT with a valid-until date from today to today plus `days`: the list's `expiringWithinDays`. */
+function expiringWhere(
+  today: string,
+  days: number,
+): Prisma.QuotationWhereInput {
+  return {
+    status: 'SENT',
+    validUntil: {
+      gte: toDate(today),
+      lte: toDate(addLocalDays(today, days)),
+    },
+  };
+}
 
 function formatVersion(number: string, version: number): string {
   return `${number} v${version}`;
@@ -369,13 +385,7 @@ export class QuotationsService implements OnModuleInit {
       }
       if (query.versions === 'LATEST') and.push({ revisedTo: null });
       if (query.expiringWithinDays !== undefined) {
-        and.push({
-          status: 'SENT',
-          validUntil: {
-            gte: toDate(today),
-            lte: toDate(addLocalDays(today, query.expiringWithinDays)),
-          },
-        });
+        and.push(expiringWhere(today, query.expiringWithinDays));
       }
       const where: Prisma.QuotationWhereInput = { AND: and };
       const [total, rows] = await Promise.all([
@@ -396,6 +406,40 @@ export class QuotationsService implements OnModuleInit {
       };
     } catch (error) {
       throw this.fail('list', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  /**
+   * The dashboard's quotation figures (plan 26): latest versions only, as the
+   * list shows them by default, in QUOTATIONS scope. `dealOwnerId` only narrows
+   * (My work). `awaitingAnswer` equals the list's total for `status=SENT`,
+   * `expiring` for `expiring=7`.
+   */
+  async dashboardCounts(
+    user: AuthUser,
+    input: { dealOwnerId?: string; today: string },
+  ): Promise<QuotationDashboardCounts> {
+    try {
+      const base: Prisma.QuotationWhereInput[] = [
+        this.scopeWhere(user),
+        { revisedTo: null },
+        ...(input.dealOwnerId === undefined
+          ? []
+          : [{ deal: { ownerId: input.dealOwnerId } }]),
+      ];
+      const [awaitingAnswer, expiringNext7Days] = await Promise.all([
+        this.prisma.quotation.count({
+          where: { AND: [...base, { status: 'SENT' }] },
+        }),
+        this.prisma.quotation.count({
+          where: {
+            AND: [...base, expiringWhere(input.today, DASHBOARD_SOON_DAYS)],
+          },
+        }),
+      ]);
+      return { awaitingAnswer, expiringNext7Days };
+    } catch (error) {
+      throw this.fail('dashboardCounts', error, MSG_LOAD_FAILED);
     }
   }
 

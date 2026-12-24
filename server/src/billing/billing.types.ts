@@ -46,7 +46,32 @@ export type ReceivablesSummary = {
     overdue: string;
     dueNext30Days: string;
     periods: number;
+    /** Open periods whose due date is before company today (plan 26 A2). */
+    latePeriods: number;
   }[];
+};
+
+/** Money received in one currency (plan 26 A2.4.3). Strings, never added across currencies. */
+export type MoneyCount = {
+  currency: string;
+  amount: string;
+  payments: number;
+};
+
+/** One row of `GET /payments`: a live, non-test payment in the reader's scope. */
+export type PaymentListRow = {
+  id: string;
+  paidOn: string;
+  amount: string;
+  currency: string;
+  method: PaymentMethod;
+  source: PaymentSource;
+  client: { id: string; name: string | null };
+  deal: { id: string; title: string; owner: { id: string; name: string } };
+  /** Null while waiting for the setup. */
+  billingCycleId: string | null;
+  /** Only with PROFORMAS view over the deal. */
+  proforma: { id: string; number: string } | null;
 };
 
 export type PersonRef = { id: string; name: string };

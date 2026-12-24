@@ -16,6 +16,8 @@ describe('route permissions of feature 22', () => {
     ['summary', 'view'],
     ['get', 'view'],
     ['record', 'create'],
+    ['receivedList', 'view'],
+    ['receivedSummary', 'view'],
     ['waiting', 'view'],
     ['proof', 'view'],
     ['voidPayment', 'delete'],
@@ -32,10 +34,10 @@ describe('route permissions of feature 22', () => {
     });
   });
 
-  it('has exactly these 13 handlers', () => {
+  it('has exactly these 15 handlers', () => {
     const names = Object.getOwnPropertyNames(
       BillingController.prototype,
     ).filter((name) => name !== 'constructor');
-    expect(names).toHaveLength(13);
+    expect(names).toHaveLength(15);
   });
 });

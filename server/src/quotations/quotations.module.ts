@@ -65,7 +65,7 @@ import { QuotationsService } from './quotations.service';
     UsersModule,
     NotificationsModule,
   ],
-  exports: [QuotationSourceService],
+  exports: [QuotationSourceService, QuotationsService],
   controllers: [QuotationsController, PublicQuotationController],
   providers: [
     QuotationsService,

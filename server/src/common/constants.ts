@@ -472,3 +472,35 @@ export const ASSIGNEE_MODULES = [
 export type AssigneeModule = (typeof ASSIGNEE_MODULES)[number];
 /** Most old-frequency periods a frequency change makes to close the gap before its start date. */
 export const SERVICE_GAP_CYCLES_MAX = 120;
+
+/** Dashboard (plan 26): "soon" means today and the next this many days. */
+export const DASHBOARD_SOON_DAYS = 7;
+
+/** Dashboard (plan 26 A2): rows in each short list. */
+export const DASHBOARD_ROWS = 5;
+/** Dashboard (plan 26 A2): months in the money chart, this month included. */
+export const DASHBOARD_MONEY_MONTHS = 12;
+/** Dashboard (plan 26 A2): the funnel's fixed periods. */
+export const DASHBOARD_FUNNEL_PERIODS = [
+  'THIS_MONTH',
+  'LAST_MONTH',
+  'LAST_3_MONTHS',
+] as const;
+export type DashboardFunnelPeriod = (typeof DASHBOARD_FUNNEL_PERIODS)[number];
+
+/** Dashboard (plan 26 A2.10): periods of the leads-by-staff table. */
+export const DASHBOARD_LEADS_BY_OWNER_PERIODS = [
+  'TODAY',
+  'THIS_MONTH',
+  'LAST_MONTH',
+] as const;
+export type DashboardLeadsByOwnerPeriod =
+  (typeof DASHBOARD_LEADS_BY_OWNER_PERIODS)[number];
+
+/** Dashboard (plan 26 A2.11): periods of the money rankings. */
+export const DASHBOARD_RANK_PERIODS = ['THIS_QUARTER', 'THIS_YEAR'] as const;
+export type DashboardRankPeriod = (typeof DASHBOARD_RANK_PERIODS)[number];
+/** Dashboard (plan 26 A2.11): most rows in a ranking. */
+export const DASHBOARD_RANK_ROWS = 10;
+/** Dashboard (plan 26 A2.11): most staff rows in the follow-ups table. */
+export const DASHBOARD_STAFF_ROWS = 50;

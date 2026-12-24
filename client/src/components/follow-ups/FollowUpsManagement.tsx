@@ -170,7 +170,7 @@ export function FollowUpsManagement() {
       tags: [],
     })),
   });
-  const clearFilters = () => setParams({ view: null, sort: null, type: null, assignee: null });
+  const clearFilters = () => setParams({ view: null, sort: null, type: null, assignee: null, due: null });
   // Besides the view, which has its own empty text.
   const filtered = Boolean(
     urlSearch || filters.types.length > 0 || filters.assignees.length > 0,
@@ -283,7 +283,7 @@ export function FollowUpsManagement() {
                   variant="secondary"
                   onClick={() => {
                     setSearchText("");
-                    setParams({ q: null, type: null, assignee: null });
+                    setParams({ q: null, type: null, assignee: null, due: null });
                   }}
                 >
                   Clear filters

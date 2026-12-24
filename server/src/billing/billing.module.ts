@@ -74,6 +74,11 @@ import { TaxInvoicesService } from './tax-invoices.service';
     PeriodProformaFeedService,
     TaxInvoicesService,
   ],
-  exports: [EngagementsService, BillingCyclesService],
+  exports: [
+    EngagementsService,
+    BillingCyclesService,
+    PaymentsService,
+    TaxInvoicesService,
+  ],
 })
 export class BillingModule {}

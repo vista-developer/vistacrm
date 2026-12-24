@@ -23,6 +23,10 @@ import {
   type ReassignEntity,
 } from '../../common/constants';
 import {
+  FOLLOW_UP_DUE_FILTERS,
+  type FollowUpDue,
+} from '../follow-up-due-filter';
+import {
   collapseToNull,
   emptyToNull,
   MAX_LIST_FILTER_ITEMS,
@@ -76,6 +80,11 @@ export class ListFollowUpsDto {
   @IsOptional()
   @IsIn(FOLLOW_UP_VIEWS)
   view: FollowUpView = 'DUE';
+
+  /** Decides the rows when given (open and late, today or all open); `view` is then not used. */
+  @IsOptional()
+  @IsIn(FOLLOW_UP_DUE_FILTERS, { message: 'Choose a valid due filter' })
+  due?: FollowUpDue;
 
   @IsOptional()
   @Transform(toList)

@@ -12,7 +12,7 @@ import {
 } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service';
 import { hasPermission } from '../common/authorization/has-permission';
-import { ownerScope } from '../common/authorization/owner-scope';
+import { isInScope, ownerScope } from '../common/authorization/owner-scope';
 import { companyDay } from '../common/company-time';
 import {
   BILLING_FILE_MAX_BYTES,
@@ -53,6 +53,8 @@ import { StoredContentRegistry } from '../storage/stored-content.registry';
 import { BillingCyclesService } from './billing-cycles.service';
 import type {
   BillingCycleDetail,
+  MoneyCount,
+  PaymentListRow,
   PaymentProofDownload,
   WaitingPayment,
 } from './billing.types';
@@ -60,6 +62,13 @@ import { CycleGeneratorService } from './cycle-generator.service';
 import { fitProblem, outstandingOf } from './cycle-rules';
 import type { AttachPaymentDto } from './dto/attach-payment.dto';
 import type { ListWaitingPaymentsDto } from './dto/list-billing-cycles.dto';
+import type {
+  ListPaymentsDto,
+  PaymentFiltersDto,
+} from './dto/list-payments.dto';
+import { fixed } from './engagement-views';
+import type { DayMoney } from './money-received';
+import type { DealFacts, DealMoney } from './money-ranking';
 import type { RecordPaymentDto } from './dto/record-payment.dto';
 import type { VoidDto } from './dto/void.dto';
 import { PaymentLedgerService } from './payment-ledger.service';
@@ -90,6 +99,7 @@ const MSG_NO_PROOF = 'This payment has no proof file';
 const MSG_BUSY = 'This is being changed right now. Try again';
 const MSG_GONE = 'The file could not be found';
 const MSG_LOAD_FAILED = 'Failed to load payments';
+const MSG_PAYMENTS_FAILED = 'The payments could not be loaded';
 const MSG_SAVE_FAILED = 'Failed to save the payment';
 const MSG_NOT_SAVED = 'The file could not be saved';
 
@@ -420,11 +430,7 @@ export class PaymentsService implements OnModuleInit {
         limit: query.limit,
       };
       if (!hasPermission(user, DEALS, 'view')) return empty;
-      const where: Prisma.PaymentWhereInput = {
-        ...this.scopeWhere(user),
-        billingCycleId: null,
-        voidedAt: null,
-      };
+      const where = this.waitingWhere(user);
       const total = await this.prisma.payment.count({ where });
       const rows = await this.prisma.payment.findMany({
         where,
@@ -494,6 +500,313 @@ export class PaymentsService implements OnModuleInit {
       };
     } catch (error) {
       throw this.fail('waiting', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  /** Live payments that wait for a period; the one definition the list and the dashboard count share. */
+  private waitingWhere(user: AuthUser): Prisma.PaymentWhereInput {
+    return {
+      ...this.scopeWhere(user),
+      billingCycleId: null,
+      voidedAt: null,
+    };
+  }
+
+  /** How many payments wait for a period, in the reader's scope (the waiting list's total). */
+  async waitingCount(user: AuthUser): Promise<number> {
+    try {
+      if (!this.canReadMoney(user)) return 0;
+      return await this.prisma.payment.count({
+        where: this.waitingWhere(user),
+      });
+    } catch (error) {
+      throw this.fail('waitingCount', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  // --- money received (plan 26 A2) ----------------------------------------------
+
+  /** Billing and Deals View, as every read of billing money. */
+  private canReadMoney(user: AuthUser): boolean {
+    return (
+      hasPermission(user, BILLING, 'view') && hasPermission(user, DEALS, 'view')
+    );
+  }
+
+  /**
+   * The one definition of money received: live, not a test payment, in the
+   * reader's scope, paid on or before company today. The list, the summary, the
+   * dashboard card and the chart all use this, so they cannot disagree.
+   * `ownerIds` and `currencies` are ANDed on top and can only narrow.
+   */
+  private receivedWhere(
+    user: AuthUser,
+    filters: {
+      paidFrom?: string | undefined;
+      paidTo?: string | undefined;
+      currencies?: string[] | undefined;
+      ownerIds?: string[] | undefined;
+      accountIds?: string[] | undefined;
+    },
+    today: string,
+    testMode: boolean,
+  ): Prisma.PaymentWhereInput {
+    const and: Prisma.PaymentWhereInput[] = [
+      this.scopeWhere(user),
+      { voidedAt: null, testMode },
+      {
+        paidOn: {
+          ...(filters.paidFrom === undefined
+            ? {}
+            : { gte: toDate(filters.paidFrom) }),
+          lte: toDate(
+            filters.paidTo !== undefined && filters.paidTo < today
+              ? filters.paidTo
+              : today,
+          ),
+        },
+      },
+    ];
+    if (filters.currencies !== undefined && filters.currencies.length > 0) {
+      and.push({ currency: { in: filters.currencies } });
+    }
+    if (filters.ownerIds !== undefined && filters.ownerIds.length > 0) {
+      and.push({ deal: { is: { ownerId: { in: filters.ownerIds } } } });
+    }
+    if (filters.accountIds !== undefined && filters.accountIds.length > 0) {
+      and.push({ deal: { is: { accountId: { in: filters.accountIds } } } });
+    }
+    return { AND: and };
+  }
+
+  /** Money received per currency (`GET /payments/summary`). */
+  async receivedSummary(
+    user: AuthUser,
+    filters: PaymentFiltersDto,
+  ): Promise<MoneyCount[]> {
+    try {
+      if (!this.canReadMoney(user)) return [];
+      const today = companyDay(new Date(), user.company.timezone);
+      const groups = await this.prisma.payment.groupBy({
+        by: ['currency'],
+        where: this.receivedWhere(user, filters, today, false),
+        _sum: { amount: true },
+        _count: { _all: true },
+      });
+      return groups
+        .map((group) => ({
+          currency: group.currency,
+          amount: fixed(
+            group._sum.amount ?? new Prisma.Decimal(0),
+            group.currency,
+          ),
+          payments: group._count._all,
+        }))
+        .sort((a, b) => a.currency.localeCompare(b.currency));
+    } catch (error) {
+      throw this.fail('summary', error, MSG_PAYMENTS_FAILED);
+    }
+  }
+
+  /** The same money by day and currency; callers roll it up by the stored date string. */
+  async receivedByDay(
+    user: AuthUser,
+    range: { from: string; to: string },
+  ): Promise<DayMoney[]> {
+    try {
+      if (!this.canReadMoney(user)) return [];
+      const today = companyDay(new Date(), user.company.timezone);
+      const groups = await this.prisma.payment.groupBy({
+        by: ['paidOn', 'currency'],
+        where: this.receivedWhere(
+          user,
+          { paidFrom: range.from, paidTo: range.to },
+          today,
+          false,
+        ),
+        _sum: { amount: true },
+        _count: { _all: true },
+      });
+      return groups.map((group) => ({
+        day: dateOnly(group.paidOn),
+        currency: group.currency,
+        amount: group._sum.amount ?? new Prisma.Decimal(0),
+        payments: group._count._all,
+      }));
+    } catch (error) {
+      throw this.fail('receivedByDay', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  /**
+   * Money received per deal and currency in each window (plan 26 A2.11), with
+   * the client and owner of every deal found. The same `receivedWhere` as the
+   * list, so a ranking row equals the list's total for its company or owner,
+   * paid range and currency. The caller folds deals into clients or staff.
+   */
+  async receivedByDeal(
+    user: AuthUser,
+    windows: readonly { from: string; to: string }[],
+  ): Promise<{ windows: DealMoney[][]; deals: Map<string, DealFacts> }> {
+    try {
+      if (!this.canReadMoney(user)) {
+        return { windows: windows.map(() => []), deals: new Map() };
+      }
+      const today = companyDay(new Date(), user.company.timezone);
+      const grouped = await Promise.all(
+        windows.map((window) =>
+          this.prisma.payment.groupBy({
+            by: ['dealId', 'currency'],
+            where: this.receivedWhere(
+              user,
+              { paidFrom: window.from, paidTo: window.to },
+              today,
+              false,
+            ),
+            _sum: { amount: true },
+            _count: { _all: true },
+          }),
+        ),
+      );
+      const dealIds = [
+        ...new Set(grouped.flatMap((rows) => rows.map((row) => row.dealId))),
+      ];
+      const found =
+        dealIds.length === 0
+          ? []
+          : await this.prisma.deal.findMany({
+              where: { companyId: user.companyId, id: { in: dealIds } },
+              select: {
+                id: true,
+                account: { select: { id: true, name: true } },
+                owner: { select: { id: true, name: true, isActive: true } },
+              },
+            });
+      return {
+        windows: grouped.map((rows) =>
+          rows.map((row) => ({
+            dealId: row.dealId,
+            currency: row.currency,
+            amount: row._sum.amount ?? new Prisma.Decimal(0),
+            payments: row._count._all,
+          })),
+        ),
+        deals: new Map(
+          found.map((deal) => [
+            deal.id,
+            {
+              account: { id: deal.account.id, name: deal.account.name },
+              owner: {
+                id: deal.owner.id,
+                name: deal.owner.name,
+                active: deal.owner.isActive,
+              },
+            },
+          ]),
+        ),
+      };
+    } catch (error) {
+      throw this.fail('receivedByDeal', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  /** Test payments the money figures leave out, in the same scope and window (a count only). */
+  async testCount(
+    user: AuthUser,
+    range: { from: string; to: string },
+  ): Promise<number> {
+    try {
+      if (!this.canReadMoney(user)) return 0;
+      const today = companyDay(new Date(), user.company.timezone);
+      return await this.prisma.payment.count({
+        where: this.receivedWhere(
+          user,
+          { paidFrom: range.from, paidTo: range.to },
+          today,
+          true,
+        ),
+      });
+    } catch (error) {
+      throw this.fail('testCount', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  /** `GET /payments`: the payments behind the money received figures. */
+  async list(
+    user: AuthUser,
+    query: ListPaymentsDto,
+  ): Promise<Paginated<PaymentListRow>> {
+    try {
+      const empty = {
+        items: [],
+        total: 0,
+        page: query.page,
+        limit: query.limit,
+      };
+      if (!this.canReadMoney(user)) return empty;
+      const today = companyDay(new Date(), user.company.timezone);
+      const where = this.receivedWhere(user, query, today, false);
+      const total = await this.prisma.payment.count({ where });
+      const skip = (query.page - 1) * query.limit;
+      if (skip >= total) return { ...empty, total };
+      const rows = await this.prisma.payment.findMany({
+        where,
+        orderBy: [{ paidOn: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
+        skip,
+        take: query.limit,
+        select: {
+          id: true,
+          paidOn: true,
+          amount: true,
+          currency: true,
+          method: true,
+          source: true,
+          billingCycleId: true,
+          proforma: { select: { id: true, number: true } },
+          deal: {
+            select: {
+              id: true,
+              title: true,
+              ownerId: true,
+              owner: { select: { id: true, name: true } },
+              account: { select: { id: true, name: true } },
+            },
+          },
+        },
+      });
+      const canSeeProformas = hasPermission(
+        user,
+        PermissionModule.PROFORMAS,
+        'view',
+      );
+      return {
+        items: rows.map((row) => ({
+          id: row.id,
+          paidOn: dateOnly(row.paidOn),
+          amount: fixed(row.amount, row.currency),
+          currency: row.currency,
+          method: row.method,
+          source: row.source,
+          client: { id: row.deal.account.id, name: row.deal.account.name },
+          deal: {
+            id: row.deal.id,
+            title: row.deal.title,
+            owner: { id: row.deal.owner.id, name: row.deal.owner.name },
+          },
+          billingCycleId: row.billingCycleId,
+          proforma:
+            row.proforma !== null &&
+            canSeeProformas &&
+            isInScope(user, PermissionModule.PROFORMAS, row.deal.ownerId)
+              ? { id: row.proforma.id, number: row.proforma.number }
+              : null,
+        })),
+        total,
+        page: query.page,
+        limit: query.limit,
+      };
+    } catch (error) {
+      throw this.fail('list', error, MSG_PAYMENTS_FAILED);
     }
   }
 

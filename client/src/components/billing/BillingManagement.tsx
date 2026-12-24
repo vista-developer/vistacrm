@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Collapsible } from "@/components/ui/collapsible";
@@ -184,6 +185,16 @@ export function BillingManagement() {
               void summary.refetch();
             }}
             isRefreshing={isFetching}
+            actions={
+              <Button
+                variant="outline"
+                className="max-md:h-11"
+                nativeButton={false}
+                render={<Link href="/billing/payments" />}
+              >
+                Payments received
+              </Button>
+            }
           >
             <FilterPanelTrigger activeCount={countBillingFilters(filterValues)} />
           </ListToolbar>

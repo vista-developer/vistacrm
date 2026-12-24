@@ -236,6 +236,7 @@ Before installing anything: does shadcn/ui, NestJS or Next.js already cover it? 
 - `react-phone-input-2` (phone field with searchable country list, client only, themed with our tokens; developer decision, 2026-12-15)
 - `react-day-picker` (the shadcn `Calendar`, used through our `DatePicker`; developer decision, 2026-12-17)
 - `recharts`, `date-fns`, `zod` with `react-hook-form` and `@hookform/resolvers`
+- Bklit charts (the `@bklit` shadcn registry, `https://ui.bklit.com/r/{name}.json`): its source lives in `client/src/components/charts/`, and its packages are `motion`, `@visx/group`, `@visx/responsive`, `@visx/shape` and `@number-flow/react`. Used for the dashboard's animated ring and funnel charts, as in the developer's vistamanage app (developer decision, 2026-12-24, feature 26)
 - `@dnd-kit/core`, `@dnd-kit/sortable` (Deals kanban, sortable settings lists)
 - `socket.io-client`
 

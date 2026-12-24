@@ -502,6 +502,55 @@ export function dueRange(filter: DueFilter, today: string): DueRange {
   }
 }
 
+// --- the dashboard ring (plan 26 A2) ----------------------------------------------
+
+/** Open work counted by status. */
+export type StatusCounts = Partial<Record<ServiceCycleStatus, number>>;
+
+/** Open work split four ways; the four numbers add up to the open total. */
+export type RingStates = {
+  /** Any open status, due before today. */
+  late: number;
+  /** WAITING_DOCUMENTS, not late. */
+  waitingDocuments: number;
+  /** IN_PROGRESS or IN_REVIEW, not late. */
+  inProgress: number;
+  /** NOT_STARTED, not late. */
+  notStarted: number;
+};
+
+/**
+ * The ring's four states from two counts of open work by status: the work due
+ * before today, and the work due today or later. `late` is every open status
+ * in the first count (the Services list's `due=OVERDUE`); the other three are
+ * the second count by status (the list's status filter with `due=NEXT_30_DAYS,LATER`).
+ * `waitingDocumentsAll` is the list's status filter alone. Closed statuses
+ * (Done, Skipped) are never counted.
+ */
+export function ringStates(
+  lateByStatus: StatusCounts,
+  notLateByStatus: StatusCounts,
+): { states: RingStates; waitingDocumentsAll: number } {
+  const of = (counts: StatusCounts, status: ServiceCycleStatus): number =>
+    isOpenStatus(status) ? (counts[status] ?? 0) : 0;
+  const late = OPEN_CYCLE_STATUSES.reduce(
+    (sum, status) => sum + of(lateByStatus, status),
+    0,
+  );
+  return {
+    states: {
+      late,
+      waitingDocuments: of(notLateByStatus, 'WAITING_DOCUMENTS'),
+      inProgress:
+        of(notLateByStatus, 'IN_PROGRESS') + of(notLateByStatus, 'IN_REVIEW'),
+      notStarted: of(notLateByStatus, 'NOT_STARTED'),
+    },
+    waitingDocumentsAll:
+      of(lateByStatus, 'WAITING_DOCUMENTS') +
+      of(notLateByStatus, 'WAITING_DOCUMENTS'),
+  };
+}
+
 // --- end and resume --------------------------------------------------------------
 
 /** 400 text when an end date is out of range, else null (5.8, 4.4). */

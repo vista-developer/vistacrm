@@ -39,6 +39,7 @@ import type {
   ServiceWorkHistory,
   ServiceWorkHistoryEntry,
   ServiceWorkSummary,
+  ServiceWorkStates,
   Paginated,
   PersonRef,
 } from './client-services.types';
@@ -59,6 +60,8 @@ import {
   moveProblem,
   movePatch,
   OPEN_CYCLE_STATUSES,
+  ringStates,
+  type StatusCounts,
 } from './service-cycle-rules';
 import {
   bump,
@@ -201,6 +204,7 @@ export class ServiceCyclesService {
   async summary(
     user: AuthUser,
     query: ServiceWorkFiltersDto,
+    options: { withUnassigned?: boolean } = {},
   ): Promise<ServiceWorkSummary> {
     try {
       const today = companyDay(new Date(), user.company.timezone);
@@ -225,7 +229,9 @@ export class ServiceCyclesService {
           },
         }),
         this.prisma.serviceCycle.count({ where: open }),
-        this.countUnassigned(user),
+        options.withUnassigned === false
+          ? Promise.resolve(null)
+          : this.countUnassigned(user),
       ]);
       return {
         overdue,
@@ -235,6 +241,43 @@ export class ServiceCyclesService {
       };
     } catch (error) {
       throw this.fail('summary', error, MSG_LOAD_FAILED);
+    }
+  }
+
+  /**
+   * Open work split for the dashboard's ring (plan 26 A2): two counts by
+   * status over the summary's own where (company, scope, filters, open
+   * statuses), one for work due before today and one for work due today or
+   * later. `states.late` equals `summary().overdue` for the same filters.
+   */
+  async stateCounts(
+    user: AuthUser,
+    query: ServiceWorkFiltersDto,
+  ): Promise<ServiceWorkStates> {
+    try {
+      const today = companyDay(new Date(), user.company.timezone);
+      const open = this.whereOf(user, { ...query, due: undefined }, today, {
+        statuses: [...OPEN_CYCLE_STATUSES],
+      });
+      const byStatus = async (
+        dueDate: Prisma.DateTimeFilter,
+      ): Promise<StatusCounts> => {
+        const groups = await this.prisma.serviceCycle.groupBy({
+          by: ['status'],
+          where: { AND: [open, { dueDate }] },
+          _count: { _all: true },
+        });
+        const counts: StatusCounts = {};
+        for (const group of groups) counts[group.status] = group._count._all;
+        return counts;
+      };
+      const [late, notLate] = await Promise.all([
+        byStatus(this.dateFilter(dueRange('OVERDUE', today))),
+        byStatus({ gte: toDate(today) }),
+      ]);
+      return ringStates(late, notLate);
+    } catch (error) {
+      throw this.fail('stateCounts', error, MSG_LOAD_FAILED);
     }
   }
 
