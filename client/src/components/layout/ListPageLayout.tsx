@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
  * Full-bleed list page: fills the area under `AppHeader` on `bg-card`, edge to edge.
  * It cancels `AppShell`'s main padding with its own negative margins (`MAIN_PADDING_INVERSE`), so it
  * never depends on, or changes, another page. From `md` up the layout is the viewport height
- * minus the h-14 header and the page does not scroll: `toolbar` and `footer` stay put and only
+ * minus the h-14 header, the shell panel's 1 rem of outer margin and its 1 px top and bottom border (2 px), and the page does not scroll: `toolbar` and `footer` stay put and only
  * the body scrolls (its scroller needs `min-h-0 flex-1`). Below `md` the page scrolls normally,
  * with room for the fixed bottom nav. Slots draw their own single `border-border/60` line.
  * `stickyToolbar` (default off) pins the toolbar slot under the header below `md`, so a
@@ -27,7 +27,7 @@ export function ListPageLayout({
     <div
       className={cn(
         MAIN_PADDING_INVERSE,
-        "flex flex-1 flex-col bg-card text-card-foreground max-md:pb-24 md:h-[calc(100svh-3.5rem)] md:flex-none md:overflow-hidden",
+        "flex flex-1 flex-col bg-card text-card-foreground max-md:pb-24 md:h-[calc(100svh-4.5rem-2px)] md:flex-none md:overflow-hidden",
       )}
     >
       {toolbar ? (

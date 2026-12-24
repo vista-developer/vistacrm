@@ -58,8 +58,8 @@ export function AppSidebar() {
   const sections = toSections(visibleNavItems(me));
 
   return (
-    <Sidebar collapsible="icon">
-      <SidebarHeader>
+    <Sidebar collapsible="icon" variant="inset">
+      <SidebarHeader className="px-1">
         <div className="flex items-center gap-3 px-1 py-1 group-data-[collapsible=icon]:px-0">
           <BrandMark />
           <div className="grid min-w-0 flex-1 leading-tight group-data-[collapsible=icon]:hidden">
@@ -75,7 +75,7 @@ export function AppSidebar() {
       <SidebarContent>
         <nav aria-label="Main">
           {sections.map((section) => (
-            <SidebarGroup key={section.key}>
+            <SidebarGroup key={section.key} className="px-1">
               {section.label ? (
                 <SidebarGroupLabel className="px-3.5">{section.label}</SidebarGroupLabel>
               ) : null}
