@@ -4493,36 +4493,36 @@ Last updated: 2026-12-23
 ### DashboardStatCard
 
 Files: `client/src/components/dashboard/DashboardStatCard.tsx` (takes a `StatCardSpec` from `client/src/lib/dashboard.ts`)
-Last updated: 2026-12-23
+Last updated: 2026-12-24
 
 | Property | Class / primitive |
 | --- | --- |
-| Background / border / radius | Whole card is a link: `rounded-2xl bg-card p-5 ring-1 ring-foreground/5`, no border; `min-h-11` |
-| Primary text | Count `text-2xl font-semibold tabular-nums`, or `MoneyLines` (large, two lines at most) |
-| Secondary text | Label `text-sm text-muted-foreground`; detail lines `text-xs text-muted-foreground` |
-| Spacing | `gap-4` between icon chip and text; `gap-1` inside the text column |
+| Background / border / radius | `rounded-2xl bg-card p-4 ring-1 ring-foreground/5`, no border; `h-full min-h-20` so a row is one height |
+| Primary text | Figure `text-xl font-semibold tabular-nums`; money through `MoneyValue` (first currency on one line, "+N more" as text) |
+| Secondary text | Label `text-[11px] font-semibold tracking-wide uppercase text-muted-foreground`; caption `text-xs text-muted-foreground` on the figure's line, on the right |
+| Spacing | `gap-3` between the icon chip (`size-10 rounded-xl`) and the text column |
 | Interactive states | Opens the list with the same filters; hover `bg-muted/50`; focus ring `ring-3 ring-ring/50` |
 | Feedback | Late count in `LATE_TEXT_CLASS` with the alert icon and the word "late" in its detail line; up and down arrows always come with words and are never coloured good or bad |
 | Accent | Icon chip `size-10 rounded-xl bg-primary/10 text-primary`; late chip `bg-destructive/10 text-destructive` |
 
-**Pattern notes:** Use for each headline figure from `statCardsFor`. Red is used only for late figures. Do not add a second late colour (use `LATE_TEXT_CLASS`). Money figures go through `MoneyLines`, so currencies are never added together.
+**Pattern notes:** Use for each headline figure from `statCardsFor`. Compact since 2026-12-24 (A2.10 spec: about 80 px high, icon chip left, label above the figure, caption on the right; four in a row on desktop, two on tablets, one on phones). A caption with its own list is a second link, placed above the card's link. Red is used only for late figures. Do not add a second late colour (use `LATE_TEXT_CLASS`). Money figures go through `MoneyLines`, so currencies are never added together.
 
-### Operations desk (OperationsDesk, AttentionItem, TodayList)
+### Operations desk (OperationsDesk, AttentionItem, MyRows, LeadsByStaff, FollowUpsByStaff)
 
-Files: `client/src/components/dashboard/OperationsDesk.tsx`, `AttentionItem.tsx`, `TodayList.tsx`
-Last updated: 2026-12-23
+Files: `client/src/components/dashboard/OperationsDesk.tsx`, `AttentionItem.tsx`, `MyRows.tsx`, `LeadsByStaff.tsx`, `FollowUpsByStaff.tsx`, `DeskRange.tsx`
+Last updated: 2026-12-24
 
 | Property | Class / primitive |
 | --- | --- |
 | Background / border / radius | `ContentSurface` for the desk; rows `rounded-xl` (attention) and `rounded-lg` (today); hover `bg-muted/50` |
 | Primary text | Attention label `text-sm font-medium`, count `text-lg font-semibold tabular-nums`; group headings `text-sm font-medium` |
-| Secondary text | Detail `text-xs text-muted-foreground`; "N of M" in group headings; reach caption |
+| Secondary text | Detail `text-xs text-muted-foreground`; "N of M" in group headings |
 | Spacing | Attention grid `gap-1 sm:grid-cols-2`; today groups `gap-5`, rows divided by `divide-border/60`; rows `min-h-11` |
-| Interactive states | Each row is a link to its list or record; "See all" per group; tabs Needs attention (with count badge) and Today; the chosen tab is remembered under `vista.dashboard.desk` |
+| Interactive states | Each row is a link to its list or record; "See all" per group; tabs Needs attention (with count badge), Leads and Follow-ups; the chosen tab is remembered under `vista.dashboard.desk`; the Leads and Follow-ups tabs each have a date range picker (`DeskRangePicker`, default Today) |
 | Feedback | Late rows use the alert icon, `LATE_TEXT_CLASS` and the word "Late"; empty states: "Nothing needs attention right now."; a hidden record reads "A record you can't see" or "Hidden company" |
 | Accent | Attention chip `bg-destructive/10 text-destructive` when late, else `bg-muted`; check icon in primary |
 
-**Pattern notes:** The desk shows the counted items from `attentionItemsFor` and the reader's own rows. Each count opens the list with the same filters. It opens on Needs attention when there are items, else on Today. Do not add a "Recent activity" feed (not built; plan Q2).
+**Pattern notes:** The desk shows the counted items from `attentionItemsFor` and the reader's own rows. Each count opens the list with the same filters. Since 2026-12-24 the Today tab is gone (`TodayList` removed, `MyRows` used instead). The Leads and Follow-ups tabs hold the staff tables (Team and Company reach only) and the reader's own rows. Own-reach readers see only their own rows; a tab with nothing shows one short line. The reach captions are removed. Do not add a "Recent activity" feed (not built; plan Q2).
 
 ### Dashboard charts (DashboardCharts, MoneyChart, DealStageChart, FunnelChart)
 
@@ -4539,7 +4539,7 @@ Last updated: 2026-12-23
 | Feedback | `ChartLoading` skeleton and `ChartError` with Try again per chart; empty texts such as "No open deals." and "No leads added in this period." |
 | Accent | Money: received `chart-1`, invoiced `chart-5` (`MONEY_CHART_CONFIG`); deals and leads `chart-1` |
 
-**Pattern notes:** Money and Leads ask the server only while their tab is shown (`useGetDashboardMoneyQuery`, `useGetDashboardFunnelQuery`). Deals draws from the dashboard's own data. Money plots one currency at a time, and never puts two currencies on one axis. Deal bars count deals, because money in one stage mixes currencies; the table gives the money line by line. Every chart has words (legend, tooltip or table), never colour alone.
+**Pattern notes:** Since 2026-12-24 the charts are the vendored Bklit set (see "Bklit charts (vendored)"); the Accent row above predates that. Money and Leads ask the server only while their tab is shown (`useGetDashboardMoneyQuery`, `useGetDashboardFunnelQuery`). Deals draws from the dashboard's own data. Money plots one currency at a time, and never puts two currencies on one axis. Deal bars count deals, because money in one stage mixes currencies; the table gives the money line by line. Every chart has words (legend, tooltip or table), never colour alone.
 
 ### ChartFrame, ChartLoading and ChartError
 
@@ -4591,23 +4591,6 @@ Last updated: 2026-12-23
 | Accent | None |
 
 **Pattern notes:** The next bills to fall due, earliest first (five at most). Each amount is the outstanding amount in the bill's own currency, never added across currencies.
-
-### QuickActions
-
-Files: `client/src/components/dashboard/QuickActions.tsx`
-Last updated: 2026-12-23
-
-| Property | Class / primitive |
-| --- | --- |
-| Background / border / radius | `ContentSurface` |
-| Primary text | Heading "Quick actions" `text-base font-semibold` |
-| Secondary text | None |
-| Spacing | `gap-3`; grid `grid-cols-2 gap-2` |
-| Interactive states | Outline buttons `h-auto min-h-10 w-full justify-start` (`max-md:min-h-11`), labels wrap. Add lead, Add deal and Add company open the same sheets as the list pages; Collect a payment, Services board and Follow-ups are links |
-| Feedback | A shortcut is drawn only when the reader's permission allows it (`usePermission`); four at most; nothing is drawn when none is allowed |
-| Accent | Outline buttons; icons from `@hugeicons/react` |
-
-**Pattern notes:** Each shortcut uses the same rights as the real control; the API enforces them. Collect a payment also needs Billing create and the overview's waiting-payments section (`canSeeBilling`, passed in by `DashboardView`). Do not add more than four shortcuts.
 
 ### DashboardSkeleton
 
@@ -4690,7 +4673,7 @@ Last updated: 2026-12-23
 | Spacing | Not applicable |
 | Interactive states | Not applicable |
 | Feedback | Every series has a word label in its config, and the legend and tooltips use it |
-| Accent | `--chart-1` blue, `--chart-3` amber, `--chart-4` red, `--chart-5` grey; `--chart-2` green is not used by any dashboard chart yet |
+| Accent | Six vibrant tokens in `globals.css`, in order (approved theme change, 2026-12-24): `--chart-1` blue, `--chart-2` emerald, `--chart-3` amber, `--chart-4` coral, `--chart-5` violet, `--chart-6` cyan |
 
 **Pattern notes:** The only place chart colours are named. Exports `MONEY_CHART_CONFIG`, `DEAL_CHART_CONFIG`, `FUNNEL_CHART_CONFIG`, `SERVICE_RING_CONFIG`, and the decoration dots `SERVICE_RING_DOT` and `MONEY_DOT`. Do not use `--chart-n` anywhere else.
 
@@ -4710,6 +4693,295 @@ Last updated: 2026-12-23
 | Accent | Series colours come from `var(--color-<key>)` set by the configs in `lib/chart-colors.ts` |
 
 **Pattern notes:** Use only through the configs in `lib/chart-colors.ts`. Do not edit it. The install added only this file: recharts stays 3.11.3, and the CLI's recharts downgrade and `card.tsx` overwrite were not taken, awaiting the developer's confirmation.
+
+### DeskRangePicker and useDeskRange
+
+Files: `client/src/components/dashboard/DeskRange.tsx` (`useDeskRange(storageKey)`, `DeskRangePicker`, type `DeskRange`), `client/src/lib/desk-range.ts`
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Popover from an outline shadcn `Button`; exact classes in the file |
+| Primary text | Chosen range label, `text-sm font-medium` |
+| Secondary text | Preset names and day counts, `text-xs text-muted-foreground` |
+| Spacing | See the file |
+| Interactive states | Presets Today (default), Yesterday, This week, This month, Last month; custom from and to with `DatePicker`; the choice is remembered per tab through `useStoredChoice` under the `storageKey` each tab passes |
+| Feedback | Custom ranges are limited to 366 days, the same limit the server applies |
+| Accent | None |
+
+**Pattern notes:** One `useDeskRange` per desk tab, each with its own storage key (Leads and Follow-ups). The range goes to the tab's data hook as `from` and `to`. It replaced the period buttons (A2.12). Do not add a second range control beside it.
+
+### Staff table classes (staff-table.ts)
+
+Files: `client/src/components/dashboard/staff-table.ts` (`STAFF_TABLE_WRAP`, `STAFF_HEAD_ROW`, `STAFF_HEAD`, `STAFF_ROW`, `STAFF_TOTAL_ROW`)
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Wrap `overflow-x-auto rounded-xl bg-muted/20 ring-1 ring-foreground/5`; header row `border-border/40 bg-muted/50`; rows `border-border/40` |
+| Primary text | Body cells at the default weight; totals row `font-medium` |
+| Secondary text | Header cells `h-9 text-xs font-medium text-muted-foreground` |
+| Spacing | Header `h-9`; the wrap scrolls sideways on phones |
+| Interactive states | Row hover `hover:bg-muted/40`; totals row `border-0 bg-muted/60 font-medium hover:bg-muted/60` |
+| Feedback | Zero counts are muted; late counts use `LATE_TEXT_CLASS` with the word "late" |
+| Accent | None |
+
+**Pattern notes:** Every dashboard staff table uses these constants (Leads by staff, Follow-ups by staff). Change the look here, not per table. This is the calmer version from A2.12 (muted header, soft dividers, totals row on a muted band). `STAFF_COLUMN_STATUS` in `client/src/lib/dashboard.ts` is a separate export.
+
+### LeadsByStaff and LeadsByStaffTable
+
+Files: `client/src/components/dashboard/LeadsByStaff.tsx` (`LeadsByStaff({ desk })`, the block that reads the desk range), `client/src/components/dashboard/LeadsByStaffTable.tsx` (`LeadsByStaffTable`, type `LeadsByStaffRow`)
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `STAFF_TABLE_WRAP` (see Staff table classes) |
+| Primary text | Staff name; counts `tabular-nums` |
+| Secondary text | Column headers (`STAFF_HEAD`); status dots in the header use the lead status colours through the existing lead status helpers |
+| Spacing | Seven columns: Staff, Received, Tried to contact, Contacted, Qualified, Converted, Closed; on phones the middle columns scroll sideways |
+| Interactive states | Each non-zero count links to the leads list with `owner`, the range in `added` and the `status` (Received has no status); the totals row links without `owner`. Names only, no emails or phones |
+| Feedback | A one-line empty message for the range |
+| Accent | Status dots only |
+
+**Pattern notes:** Team and Company reach only; Own readers get no table. Reads `dashboard/leads-by-owner` with the desk range. Each link's list total must equal its count (checked by the 2026-12-24 parity run).
+
+### FollowUpsByStaff
+
+Files: `client/src/components/dashboard/FollowUpsByStaff.tsx` (`FollowUpsByStaff({ desk })`)
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `STAFF_TABLE_WRAP` |
+| Primary text | Staff name |
+| Secondary text | Column headers (`STAFF_HEAD`) |
+| Spacing | Five columns: Staff, Due, Done, Open, Late |
+| Interactive states | Due opens the follow-ups list with `view=ALL` and the range; Done `view=DONE`; Open `due=OPEN`; Late `due=LATE`; all with `due-between=<from>..<to>` |
+| Feedback | Late counts in `LATE_TEXT_CLASS` with the word "late" |
+| Accent | None |
+
+**Pattern notes:** Team and Company reach only. Reads `dashboard/follow-ups-by-owner` with the desk range. Open counts follow-ups with status OPEN; late means open and due before now.
+
+### MyRows (MyFollowUps, MyNewLeads, MyNextWork)
+
+Files: `client/src/components/dashboard/MyRows.tsx` (`MyFollowUps`, `MyNewLeads`, `MyNextWork`); replaces `TodayList.tsx` (removed 2026-12-24)
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Plain rows inside the tab; see the file |
+| Primary text | Row title (follow-up, lead or work name) |
+| Secondary text | Record name and due time; see the file |
+| Spacing | Three rows at most each; see the file |
+| Interactive states | Each row links to its record; "See all" links to the list |
+| Feedback | One short line when there is nothing |
+| Accent | See the file |
+
+**Pattern notes:** The reader's own rows. `MyFollowUps`: follow-ups due today or late (Follow-ups tab). `MyNewLeads`: new leads to contact (Leads tab). `MyNextWork`: "Your next work" in the Service work card, shown only when there is some.
+
+### OperationalOverview
+
+Files: `client/src/components/dashboard/OperationalOverview.tsx` (`OperationalOverview({ data })`, takes the whole `Dashboard` payload)
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | See the file |
+| Primary text | See the file |
+| Secondary text | See the file |
+| Spacing | See the file |
+| Interactive states | Each figure links to the list with the same filters |
+| Feedback | See the file |
+| Accent | See the file |
+
+**Pattern notes:** Reads the `Dashboard` payload that `DashboardView` loads; add no new data here without a server figure behind it.
+
+### MiniBar
+
+Files: `client/src/components/dashboard/MiniBar.tsx` (`MiniBar`, type `MiniBarPart` = `{ value, accent }`)
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Thin track; see the file |
+| Primary text | None |
+| Secondary text | None |
+| Spacing | Thin bar, one line high; see the file |
+| Interactive states | None |
+| Feedback | Parts sized by value |
+| Accent | Part accents use the `Accent` names of `ACCENT_CHIP` in `lib/chart-colors.ts` |
+
+**Pattern notes:** A thin stacked bar sized by value. Used for the count bars in the ranked rows (A2.11). Give it values from the server only.
+
+### RankCard and PeriodSwitch
+
+Files: `client/src/components/dashboard/RankCard.tsx` (`RankCard`, `PeriodSwitch<T>`)
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Card surface; see the file |
+| Primary text | Card title |
+| Secondary text | Period and currency notes; see the file |
+| Spacing | See the file |
+| Interactive states | `PeriodSwitch`: a generic period switch (This quarter, This year, and so on) |
+| Feedback | Empty text per card; the card is hidden when the server returns `null` |
+| Accent | None |
+
+**Pattern notes:** The frame of the three ranking cards (A2.11): title, period switch, the ranked rows, and an empty state. Rank numbers come from the rows (`RankLists`).
+
+### RankLists and RankingCards
+
+Files: `client/src/components/dashboard/RankLists.tsx` (`SourceRows`, `TopClientsList`, `TopStaffList`, `CurrencyPicker`, `pickCurrency`, type `SourceRow`), `client/src/components/dashboard/RankingCards.tsx` (`LeadSourcesCard`, `TopClientsCard`, `TopStaffCard`)
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Inside `RankCard` |
+| Primary text | Row name; amounts as server strings, `tabular-nums` |
+| Secondary text | Counts and shares; see the file |
+| Spacing | Ranked rows, most first; see the file |
+| Interactive states | Rows link to the list with the same filters: leads by source; `/billing/payments?company=` for clients; `/billing/payments?owner=` for staff. `CurrencyPicker` appears when there is more than one currency |
+| Feedback | Empty text per card; the staff change is an up or down arrow with words, never coloured good or bad |
+| Accent | Thin source bars through `MiniBar` |
+
+**Pattern notes:** Three cards in a row on desktop, one column on phones. Money is never added across currencies; `pickCurrency` chooses the one shown. Hidden when the server returns `null`.
+
+### FunnelView and MoneyBars
+
+Files: `client/src/components/dashboard/FunnelView.tsx` (`FunnelView`, type `FunnelViewData`), `client/src/components/dashboard/MoneyBars.tsx` (`MoneyBars`, type `MoneyBarsLinks`, helpers `monthEnd`, `shortNumber`, `monthLongLabel`, `monthShortLabel`)
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | See the file |
+| Primary text | Step or month labels; see the file |
+| Secondary text | Text versions beside each chart |
+| Spacing | See the file |
+| Interactive states | Steps and months link as the charts do (`dashboardLinks`) |
+| Feedback | Empty text from the chart |
+| Accent | Chart colours through `lib/chart-colors.ts` |
+
+**Pattern notes:** The drawing parts split out of `FunnelChart` and `MoneyChart` so the reports pages can reuse them (2026-12-24). Keep the text version next to each. Money is drawn one currency at a time.
+
+### Bklit charts (vendored)
+
+Files: `client/src/components/charts/`: `animation.ts`, `chart-center-typography.ts`, `chart-defs.ts`, `chart-formatters.ts`, `chart-reveal-clip.tsx`, `chart-stat-flow.tsx`, `decimate-time-series.ts`, `funnel-chart.tsx`, `motion-utils.ts`, `ring-center.tsx`, `ring-context.tsx`, `ring.tsx`, `ring-chart.tsx`, `static-chart-preview-context.tsx`, `use-enter-complete.ts`, `use-mount-progress.ts`, `use-scheduled-tooltip.ts` (17 files)
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None of its own; the chart sits inside `ChartFrame` |
+| Primary text | None |
+| Secondary text | Tooltip and label text from the chart; see the file |
+| Spacing | Fills the frame (`h-full w-full`) |
+| Interactive states | Hover and focus tooltips (`use-scheduled-tooltip.ts`) |
+| Feedback | Mount and enter animations (`use-mount-progress.ts`, `use-enter-complete.ts`); pass `usePrefersReducedMotion` to `isAnimationActive` |
+| Accent | Colours come only from `lib/chart-colors.ts` (the six `--chart-n` tokens) |
+
+**Pattern notes:** Vendored from the developer's vistamanage app (approved 2026-12-24); three files carry a one-line eslint-disable header. Packages added with it: `motion`, `@visx/group`, `@visx/responsive`, `@visx/shape`, `@number-flow/react` (approved and listed in `code-standards.md`). Do not edit these files to change one dashboard; compose new charts from them, wrapped in `ChartFrame`, with colours from the config in `lib/chart-colors.ts`.
+
+### DateRangeFilter
+
+Files: `client/src/components/common/DateRangeFilter.tsx` (`DateRangeFilter`, `readDateRange`, `writeDateRange`, `dateRangeText`)
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | A list filter control; see the file |
+| Primary text | Chosen range text (`dateRangeText`) |
+| Secondary text | Hint text; see the file |
+| Spacing | Two `DatePicker` fields, from and to; see the file |
+| Interactive states | Sets a range; an empty range writes no URL value (`writeDateRange` returns null) |
+| Feedback | Plain words for an invalid range; see the file |
+| Accent | None |
+
+**Pattern notes:** The URL form is `from..to` (`readDateRange`, `writeDateRange`). Used by the list "between" filters: Added between (leads), Due between (follow-ups and service work), Closed between (deals) and the paid range on payments. Add a new "between" filter with this control, not a new one.
+
+### Reports tabs, layout and index (components/reports)
+
+Files: `client/src/components/reports/ReportsLayout.tsx` (`ReportsLayout`), `ReportsTabs.tsx` (`ReportsTabs`), `ReportsIndex.tsx` (`ReportsIndex`), `ReportSkeleton.tsx` (`ReportSkeleton({ label })`)
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | See the file |
+| Primary text | Page title from the route map (`getPageMeta`) |
+| Secondary text | See the file |
+| Spacing | See the file |
+| Interactive states | Tabs for Sales, Money and Service work; see the file |
+| Feedback | `ReportSkeleton` while loading, with `aria-busy` |
+| Accent | None |
+
+**Pattern notes:** The shell for the Reports pages, opened from the Reports nav item (after Follow-ups). Each tab is one view component (see Report views).
+
+### Report toolbar and period picker (components/reports)
+
+Files: `client/src/components/reports/ReportFilters.tsx` (`ReportToolbar`), `client/src/components/reports/ReportPeriodPicker.tsx` (`ReportPeriodPicker`)
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | See the file |
+| Primary text | See the file |
+| Secondary text | See the file |
+| Spacing | See the file |
+| Interactive states | Period presets and a custom range (as the desk range picker); filters use the list filter controls |
+| Feedback | See the file |
+| Accent | None |
+
+**Pattern notes:** Filters and the period sit above each report. Filter keys match the list pages the figures open, so a link's list shows the same total.
+
+### Report parts (components/reports)
+
+Files: `client/src/components/reports/ReportParts.tsx` (`ReportPanel`, `ReportHidden`, `ReportStatRow`, `ReportInexactNote`, `ReportStatus`, `periodMessageFrom`)
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `ReportPanel` is the panel surface; see the file |
+| Primary text | Panel titles; see the file |
+| Secondary text | See the file |
+| Spacing | `ReportStatRow` lays out the cards in a row; see the file |
+| Interactive states | None of its own |
+| Feedback | `ReportStatus` wraps loading and error states; `ReportInexactNote` shows when the server says the figures are not exact (`exact: false`); `periodMessageFrom` turns a bad-period error into plain words |
+| Accent | None |
+
+**Pattern notes:** `ReportStatRow` takes `StatCardSpec` cards, the same cards as the dashboard (`DashboardStatCard`).
+
+### Report views (components/reports)
+
+Files: `client/src/components/reports/SalesReportView.tsx` (`SalesReportView`), `MoneyReportView.tsx` (`MoneyReportView`), `ServiceWorkReportView.tsx` (`ServiceWorkReportView`), `ClosedDealsCard.tsx` (`ClosedDealsCard`), `AgeingChart.tsx` (`AgeingChart`), `WhoOwesMost.tsx` (`WhoOwesMost`), `ServiceWorkChart.tsx` (`ServiceWorkChart`), `ServiceOutcomeTable.tsx` (`ServiceOutcomeTable`). Data: `client/src/lib/reports.ts`, `client/src/store/api/reportsApi.ts`
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Panels from `ReportPanel`; tables use the staff table classes where they list staff |
+| Primary text | See the file |
+| Secondary text | See the file |
+| Spacing | See the file |
+| Interactive states | Figures and rows link to the list with the same filters (`ownerIds`, `exact`); see the file |
+| Feedback | `ReportStatus` for loading and errors |
+| Accent | Charts through `ChartFrame` and `lib/chart-colors.ts` |
+
+**Pattern notes:** One view per Reports tab. Money is per currency. `WhoOwesMost` and `AgeingChart` use the billing late buckets (`LATE_1_30` to `LATE_OVER_90`). Each link must open a list with the same total.
+
+### TaxInvoicesManagement
+
+Files: `client/src/components/billing/TaxInvoicesManagement.tsx`; page `/billing/tax-invoices` (under Billing)
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | See the file |
+| Primary text | Invoice number and client; see the file |
+| Secondary text | Dates and VAT; see the file |
+| Spacing | See the file |
+| Interactive states | Filters as the Billing list; rows open the invoice's client; see the file |
+| Feedback | Plain-word errors; see the file |
+| Accent | None |
+
+**Pattern notes:** The list of Tally tax invoices with a summary (`GET /tax-invoices` and `GET /tax-invoices/summary`). Reach needs the BILLING view. The client name uses `engagement.accountId`, as the list filter does. Money is net and VAT per currency, never added across currencies.
 
 ## Planned patterns (register when built)
 
@@ -4753,6 +5025,20 @@ Last updated: 2026-12-23
 | Accent | None |
 
 **Pattern notes (as written):** One section per area. Sections the reader may not see were not rendered (the server returned `null`).
+
+### QuickActions (removed 2026-12-24)
+
+Files: was `client/src/components/dashboard/QuickActions.tsx`, removed in the 2026-12-24 dashboard rework (feature 26 A2.12). The side column no longer has shortcuts.
+Last updated: 2026-12-24
+
+**Pattern notes (as written, before removal):** Each shortcut used the same rights as the real control, and the API enforced them. Collect a payment also needed Billing create and the waiting-payments section. Its layout was an outline button grid with at most four shortcuts.
+
+### TodayList (removed 2026-12-24)
+
+Files: was `client/src/components/dashboard/TodayList.tsx` (renamed to `MyRows.tsx` in git). The Today tab is replaced by the Leads and Follow-ups tabs, which use `MyRows`.
+Last updated: 2026-12-24
+
+**Pattern notes (as written):** The Today tab's own rows and groups. See the Operations desk entry for what replaced it.
 
 ### ForecastChart (dropped, never built)
 
