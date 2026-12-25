@@ -7,6 +7,7 @@ import { useDraggable } from "@dnd-kit/core";
 import { Badge } from "@/components/ui/badge";
 import { TagBadge } from "@/components/common/TagBadge";
 import { FollowUpDateBadge } from "@/components/follow-ups/FollowUpDateBadge";
+import { NeedsAssigningBadge } from "@/components/leads/NeedsAssigningBadge";
 import {
   LeadActionsMenu,
   hasLeadAction,
@@ -55,9 +56,10 @@ function CardBody({
           {contact}
         </div>
       ) : null}
-      {lead.tags.length > 0 || lead.archivedAt ? (
+      {lead.tags.length > 0 || lead.archivedAt || lead.needsAssigning ? (
         <div className="mt-2 flex flex-wrap items-center gap-1">
           {lead.archivedAt ? <Badge variant="outline">Archived</Badge> : null}
+          {lead.needsAssigning ? <NeedsAssigningBadge /> : null}
           {lead.tags.slice(0, 2).map((tag) => (
             <TagBadge key={tag.id} tag={tag} className="max-w-28" />
           ))}

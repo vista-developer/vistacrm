@@ -127,6 +127,24 @@ These are inconsistencies in `context/`. Until the docs are fixed, follow this t
 | architecture: CSV import (leads, companies, contacts) | Plan 27: CSV or .xlsx (first sheet); a dry-run check first; leads arrive New, companies as Prospects; duplicates skipped by default ("Add them anyway" for leads only) (developer decision, 2026-12-24) |
 | Plan 26 B: the Money report opens with REPORTS + BILLING view + DEALS view (any scope) | Money report (page and table exports) also needs BILLING scope Team or Company; own-only billing readers (built-in Sales) keep the Sales and Service work reports (developer decision, 2026-12-24) |
 | ui-tokens "Standard control `h-8`, large `h-9`" | 40 px controls, 44 px targets on phones (developer direction, 2026-12-22) |
+| Architecture repo tree / code-standards module list have no Meta module; `integrations/` holds AccountingProvider adapters | Plan 28: new module `server/src/meta-leads/`; `integrations/` unchanged (developer decision, 2026-12-24) |
+| Architecture extensibility rule 7: company options as `Setting` JSON keys | Plan 28: the Meta connection, Pages, forms and lead events are tables (encrypted tokens); tokens never in `Setting` (developer decision, 2026-12-24) |
+| db-schema `PermissionModule` list | Plan 28: adds `INTEGRATIONS`, View and Configure only, always Company scope (DB CHECK); Super Admin and Admin on by default (developer decision, 2026-12-24) |
+| Plan 10 / db-schema: automatic channels write custom form questions to `Lead.intakeAnswers` | Plan 28: unmapped Meta answers go into `Lead.requirement` ("What they need"), one "Question: answer" line each; `intakeAnswers` only when that text is cut at 2,000 characters (developer decision, 2026-12-24) |
+| db-schema Setting `DEFAULT_LEAD_OWNER`; plan 10 Q1 "one default person" for automatic leads | Plan 28: no automatic assignment; each Meta form has a holding person, plus a fallback person on the connection; no `DEFAULT_LEAD_OWNER` key (developer decision, 2026-12-24) |
+| db-schema `Lead` fields | Plan 28: `Lead.assignPendingSince` ("Needs assigning", automatic leads only, DB CHECK), cleared by reassign, handover, conversion or "Keep with" (`POST /leads/:id/keep-owner`, `LEADS.assign`) (developer decision, 2026-12-24) |
+| Architecture: "you were given a lead" notifications come later with real-time notifications | Plan 28: a bell notice to the holding person for each Meta lead; `NotificationKind` adds `NEW_LEAD` and `INTEGRATION_ATTENTION` (developer decision, 2026-12-24) |
+| Invariant: every POST/PATCH/DELETE has a class-validator DTO | Plan 28: `POST /webhooks/meta` has none (signature over the raw bytes plus a narrowing parser), like the Stripe webhook (developer decision, 2026-12-24) |
+| code-standards: list endpoints accept `search` and `sort` | Plan 28: the Meta lead events list is newest first with no `search` or `sort`, like the audit log (developer decision, 2026-12-24) |
+| code-standards RTK tag list | Plan 28: adds `MetaIntegration` (developer decision, 2026-12-24) |
+| code-standards Environment Variables | Plan 28: adds `META_APP_ID`, `META_APP_SECRET`, `META_LOGIN_CONFIG_ID`, `META_WEBHOOK_VERIFY_TOKEN`, `INTEGRATIONS_ENCRYPTION_KEY` (all five or none) (developer decision, 2026-12-24) |
+| code-standards: `@nestjs/throttler` Redis storage "in feature 28" | Feature 28 is now Meta lead ads; Redis-backed throttling belongs to 30 Hardening (developer decision, 2026-12-24) |
+| project-overview pages list | Plan 28: `/settings/integrations`, `/settings/integrations/meta` (+ `/callback`), and public `/privacy-policy`, `/terms-of-service`, `/data-deletion` (developer decision, 2026-12-24) |
+| ui-rules: record forms use a wide right side sheet | Plan 28: Meta form settings use the wide two-pane dialog (not a record form) (developer decision, 2026-12-24) |
+| Plan 10: page, form, campaign and ad ids go on a later intake record | Plan 28: that record is `MetaLeadEvent`; no ad ids on `Lead` (developer decision, 2026-12-24) |
+| db-schema company boundary: services take `companyId` from the signed-in user | Plan 28: `GET /public/legal-entity` uses the deployment's one company (oldest row); the Meta webhook uses the switched-on Page's company (single company per deployment in v1) (developer decision, 2026-12-24) |
+| `COMPANY_PROFILE` fields (legal name, address, TRN, phones, email, website) | Plan 28: adds optional `privacyEmail` ("Contact for privacy requests", falls back to `email`) (developer decision, 2026-12-24) |
+| Governing law of the public legal pages (not defined) | Plan 28: UAE federal law, courts of the Emirate of Ajman (firm in an Ajman free zone, not DIFC/ADGM); one constant in `client/src/lib/legal/legal-status.ts`; adviser confirms (developer decision, 2026-12-24) |
 
 ## Commands
 

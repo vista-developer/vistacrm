@@ -32,6 +32,7 @@ const VERB_TO_HISTORY: Record<string, HistoryAction> = {
   archived: 'ARCHIVED',
   unarchived: 'UNARCHIVED',
   reassigned: 'REASSIGNED',
+  assignment_kept: 'ASSIGNMENT_KEPT',
   note_edited: 'ACTIVITY_EDITED',
   note_deleted: 'ACTIVITY_DELETED',
   activity_edited: 'ACTIVITY_EDITED',
@@ -109,6 +110,10 @@ export function collectHistoryRefs(rows: HistoryRow[]): {
     const kind = historyActionOf(row.action);
     const before = asObject(row.before);
     const after = asObject(row.after);
+    if (kind === 'ASSIGNMENT_KEPT') {
+      const kept = asString(after.ownerId);
+      if (kept) userIds.add(kept);
+    }
     if (kind === 'REASSIGNED') {
       const from = asString(before.ownerId);
       const to = asString(after.ownerId);
@@ -252,7 +257,7 @@ export function toHistoryItems(
           ? (users.get(asString(before.ownerId) ?? '') ?? null)
           : null,
       toOwner:
-        kind === 'REASSIGNED'
+        kind === 'REASSIGNED' || kind === 'ASSIGNMENT_KEPT'
           ? (users.get(asString(after.ownerId) ?? '') ?? null)
           : null,
       via:

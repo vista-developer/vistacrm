@@ -83,6 +83,16 @@ export function buildPermissionMatrix(
       };
       continue;
     }
+    if (module === PermissionModule.INTEGRATIONS) {
+      // View and Configure only, whole company (DB CHECK); enforced here too.
+      matrix[module] = {
+        ...flags(false),
+        view: row?.canView === true,
+        configure: row?.canConfigure === true,
+        scope: PermissionScope.COMPANY,
+      };
+      continue;
+    }
     matrix[module] = row
       ? fromRow(row)
       : { ...flags(false), scope: PermissionScope.OWN };

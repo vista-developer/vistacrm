@@ -40,6 +40,8 @@ export type LeadFilterValues = {
   sources: string[];
   owners: string[];
   tags: string[];
+  /** Only automatic leads that wait to be assigned (feature 28). */
+  needsAssigning: boolean;
   /** Added between, "YYYY-MM-DD" or "" when that end is open. */
   addedFrom: string;
   addedTo: string;
@@ -77,6 +79,12 @@ const FOLLOW_UP_OPTIONS: SelectOption[] = FOLLOW_UP_ORDER.map((f) => ({
   value: f.toLowerCase(),
   label: FOLLOW_UP_LABEL[f],
 }));
+const ASSIGN_OPTIONS: SelectOption[] = [
+  { value: "needed", label: "Needs assigning" },
+];
+const isAssignParam = (value: string) => value === "needed";
+const assignLabel = (param: string) =>
+  ASSIGN_OPTIONS.find((o) => o.value === param)?.label ?? param;
 const RECORD_OPTIONS: SelectOption[] = [
   { value: "active", label: "Active" },
   { value: "archived", label: "Archived" },
@@ -137,6 +145,8 @@ export function readLeadFilters(params: URLSearchParams): LeadFilterValues {
     sources: parseListParam(params.get("source"), isUuid),
     owners: parseListParam(params.get("owner"), isUuid),
     tags: parseListParam(params.get("tag"), isUuid),
+    needsAssigning:
+      parseListParam(params.get("assign"), isAssignParam).length > 0,
     addedFrom: added.from,
     addedTo: added.to,
     archived: params.get("view") === "archived",
@@ -153,6 +163,7 @@ export function countActiveFilters(values: LeadFilterValues): number {
       values.owners,
       values.tags,
     ].filter((v) => v.length > 0).length +
+    (values.needsAssigning ? 1 : 0) +
     (values.addedFrom || values.addedTo ? 1 : 0) +
     (values.archived ? 1 : 0)
   );
@@ -166,6 +177,7 @@ export function leadFilterApiParams(values: LeadFilterValues) {
     sourceIds: joinListParam(values.sources),
     ownerIds: joinListParam(values.owners),
     tagIds: joinListParam(values.tags),
+    needsAssigning: values.needsAssigning ? ("true" as const) : undefined,
     createdFrom: values.addedFrom || undefined,
     createdTo: values.addedTo || undefined,
   };
@@ -202,6 +214,7 @@ function useFieldHandlers(setParams: SetParams, names: FilterNames) {
       accept: isUuid,
       onPick: (id, label) => names.pick("tag", id, label),
     }),
+    assign: listFieldHandlers(setParams, "assign", { accept: isAssignParam }),
   };
 }
 
@@ -257,6 +270,15 @@ export function LeadFilterChips({
       ...fields.tag,
     }),
   ];
+  chips.push(
+    ...listFilterChips({
+      key: "assign",
+      label: "Assignment",
+      values: values.needsAssigning ? ["needed"] : [],
+      nameOf: assignLabel,
+      ...fields.assign,
+    }),
+  );
   if (values.addedFrom || values.addedTo) {
     chips.push({
       key: "added",
@@ -421,6 +443,15 @@ export function LeadFilterFields({
         nameOf={names.tagName}
         onToggle={fields.tag.onToggle}
         onClear={fields.tag.onClear}
+      />
+      <MultiFilterSelect
+        label="Assignment"
+        allLabel="Any assignment"
+        options={ASSIGN_OPTIONS}
+        selected={values.needsAssigning ? ["needed"] : []}
+        nameOf={assignLabel}
+        onToggle={fields.assign.onToggle}
+        onClear={fields.assign.onClear}
       />
       <AddedBetween
         from={values.addedFrom}

@@ -55,6 +55,7 @@ export const TAG_TYPES = [
   "Attachment",
   "Notification",
   "ImportJob",
+  "MetaIntegration",
   "AuditLog",
   "Dashboard",
   "User",

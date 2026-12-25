@@ -203,6 +203,49 @@ export class UsersService {
     return rows.map((row) => row.id);
   }
 
+  /**
+   * Plan 28, 5.12: the active users who may configure one module (Super Admin
+   * included), at most `limit`, ordered by id. The caller checks each person
+   * again with `recipientFor` before writing a notice.
+   */
+  async moduleConfigurerIds(
+    companyId: string,
+    module: PermissionModule,
+    limit: number,
+  ): Promise<string[]> {
+    const rows = await this.prisma.user.findMany({
+      where: {
+        companyId,
+        isActive: true,
+        companyRole: {
+          companyId,
+          OR: [
+            { systemRole: SystemRole.SUPER_ADMIN },
+            { permissions: { some: { module, canConfigure: true } } },
+          ],
+        },
+      },
+      orderBy: { id: 'asc' },
+      take: limit,
+      select: { id: true },
+    });
+    return rows.map((row) => row.id);
+  }
+
+  /** Plan 28, 5.7: the oldest active Super Admin, the last stop for an automatic lead. */
+  async oldestSuperAdminId(companyId: string): Promise<string | null> {
+    const row = await this.prisma.user.findFirst({
+      where: {
+        companyId,
+        isActive: true,
+        companyRole: { companyId, systemRole: SystemRole.SUPER_ADMIN },
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: { id: true },
+    });
+    return row?.id ?? null;
+  }
+
   /** Payment reminders' admins: everyone who sees all billing (plan 23, 5.1). */
   billingAdminIds(companyId: string, limit: number): Promise<string[]> {
     return this.moduleAdminIds(companyId, PermissionModule.BILLING, limit);
@@ -646,6 +689,70 @@ export class UsersService {
     ) {
       throw fieldError(field, message);
     }
+  }
+
+  /** Plan 28: people by id inside one company, as references for the Meta pages. */
+  async refsByIds(
+    companyId: string,
+    ids: readonly string[],
+  ): Promise<Map<string, UserRef>> {
+    const unique = [...new Set(ids)];
+    if (unique.length === 0) return new Map();
+    const rows = await this.prisma.user.findMany({
+      where: { companyId, id: { in: unique } },
+      select: { id: true, name: true, isActive: true },
+    });
+    return new Map(rows.map((row) => [row.id, row]));
+  }
+
+  /**
+   * Plan 28, 5.7: which of these people could hold an automatic lead right
+   * now (active, role with the module's view and edit). A read for the form
+   * list; `lockIntakeOwner` is the check that counts.
+   */
+  async eligibleIntakeOwners(
+    companyId: string,
+    ids: readonly string[],
+    modules: readonly PermissionModule[],
+  ): Promise<Set<string>> {
+    const unique = [...new Set(ids)];
+    if (unique.length === 0) return new Set();
+    const people = await this.prisma.user.findMany({
+      where: { companyId, isActive: true, id: { in: unique } },
+      select: { id: true, companyRoleId: true },
+    });
+    const roles = new Set(
+      await this.roles.roleIdsAllowing(companyId, modules, ['view', 'edit']),
+    );
+    return new Set(
+      people.filter((p) => roles.has(p.companyRoleId)).map((p) => p.id),
+    );
+  }
+
+  /**
+   * Plan 28, 5.7: for an automatic lead there is no caller. Share-locks the
+   * user (conflicts with `deactivate`) and checks they are active in this
+   * company and in a role with LEADS view and edit. False instead of a throw.
+   */
+  async lockIntakeOwner(
+    tx: Prisma.TransactionClient,
+    companyId: string,
+    userId: string,
+    modules: readonly PermissionModule[],
+  ): Promise<boolean> {
+    const [owner] = await tx.$queryRaw<{ companyRoleId: string }[]>`
+      SELECT "companyRoleId" FROM "User"
+      WHERE "id" = ${userId}::uuid AND "companyId" = ${companyId}::uuid
+        AND "isActive"
+      FOR SHARE`;
+    if (!owner) return false;
+    return this.roles.lockRoleAllowing(
+      tx,
+      companyId,
+      owner.companyRoleId,
+      modules,
+      ['view', 'edit'],
+    );
   }
 
   /**

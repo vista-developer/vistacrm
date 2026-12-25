@@ -85,3 +85,23 @@ describe('AUDIT_LOG in the matrix', () => {
     expect(m.AUDIT_LOG.view).toBe(false);
   });
 });
+
+describe('INTEGRATIONS in the matrix', () => {
+  it('is view and configure only at COMPANY scope', () => {
+    const m = buildPermissionMatrix({ systemRole: SystemRole.ADMIN }, [
+      { ...row('INTEGRATIONS', 'OWN', true), canEdit: true, canExport: true },
+    ]);
+    expect(m.INTEGRATIONS).toMatchObject({
+      scope: 'COMPANY',
+      view: true,
+      edit: false,
+      export: false,
+    });
+  });
+
+  it('is denied without a row', () => {
+    const m = buildPermissionMatrix({ systemRole: SystemRole.SALES }, []);
+    expect(m.INTEGRATIONS.view).toBe(false);
+    expect(m.INTEGRATIONS.configure).toBe(false);
+  });
+});

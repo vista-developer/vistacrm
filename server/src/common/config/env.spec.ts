@@ -193,6 +193,45 @@ describe('validateEnv', () => {
     },
   );
 
+  describe('Meta', () => {
+    const meta = {
+      META_APP_ID: '1234567890',
+      META_APP_SECRET: 'a'.repeat(32),
+      META_LOGIN_CONFIG_ID: '99887766',
+      META_WEBHOOK_VERIFY_TOKEN: 'v'.repeat(24),
+      INTEGRATIONS_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
+    };
+
+    it('is off when none is set', () => {
+      expect(validateEnv(good).meta).toBeNull();
+    });
+
+    it('reads all five', () => {
+      const read = validateEnv({ ...good, ...meta }).meta;
+      expect(read?.appId).toBe('1234567890');
+      expect(read?.encryptionKey.length).toBe(32);
+    });
+
+    it('needs all five together', () => {
+      expect(messageOf({ ...good, META_APP_ID: meta.META_APP_ID })).toContain(
+        'must be set together',
+      );
+    });
+
+    it('names the variable and never the value', () => {
+      const msg = messageOf({
+        ...good,
+        ...meta,
+        INTEGRATIONS_ENCRYPTION_KEY: Buffer.alloc(16, 1).toString('base64'),
+        META_APP_SECRET: 'z'.repeat(31),
+      });
+      expect(msg).toContain('INTEGRATIONS_ENCRYPTION_KEY must be 32 bytes');
+      expect(msg).toContain('META_APP_SECRET must be 32 hex');
+      expect(msg).not.toContain('zzzz');
+      expect(msg).not.toContain(Buffer.alloc(16, 1).toString('base64'));
+    });
+  });
+
   it('strips trailing slashes from CLIENT_URL', () => {
     expect(
       validateEnv({ ...good, CLIENT_URL: 'http://localhost:3000///' })

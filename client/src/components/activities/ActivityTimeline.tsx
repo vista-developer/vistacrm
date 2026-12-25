@@ -37,6 +37,7 @@ const CHANGE_MARKER = {
   ARCHIVED: Archive02Icon,
   UNARCHIVED: Archive02Icon,
   REASSIGNED: UserSwitchIcon,
+  ASSIGNMENT_KEPT: UserSwitchIcon,
   FILE_ADDED: Attachment01Icon,
   FILE_RENAMED: Attachment01Icon,
   FILE_DELETED: Attachment01Icon,
@@ -45,7 +46,9 @@ const CHANGE_MARKER = {
 function changeMarker(change: TimelineChange) {
   if (change.action === "ACTIVITY_EDITED" || change.action === "ACTIVITY_DELETED")
     return ACTIVITY_ICON[change.activityType ?? "NOTE"];
-  return CHANGE_MARKER[change.action];
+  // An action this build does not know still gets an icon, so the timeline never breaks.
+  const known: Partial<Record<HistoryAction, typeof Add01Icon>> = CHANGE_MARKER;
+  return known[change.action] ?? Edit02Icon;
 }
 
 /**

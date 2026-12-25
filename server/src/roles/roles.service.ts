@@ -50,6 +50,8 @@ const MSG_DUPLICATE = 'A role with this name already exists';
 const MSG_SAVE_FAILED = 'Failed to save role';
 const MSG_AUDIT_VIEW_ONLY =
   'The audit log can only be viewed, by the whole company';
+const MSG_INTEGRATIONS_ONLY =
+  'Integrations can only be viewed or configured, by the whole company';
 const CODE_MAX_LENGTH = 60;
 
 const ROLE_INCLUDE = {
@@ -529,6 +531,17 @@ export class RolesService {
         fieldErrors[`permissions.${index}.view`] = [MSG_AUDIT_VIEW_ONLY];
         return;
       }
+      if (
+        entry.module === PermissionModule.INTEGRATIONS &&
+        (entry.scope !== PermissionScope.COMPANY ||
+          PERMISSION_ACTIONS.some(
+            (action) =>
+              action !== 'view' && action !== 'configure' && entry[action],
+          ))
+      ) {
+        fieldErrors[`permissions.${index}.view`] = [MSG_INTEGRATIONS_ONLY];
+        return;
+      }
       const otherOn = PERMISSION_ACTIONS.some(
         (action) => action !== 'view' && entry[action],
       );
@@ -638,7 +651,8 @@ export class RolesService {
         module,
         scope:
           row?.scope ??
-          (module === PermissionModule.AUDIT_LOG
+          (module === PermissionModule.AUDIT_LOG ||
+          module === PermissionModule.INTEGRATIONS
             ? PermissionScope.COMPANY
             : PermissionScope.OWN),
         view: row?.canView ?? false,

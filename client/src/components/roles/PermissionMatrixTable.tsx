@@ -23,7 +23,8 @@ import {
   PERMISSION_MODULE_META,
   SCOPES,
   SCOPE_LABELS,
-  VIEW_ONLY_COMPANY_MODULES,
+  COMPANY_ONLY_ACTIONS,
+  isCompanyOnlyModule,
 } from "@/lib/permission-modules";
 import type {
   PermissionAction,
@@ -126,7 +127,8 @@ export function PermissionMatrixTable({
             </TableRow>,
             ...rows.map(({ entry, index }) => {
               const meta = PERMISSION_MODULE_META[entry.module];
-              const viewOnly = VIEW_ONLY_COMPANY_MODULES.includes(entry.module);
+              const viewOnly = isCompanyOnlyModule(entry.module);
+              const allowedActions = COMPANY_ONLY_ACTIONS[entry.module];
               return (
                 <TableRow key={entry.module}>
                   <TableCell className="sticky start-0 z-10 bg-card whitespace-normal">
@@ -142,7 +144,9 @@ export function PermissionMatrixTable({
                     )}
                     {viewOnly && (
                       <div className="text-xs text-muted-foreground">
-                        Can only be viewed, by the whole company.
+                        {allowedActions?.includes("configure")
+                          ? "Can be viewed and configured, for the whole company."
+                          : "Can only be viewed, by the whole company."}
                       </div>
                     )}
                   </TableCell>
@@ -182,7 +186,11 @@ export function PermissionMatrixTable({
                     <TableCell key={c.action} className="text-center">
                       <Checkbox
                         checked={entry[c.action]}
-                        disabled={disabled || (viewOnly && c.action !== "view")}
+                        disabled={
+                          disabled ||
+                          (allowedActions !== undefined &&
+                            !allowedActions.includes(c.action))
+                        }
                         aria-label={`${meta.label} – ${c.label}`}
                         onCheckedChange={(checked) =>
                           toggle(index, c.action, checked === true)

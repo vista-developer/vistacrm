@@ -17,6 +17,7 @@ import {
   Megaphone01Icon,
   Notification03Icon,
   PackageIcon,
+  PlugSocketIcon,
   RepeatIcon,
   Settings01Icon,
   Target02Icon,
@@ -151,6 +152,12 @@ export const SETTINGS_ITEMS: NavItem[] = [
     href: "/settings/imports",
     icon: FileImportIcon,
     requires: { module: "IMPORTS", action: "view" },
+  },
+  {
+    label: "Integrations",
+    href: "/settings/integrations",
+    icon: PlugSocketIcon,
+    requires: { module: "INTEGRATIONS", action: "view" },
   },
   {
     label: "Audit log",
@@ -304,6 +311,15 @@ const PAGE_META: { href: string; meta: PageMeta }[] = [
   { href: "/settings", meta: { title: "Settings" } },
   { href: "/settings/imports", meta: { title: "Imports" } },
   { href: "/settings/audit-log", meta: { title: "Audit log" } },
+  { href: "/settings/integrations", meta: { title: "Integrations" } },
+  {
+    href: "/settings/integrations/meta",
+    meta: { title: "Meta lead ads" },
+  },
+  {
+    href: "/settings/integrations/meta/callback",
+    meta: { title: "Connecting to Facebook" },
+  },
   { href: "/settings/services", meta: { title: "Services" } },
   { href: "/settings/packages", meta: { title: "Packages" } },
   {

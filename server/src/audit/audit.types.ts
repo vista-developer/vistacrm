@@ -301,7 +301,18 @@ export type AuditPayloads = FileAuditPayloads & {
     before: { ownerId: string };
     after: { ownerId: string; via: Via };
   };
-  'lead.created': { after: { ownerId: string; importJobId?: string } };
+  'lead.created': {
+    after: {
+      ownerId: string;
+      importJobId?: string;
+      /** Plan 28: an automatic lead from Meta; our row ids, never Meta's. */
+      via?: 'META';
+      metaFormId?: string;
+      metaEventId?: string;
+      assignPending?: boolean;
+    };
+  };
+  'lead.assignment_kept': { after: { ownerId: string } };
   'lead.updated': { before: FieldMap; after: FieldMap };
   'lead.archived': Record<never, never>;
   'lead.converted': {
@@ -658,6 +669,35 @@ export type AuditPayloads = FileAuditPayloads & {
   'importjob.cancelled': {
     after: { processedRows: number; insertedCount: number };
   };
+  /** Meta lead ads (plan 28, 5.13): ids, codes and counts only. No token, secret or answer. */
+  'metaconnection.connected': { after: MetaConnectionValues };
+  'metaconnection.reconnected': { after: MetaConnectionValues };
+  'metaconnection.disconnected': {
+    before: { pageIds: string[] };
+    after: { reason: 'staff' | 'removed_at_facebook' | 'data_deletion' };
+  };
+  'metaconnection.needs_reconnect': { after: { problem: string } };
+  'metaconnection.fallback_changed': {
+    before: { fallbackOwnerId: string | null };
+    after: { fallbackOwnerId: string | null };
+  };
+  'metapage.selected': {
+    after: { metaPageId: string; name: string; reason?: string };
+  };
+  'metapage.unselected': {
+    after: { metaPageId: string; name: string; reason?: string };
+  };
+  'metaform.updated': { before: FieldMap; after: FieldMap };
+  'metaform.backfill_started': { after: { since: string } };
+  'metaform.backfill_cancelled': Record<never, never>;
+  'metaleadevent.retried': { before: { fromStatus: string } };
+};
+
+/** A Facebook connection as an audit row shows it: names and counts, never access keys. */
+export type MetaConnectionValues = {
+  facebookUserName: string | null;
+  pageCount: number;
+  grantedPermissions: string[];
 };
 
 /** What one export leaves in the log: names and counts, never values (plan 27, B2.6). */
@@ -713,6 +753,7 @@ export const ACTION_ENTITY: Record<AuditAction, AuditEntity> = {
   'lead.converted': AuditEntity.LEAD,
   'lead.unarchived': AuditEntity.LEAD,
   'lead.reassigned': AuditEntity.LEAD,
+  'lead.assignment_kept': AuditEntity.LEAD,
   'deal.created': AuditEntity.DEAL,
   'deal.updated': AuditEntity.DEAL,
   'deal.archived': AuditEntity.DEAL,
@@ -860,6 +901,17 @@ export const ACTION_ENTITY: Record<AuditAction, AuditEntity> = {
   'importjob.started': AuditEntity.IMPORT_JOB,
   'importjob.finished': AuditEntity.IMPORT_JOB,
   'importjob.cancelled': AuditEntity.IMPORT_JOB,
+  'metaconnection.connected': AuditEntity.META_CONNECTION,
+  'metaconnection.reconnected': AuditEntity.META_CONNECTION,
+  'metaconnection.disconnected': AuditEntity.META_CONNECTION,
+  'metaconnection.needs_reconnect': AuditEntity.META_CONNECTION,
+  'metaconnection.fallback_changed': AuditEntity.META_CONNECTION,
+  'metapage.selected': AuditEntity.META_PAGE,
+  'metapage.unselected': AuditEntity.META_PAGE,
+  'metaform.updated': AuditEntity.META_FORM,
+  'metaform.backfill_started': AuditEntity.META_FORM,
+  'metaform.backfill_cancelled': AuditEntity.META_FORM,
+  'metaleadevent.retried': AuditEntity.META_LEAD_EVENT,
 };
 
 const REMINDER_RULE_FIELDS: readonly string[] = [
@@ -1040,6 +1092,7 @@ export const AUDIT_FIELD_ALLOW_LIST: Partial<
     'trn',
     'phone',
     'email',
+    'privacyEmail',
     'website',
     'vatRate',
     'logo',
@@ -1089,6 +1142,7 @@ export const AUDIT_FIELD_ALLOW_LIST: Partial<
     'failure',
   ],
   'importjob.cancelled': ['processedRows', 'insertedCount'],
+  'metaform.updated': ['enabled', 'sourceId', 'holdingOwnerId', 'fieldMap'],
   'quotation.signed_copy_added': ['kind', 'replaced'],
   'quotation.payment_switched': ['allowPayment'],
   'quotation.payment_received': [
@@ -1223,6 +1277,7 @@ export const RECORD_HISTORY_ACTIONS: Record<
     'lead.conversion_undone',
     'lead.unarchived',
     'lead.reassigned',
+    'lead.assignment_kept',
     'lead.note_edited',
     'lead.note_deleted',
     'lead.activity_edited',
@@ -1281,6 +1336,7 @@ export type HistoryAction =
   | 'ARCHIVED'
   | 'UNARCHIVED'
   | 'REASSIGNED'
+  | 'ASSIGNMENT_KEPT'
   | 'ACTIVITY_EDITED'
   | 'CONVERTED'
   | 'CONVERSION_UNDONE'

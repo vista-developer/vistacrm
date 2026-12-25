@@ -566,3 +566,27 @@ export const IMPORT_MAX_ZIP_ENTRIES = 500;
 export const AUDIT_LOG_MAX_LIMIT = 100;
 export const AUDIT_LOG_RANGE_MAX_DAYS = 366;
 export const AUDIT_LOG_DEFAULT_DAYS = 30;
+
+/** Meta lead ads (plan 28, 5.15). */
+// Pin the newest version in Meta's changelog on the build day (plan 28, Q17).
+export const META_GRAPH_VERSION = 'v26.0';
+export const META_HTTP_TIMEOUT_MS = 10_000;
+export const META_OAUTH_STATE_TTL_MS = 10 * 60_000;
+export const META_INTAKE_FIRST_RUN_MS = 20_000;
+export const META_INTAKE_POLL_MS = 15_000;
+export const META_INTAKE_BATCH = 20;
+export const META_INTAKE_LEASE_MS = 2 * 60_000;
+export const META_INTAKE_MAX_ATTEMPTS = 8;
+export const META_INTAKE_BACKOFF_MAX_MS = 60 * 60_000;
+export const META_IGNORED_RETENTION_DAYS = 30;
+export const META_HEALTH_INTERVAL_MS = 6 * 60 * 60_000;
+export const META_DATA_ACCESS_WARN_DAYS = 14;
+export const META_PAGES_MAX = 100;
+export const META_FORMS_PER_PAGE_MAX = 200;
+export const META_BACKFILL_MAX_DAYS = 90;
+export const META_BACKFILL_PAGE_SIZE = 100;
+export const META_BACKFILL_MAX_LEADS = 5_000;
+export const META_WEBHOOK_MAX_CHANGES = 1_000;
+/** Part A housekeeping and notices. */
+export const META_HOUSEKEEPING_INTERVAL_MS = 60 * 60_000;
+export const META_ADMIN_NOTICE_MAX = 20;

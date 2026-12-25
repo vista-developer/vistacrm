@@ -80,11 +80,24 @@ export type CompanySettings = {
   phone: string | null;
   additionalPhones: string[];
   email: string | null;
+  /** Optional contact for privacy requests; null means the company email. */
+  privacyEmail: string | null;
   website: string | null;
   vatRate: string;
   logo: LogoInfo | null;
   /** The later of the profile and VAT stamps; null until the first save. */
   updatedAt: string | null;
+};
+
+/** What the public legal pages show (plan 28, 4.4a): six fields, nothing else. */
+export type PublicLegalEntity = {
+  legalName: string;
+  addressLines: string[];
+  email: string | null;
+  /** Falls back to `email`. */
+  privacyEmail: string | null;
+  phone: string | null;
+  website: string | null;
 };
 
 /** The part of a multer file the logo upload reads. */

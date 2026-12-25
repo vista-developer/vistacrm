@@ -94,10 +94,27 @@ export const PERMISSION_MODULE_META: Record<PermissionModule, ModuleMeta> = {
       "Every recorded change across the company. View only, always the whole company",
     group: "Administration",
   },
+  INTEGRATIONS: {
+    label: "Integrations",
+    description:
+      "Meta lead ads and other connections. View sees the connection and the leads it received; Configure connects, switches Pages and forms on and chooses who holds new leads. Always the whole company",
+    group: "Administration",
+  },
 };
 
-/** Modules that can only be viewed, and only for the whole company (the server refuses more). */
-export const VIEW_ONLY_COMPANY_MODULES: PermissionModule[] = ["AUDIT_LOG"];
+/**
+ * Modules that are always for the whole company and allow only these actions (the server refuses
+ * more): the audit log is view only; integrations also have Configure.
+ */
+export const COMPANY_ONLY_ACTIONS: Partial<
+  Record<PermissionModule, PermissionAction[]>
+> = {
+  AUDIT_LOG: ["view"],
+  INTEGRATIONS: ["view", "configure"],
+};
+
+export const isCompanyOnlyModule = (module: PermissionModule): boolean =>
+  module in COMPANY_ONLY_ACTIONS;
 
 /** Enum order, matching the API response order. */
 export const PERMISSION_MODULES = Object.keys(
@@ -127,7 +144,7 @@ export const SCOPES: PermissionScope[] = ["OWN", "TEAM", "COMPANY"];
 function blankEntry(module: PermissionModule): RolePermissionEntry {
   return {
     module,
-    scope: VIEW_ONLY_COMPANY_MODULES.includes(module) ? "COMPANY" : "OWN",
+    scope: isCompanyOnlyModule(module) ? "COMPANY" : "OWN",
     view: false,
     create: false,
     edit: false,

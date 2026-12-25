@@ -20,6 +20,8 @@ export type CompanyProfile = {
   /** E.164, at most 2, printed after the phone in the quotation footer. */
   additionalPhones: string[];
   email: string | null;
+  /** Plan 28 (Q21): who answers privacy requests; null means use `email`. */
+  privacyEmail: string | null;
   website: string | null;
 };
 
@@ -35,6 +37,7 @@ export function defaultCompanyProfile(companyName: string): CompanyProfile {
     phone: null,
     additionalPhones: [],
     email: null,
+    privacyEmail: null,
     website: null,
   };
 }
@@ -62,6 +65,7 @@ export function parseCompanyProfile(value: unknown): CompanyProfile | null {
     trn,
     phone,
     email,
+    privacyEmail,
     website,
     additionalPhones,
   } = value;
@@ -95,6 +99,10 @@ export function parseCompanyProfile(value: unknown): CompanyProfile | null {
     email,
     (text) => text.length <= COMPANY_EMAIL_MAX && EMAIL.test(text),
   );
+  const privacyEmailValue = optionalText(
+    privacyEmail,
+    (text) => text.length <= COMPANY_EMAIL_MAX && EMAIL.test(text),
+  );
   const websiteValue = optionalText(
     website,
     (text) => text.trim() !== '' && text.length <= COMPANY_WEBSITE_MAX,
@@ -113,6 +121,7 @@ export function parseCompanyProfile(value: unknown): CompanyProfile | null {
     trnValue === 'invalid' ||
     phoneValue === 'invalid' ||
     emailValue === 'invalid' ||
+    privacyEmailValue === 'invalid' ||
     websiteValue === 'invalid'
   ) {
     return null;
@@ -124,6 +133,7 @@ export function parseCompanyProfile(value: unknown): CompanyProfile | null {
     phone: phoneValue,
     additionalPhones: extra,
     email: emailValue,
+    privacyEmail: privacyEmailValue,
     website: websiteValue,
   };
 }

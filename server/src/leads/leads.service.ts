@@ -22,9 +22,13 @@ import {
 import { startOfNextDay } from '../common/company-time';
 import { ownerScope, scopeUserIds } from '../common/authorization/owner-scope';
 import {
+  ACCOUNT_NAME_MAX_LENGTH,
+  CONTACT_JOB_TITLE_MAX_LENGTH,
   CONTACT_SEARCH_MAX_WORDS,
   DEFAULT_TX_OPTIONS,
   LEAD_DUPLICATES_MAX,
+  LEAD_NAME_MAX_LENGTH,
+  LEAD_REQUIREMENT_MAX_LENGTH,
   SEARCH_CANDIDATES,
 } from '../common/constants';
 import { hasCode, isDeadlock, p2002Targets } from '../common/db-helpers';
@@ -104,10 +108,11 @@ import {
   type FunnelCounts,
   type StatusCounts,
 } from './lead-funnel';
-import { readIntakeAnswers } from './lead-intake';
+import { readIntakeAnswers, toIntakeAnswers } from './lead-intake';
 import { leadReport, type LeadReport } from './lead-report';
 import { resolveStatus, statusAfterOutcome } from './lead-status';
 import type {
+  AutomaticLeadInput,
   LeadDetail,
   LeadDuplicateMatch,
   LeadDuplicateReason,
@@ -134,6 +139,7 @@ const MSG_ARCHIVED_READONLY = 'Unarchive this lead before editing it';
 const MSG_ALREADY_ARCHIVED = 'This lead is already archived';
 const MSG_NOT_ARCHIVED = 'This lead is not archived';
 const MSG_BAD_PHONE = 'Enter a valid phone number';
+const MSG_NOT_PENDING = 'This lead does not need assigning';
 const MSG_NEEDS_CONTACT = 'Enter a phone number or an email';
 const MSG_BAD_SOURCE = 'Choose an active lead source';
 const MSG_EMPTY_UPDATE = 'Change at least one field';
@@ -189,6 +195,13 @@ const SORT_MAP: Record<LeadSort, Prisma.LeadOrderByWithRelationInput> = {
   nextFollowUpAt: { nextFollowUpAt: { sort: 'asc', nulls: 'last' } },
   '-nextFollowUpAt': { nextFollowUpAt: { sort: 'desc', nulls: 'last' } },
 };
+
+/** Trimmed and cut to the column limit; null when nothing is left. */
+function cutOrNull(value: string | null, max: number): string | null {
+  if (value === null) return null;
+  const text = value.trim().slice(0, max).trim();
+  return text === '' ? null : text;
+}
 
 type EmailParts = {
   email: string | null;
@@ -480,7 +493,12 @@ export class LeadsService implements OwnedRecords, RecordAccess {
         ? []
         : await tx.lead.updateManyAndReturn({
             where: { ...this.scopeWhere(user), OR: candidates },
-            data: { ownerId: newOwnerId, updatedAt: new Date() },
+            data: {
+              ownerId: newOwnerId,
+              // Plan 28: an assigned lead is no longer waiting to be assigned.
+              assignPendingSince: null,
+              updatedAt: new Date(),
+            },
             select: { id: true },
           });
     const movedIds = new Set(written.map((row) => row.id));
@@ -563,6 +581,9 @@ export class LeadsService implements OwnedRecords, RecordAccess {
     if (query.statuses?.length) and.push({ status: { in: query.statuses } });
     if (query.tagIds?.length) {
       and.push({ tags: { some: { tagId: { in: query.tagIds } } } });
+    }
+    if (query.needsAssigning === 'true') {
+      and.push({ assignPendingSince: { not: null } });
     }
     if (query.followUps?.length) {
       const now = new Date();
@@ -1112,6 +1133,176 @@ export class LeadsService implements OwnedRecords, RecordAccess {
   ): Promise<void> {
     const contact = this.contactParts(dto.email, dto.phone);
     await this.insertWithin(tx, user, dto, ownerId, contact, importJobId);
+  }
+
+  /**
+   * Plan 28, 5.6: one lead that arrived by itself (Meta). There is no signed-in
+   * person: `createdById` stays null and `intakeKey` is set. The caller has
+   * locked and checked `ownerId` (`UsersService.lockIntakeOwner`) and holds the
+   * transaction. Always New, always marked Needs assigning. Relaxed only where
+   * plan 10 allows it for automatic leads: an unusable email or phone is kept
+   * as received with no normalized value, a missing source is allowed, and
+   * duplicates are never blocked. Over-long text is cut, not refused. Returns
+   * the new lead's id; a repeat of the same `intakeKey` throws P2002.
+   */
+  async intakeWithin(
+    tx: Prisma.TransactionClient,
+    input: AutomaticLeadInput,
+  ): Promise<string> {
+    let sourceId: string | null = null;
+    if (input.sourceId !== null) {
+      const chosen = await this.sources.lockForUse(
+        tx,
+        input.companyId,
+        input.sourceId,
+      );
+      if (chosen?.isActive) sourceId = input.sourceId;
+    }
+    if (sourceId === null) {
+      sourceId = await this.sources.lockActiveMetaSource(tx, input.companyId);
+    }
+
+    const name = input.name
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, LEAD_NAME_MAX_LENGTH);
+    const email = this.automaticEmail(input.email);
+    const phone = this.automaticPhone(input.phone);
+    const companyName = cutOrNull(input.companyName, ACCOUNT_NAME_MAX_LENGTH);
+    const answers = toIntakeAnswers(input.answers);
+    const created = await tx.lead.create({
+      data: {
+        companyId: input.companyId,
+        ownerId: input.ownerId,
+        createdById: null,
+        intakeKey: input.intakeKey,
+        sourceId,
+        name: name === '' ? 'Lead' : name,
+        companyName,
+        normalizedCompanyName: this.companyKey(companyName),
+        jobTitle: cutOrNull(input.jobTitle, CONTACT_JOB_TITLE_MAX_LENGTH),
+        email: email.email,
+        normalizedEmail: email.normalizedEmail,
+        normalizedDomain: email.normalizedDomain,
+        phone: phone.phone,
+        normalizedPhone: phone.normalizedPhone,
+        requirement: cutOrNull(input.requirement, LEAD_REQUIREMENT_MAX_LENGTH),
+        intakeAnswers: answers.length === 0 ? Prisma.DbNull : answers,
+        status: 'NEW',
+        assignPendingSince: input.assignPending ? new Date() : null,
+      },
+      select: { id: true },
+    });
+    await this.audit.record(tx, { companyId: input.companyId, id: null }, [
+      {
+        action: 'lead.created',
+        entityId: created.id,
+        after: {
+          ownerId: input.ownerId,
+          via: input.audit.via,
+          metaFormId: input.audit.metaFormId,
+          metaEventId: input.audit.metaEventId,
+          assignPending: input.assignPending,
+        },
+      },
+    ]);
+    this.logger.log(`[leads:intake] lead=${created.id} owner=${input.ownerId}`);
+    return created.id;
+  }
+
+  /** The lead an intake key already made, for a repeat of the same Meta lead. */
+  async idByIntakeKey(
+    tx: Pick<Prisma.TransactionClient, 'lead'>,
+    companyId: string,
+    intakeKey: string,
+  ): Promise<string | null> {
+    const row = await tx.lead.findFirst({
+      where: { companyId, intakeKey },
+      select: { id: true },
+    });
+    return row?.id ?? null;
+  }
+
+  /**
+   * Plan 28, 5.14: the names of the leads in this list that the reader may
+   * open (LEADS view and scope), in one query. An id that is not theirs is
+   * simply absent; it never throws.
+   */
+  async visibleNames(
+    user: AuthUser,
+    ids: readonly string[],
+  ): Promise<Map<string, string>> {
+    if (ids.length === 0 || !hasPermission(user, MODULE, 'view')) {
+      return new Map();
+    }
+    const rows = await this.prisma.lead.findMany({
+      where: { ...this.scopeWhere(user), id: { in: [...ids] } },
+      select: { id: true, name: true },
+    });
+    return new Map(rows.map((row) => [row.id, row.name]));
+  }
+
+  /**
+   * "Keep with <owner>" (plan 28, 5.7): the holding person keeps the lead, so
+   * it no longer needs assigning. Needs LEADS assign (route) and the lead in
+   * scope (404 otherwise). 409 when it was not waiting.
+   */
+  async keepOwner(user: AuthUser, id: string): Promise<LeadDetail> {
+    if (!hasPermission(user, MODULE, 'assign')) {
+      throw new ForbiddenException(FORBIDDEN_MESSAGE);
+    }
+    try {
+      const detail = await this.write(async (tx) => {
+        await this.lockRow(tx, user, id, 'update');
+        const current = await tx.lead.findFirst({
+          where: { id, ...this.scopeWhere(user) },
+          select: { ownerId: true, assignPendingSince: true },
+        });
+        if (!current) throw new NotFoundException(MSG_LEAD_NOT_FOUND);
+        if (current.assignPendingSince === null) {
+          throw new ConflictException(MSG_NOT_PENDING);
+        }
+        await tx.lead.updateMany({
+          where: { id, ...this.scopeWhere(user) },
+          data: { assignPendingSince: null },
+        });
+        await this.audit.record(tx, user, [
+          {
+            action: 'lead.assignment_kept',
+            entityId: id,
+            after: { ownerId: current.ownerId },
+          },
+        ]);
+        return this.loadDetail(tx, user, id);
+      });
+      this.logger.log(`[leads:keepOwner] actor=${user.id} lead=${id}`);
+      return detail;
+    } catch (error) {
+      throw this.fail('keepOwner', error, MSG_SAVE_FAILED);
+    }
+  }
+
+  /** Automatic leads keep an unusable email as received, with no normalized value. */
+  private automaticEmail(input: string | null): EmailParts {
+    const email = cutOrNull(input, 254);
+    if (email === null) {
+      return { email: null, normalizedEmail: null, normalizedDomain: null };
+    }
+    if (!isEmail(email, { allow_utf8_local_part: false })) {
+      return { email, normalizedEmail: null, normalizedDomain: null };
+    }
+    return this.emailParts(email);
+  }
+
+  /** Valid: as received plus E.164. Invalid: as received, nothing to match on. */
+  private automaticPhone(input: string | null): PhoneParts {
+    const phone = cutOrNull(input, 40);
+    if (phone === null) return { phone: null, normalizedPhone: null };
+    const result = normalizePhone(phone);
+    return {
+      phone,
+      normalizedPhone: result.valid ? result.e164 : null,
+    };
   }
 
   private async insertWithin(
@@ -1667,6 +1858,8 @@ export class LeadsService implements OwnedRecords, RecordAccess {
         conversionCreatedContact: result.contactCreated,
         // Its open follow-ups moved to the deal.
         nextFollowUpAt: null,
+        // Plan 28: converting settles who has it.
+        assignPendingSince: null,
         ...(dealId === undefined ? {} : { convertedDealId: dealId }),
       },
     });
@@ -1891,6 +2084,7 @@ export class LeadsService implements OwnedRecords, RecordAccess {
       createdAt: record.createdAt.toISOString(),
       updatedAt: record.updatedAt.toISOString(),
       nextFollowUpAt: record.nextFollowUpAt?.toISOString() ?? null,
+      needsAssigning: record.assignPendingSince !== null,
       actions: {
         edit:
           hasPermission(user, MODULE, 'edit') &&
@@ -1913,6 +2107,7 @@ export class LeadsService implements OwnedRecords, RecordAccess {
     return {
       ...item,
       requirement: record.requirement,
+      assignPendingSince: record.assignPendingSince?.toISOString() ?? null,
       intakeAnswers: readIntakeAnswers(record.intakeAnswers),
       phoneE164: record.normalizedPhone,
       unqualifiedReason: record.unqualifiedReason,
@@ -1926,6 +2121,9 @@ export class LeadsService implements OwnedRecords, RecordAccess {
           hasPermission(user, MODULE, 'configure') &&
           record.status === 'CONVERTED' &&
           record.archivedAt === null,
+        keepOwner:
+          record.assignPendingSince !== null &&
+          hasPermission(user, MODULE, 'assign'),
       },
     };
   }

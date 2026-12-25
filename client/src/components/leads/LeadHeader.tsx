@@ -16,7 +16,9 @@ import {
 import { TagBadge } from "@/components/common/TagBadge";
 import { LeadContactActions } from "@/components/leads/LeadContactActions";
 import type { LeadFormField } from "@/components/leads/LeadFormSheet";
+import { KeepWithOwnerButton } from "@/components/leads/KeepWithOwnerButton";
 import { LeadStatusPath } from "@/components/leads/LeadStatusPath";
+import { NeedsAssigningBadge } from "@/components/leads/NeedsAssigningBadge";
 import type { LeadClosedStatus, LeadPathStatus } from "@/lib/leads";
 import { fullDateTime, relativeTime } from "@/lib/relative-time";
 import type { LeadDetail } from "@/types";
@@ -109,13 +111,17 @@ export function LeadHeader({
             {" · "}Assigned to {lead.owner.name}
             {lead.owner.isActive ? "" : " (inactive)"}
           </p>
-          <p className="mt-1 text-xs wrap-anywhere text-muted-foreground">
+          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs wrap-anywhere text-muted-foreground">
             {lead.createdBy
               ? `Added by ${lead.createdBy.name}`
               : "Added automatically"}
+            {lead.needsAssigning ? <NeedsAssigningBadge /> : null}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
+          {actions.keepOwner && (
+            <KeepWithOwnerButton leadId={lead.id} ownerName={lead.owner.name} />
+          )}
           {onConvert && (
             <Button
               id="lead-convert"

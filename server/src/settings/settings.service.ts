@@ -94,6 +94,7 @@ import type {
   LogoDownload,
   PeriodProformaSettingsRead,
   ProformaSettingsRead,
+  PublicLegalEntity,
   QuotationSettingsRead,
   UploadedLogoFile,
 } from './settings.types';
@@ -1047,6 +1048,41 @@ export class SettingsService {
     return parsed;
   }
 
+  /**
+   * Plan 28, 4.4a: for the public legal pages, with no signed-in person. One
+   * company per deployment in v1: the oldest. Reads only six fields of the
+   * profile; never the TRN, the bank or anything else.
+   */
+  async publicLegalEntity(): Promise<PublicLegalEntity> {
+    try {
+      const company = await this.prisma.company.findFirst({
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        select: { id: true },
+      });
+      if (company === null) {
+        return {
+          legalName: '',
+          addressLines: [],
+          email: null,
+          privacyEmail: null,
+          phone: null,
+          website: null,
+        };
+      }
+      const profile = await this.companyProfile(company.id);
+      return {
+        legalName: profile.legalName,
+        addressLines: profile.addressLines,
+        email: profile.email,
+        privacyEmail: profile.privacyEmail ?? profile.email,
+        phone: profile.phone,
+        website: profile.website,
+      };
+    } catch (error) {
+      throw this.fail('publicLegalEntity', error, MSG_COMPANY_LOAD_FAILED);
+    }
+  }
+
   /** The stored branding. Missing row: no logo. Invalid value: 500, logged. */
   private async branding(
     companyId: string,
@@ -1150,6 +1186,7 @@ export class SettingsService {
       phone,
       additionalPhones,
       email: dto.email ?? null,
+      privacyEmail: dto.privacyEmail ?? null,
       website: dto.website ?? null,
     });
     if (profile === null) {
@@ -1214,6 +1251,7 @@ export class SettingsService {
       phone: value.phone,
       additionalPhones: value.additionalPhones,
       email: value.email,
+      privacyEmail: value.privacyEmail,
       website: value.website,
     });
     const profileDiff = diffFields(

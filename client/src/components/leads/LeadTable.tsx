@@ -22,6 +22,7 @@ import {
 import { TagBadge } from "@/components/common/TagBadge";
 import { FollowUpDateBadge } from "@/components/follow-ups/FollowUpDateBadge";
 import { LeadStatusBadge } from "@/components/leads/LeadStatusBadge";
+import { NeedsAssigningBadge } from "@/components/leads/NeedsAssigningBadge";
 import {
   LeadActionsMenu,
   hasLeadAction,
@@ -177,6 +178,7 @@ export function LeadTable({
                     {lead.archivedAt ? (
                       <Badge variant="outline">Archived</Badge>
                     ) : null}
+                    {lead.needsAssigning ? <NeedsAssigningBadge /> : null}
                   </div>
                   {lead.jobTitle ? (
                     <div

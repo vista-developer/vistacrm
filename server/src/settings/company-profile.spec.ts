@@ -8,6 +8,7 @@ const valid = {
   phone: '+971501234567',
   additionalPhones: ['+97141234567'],
   email: 'info@vista.test',
+  privacyEmail: 'privacy@vista.test',
   website: 'https://vista.test',
 };
 
@@ -23,6 +24,7 @@ describe('parseCompanyProfile', () => {
       phone: null,
       additionalPhones: [],
       email: null,
+      privacyEmail: null,
       website: null,
     });
   });
@@ -35,6 +37,7 @@ describe('parseCompanyProfile', () => {
       phone: null,
       additionalPhones: [],
       email: null,
+      privacyEmail: null,
       website: null,
     });
   });
@@ -57,6 +60,7 @@ describe('parseCompanyProfile', () => {
     ['a phone without +', { ...valid, phone: '971501234567' }],
     ['a phone with spaces', { ...valid, phone: '+971 50 123 4567' }],
     ['a bad email', { ...valid, email: 'not-an-email' }],
+    ['a bad privacy email', { ...valid, privacyEmail: 'nope' }],
     ['an email over 254', { ...valid, email: `${'a'.repeat(250)}@x.co` }],
     ['a blank website', { ...valid, website: '  ' }],
     ['a website over 200', { ...valid, website: 'x'.repeat(201) }],
@@ -86,6 +90,11 @@ describe('parseCompanyProfile', () => {
       ...valid,
       additionalPhones: [],
     });
+  });
+
+  it('reads a stored profile without a privacy email as none', () => {
+    const { privacyEmail: _p, ...old } = valid;
+    expect(parseCompanyProfile(old)?.privacyEmail).toBeNull();
   });
 
   it('accepts four address lines of 120 characters', () => {

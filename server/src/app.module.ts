@@ -25,6 +25,7 @@ import { ProformasModule } from './proformas/proformas.module';
 import { QuotationTemplatesModule } from './quotation-templates/quotation-templates.module';
 import { BrandingModule } from './branding/branding.module';
 import { LeadsModule } from './leads/leads.module';
+import { MetaLeadsModule } from './meta-leads/meta-leads.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { OnlinePaymentsModule } from './online-payments/online-payments.module';
 import { RemindersModule } from './reminders/reminders.module';
@@ -73,6 +74,7 @@ import { UsersModule } from './users/users.module';
     ImportsModule,
     AuditLogModule,
     ReportsModule,
+    MetaLeadsModule,
   ],
   controllers: [AppController],
   providers: [

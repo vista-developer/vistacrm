@@ -5323,6 +5323,244 @@ Last updated: 2026-12-24
 
 **Pattern notes:** The wide dialog that shows one audit entry: Field, Before and After side by side. Use it for any "what changed" view of a record, not a Sheet. Values are shown as stored and this dialog never edits. People are named from the list response's `people` map (inactive people are suffixed). Keep the footer pinned and the height capped.
 
+### NeedsAssigningBadge
+
+Files: `client/src/components/leads/NeedsAssigningBadge.tsx`
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `Badge variant="outline"`; no fill |
+| Primary text | "Needs assigning" (inherited badge text) |
+| Secondary text | None |
+| Spacing | `h-5 gap-1 px-2`; icon beside the words |
+| Interactive states | None (display only) |
+| Feedback | `UserAdd01Icon` (Hugeicons) with the words, so colour is not the signal |
+| Accent | None |
+
+**Pattern notes:** Marks an automatic lead that waits with its holding person until a manager or admin assigns it. Used on the lead list, the board card and the lead header. Do not use the due-today token for it (review fix, 2026-12-24).
+
+### IntegrationStatusBadge
+
+Files: `client/src/components/integrations/IntegrationStatusBadge.tsx`
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Badge variants: `default` (Connected), `destructive` (Needs attention), `secondary` (Not connected), `outline` (Not set up on the server) |
+| Primary text | Badge label |
+| Secondary text | None |
+| Spacing | `h-6 gap-1.5 px-2.5` |
+| Interactive states | None |
+| Feedback | Icon per state (CheckmarkCircle02, Alert02, Circle, Settings02) with the label |
+| Accent | Connected uses the primary fill |
+
+**Pattern notes:** Connection state for one integration on `/settings/integrations`. The state comes from `IntegrationBadgeState` in `client/src/lib/integrations.ts`. Always show the words with the icon.
+
+### MetaEventStatusBadge
+
+Files: `client/src/components/integrations/MetaEventStatusBadge.tsx`
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Badge variants: `default` (Added), `secondary` (Waiting), `outline` (Skipped), `destructive` (Failed); Test badge `outline` |
+| Primary text | Status label from `META_EVENT_STATUS_LABEL` |
+| Secondary text | None |
+| Spacing | `h-6 gap-1.5 px-2.5`; `inline-flex flex-wrap gap-1.5` wrapper |
+| Interactive states | None (the Retry button sits beside it in the events list) |
+| Feedback | Icon per status (CheckmarkCircle02, Clock01, Cancel01, Alert02) with the label |
+| Accent | None |
+
+**Pattern notes:** One row status for a Meta lead event. `isTest` adds a Test badge beside it for test leads. Do not invent new status colours.
+
+### MetaFormSettingsDialog
+
+Files: `client/src/components/integrations/MetaFormSettingsDialog.tsx`
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `DialogContent` with `showCloseButton={false}`, `sm:max-w-2xl md:max-w-[min(72rem,calc(100vw-4rem))]`, grid rows `auto / minmax(0,1fr) / auto`, `p-0`; full screen on phones (`max-md:inset-0 max-md:h-svh`). Two panes from `lg`: `lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]`, a `lg:border-s` divider |
+| Primary text | Title is the form name; description "Choose how leads from this form come in and where each answer goes." |
+| Secondary text | Hints `text-sm text-muted-foreground` (holding person, answers going to What they need); field type `text-xs text-muted-foreground` |
+| Spacing | Body `gap-6`, panes `gap-4`; footer `border-t border-border/60 px-6 py-4` |
+| Interactive states | Receive switch, Lead source (`OptionSelect`), Holding person (`OwnerSelect`, LEADS), one `OptionSelect` per form question. Footer: Cancel `outline`, Save `default` ("Saving…"); `max-md:h-11` on each button |
+| Feedback | Field errors `text-sm text-destructive` with `role="alert"` and `aria-invalid`; a polite live region holds a destructive Alert for "This form changed on Facebook" (with Refresh forms) or a general failure. Save is disabled until something changes |
+| Accent | Save is the primary button |
+
+**Pattern notes:** Settings of one Facebook lead form, in the wide two-pane dialog like `ExportDialog`. The footer stays pinned. Save is refused locally when a holding person is missing (while enabled) or the field map has a problem (`mappingProblem`), and the server errors are placed on the matching field. The body mounts only while open, so each opening starts from the saved form.
+
+### LegalDocument
+
+Files: `client/src/components/legal/LegalDocument.tsx`
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None (the `(legal)` layout supplies the surface) |
+| Primary text | `h1` `text-3xl font-semibold tracking-tight`; section `h2` `text-xl font-semibold`; body `text-base leading-7` |
+| Secondary text | Summary and effective line `text-muted-foreground` ("Draft, not yet in effect" while draft); draft note `text-sm text-muted-foreground` |
+| Spacing | Article `grid gap-8`; header and sections `grid gap-3`; lists `space-y-1.5 ps-6` |
+| Interactive states | None |
+| Feedback | Draft banner (LegalDraftBanner) while the text is a draft; per-section draft note in a `bg-muted` block, hidden in print |
+| Accent | None |
+
+**Pattern notes:** Lays out a structured legal text (`LegalText` from `client/src/lib/legal/legal-document.ts`): the title, summary, effective line, numbered sections, and the contact block where a section asks for it. `children` go after the sections (the deletion form and the Meta status). Do not hard-code legal wording in components.
+
+### LegalDraftBanner
+
+Files: `client/src/components/legal/LegalDraftBanner.tsx`
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `Alert role="note"`; `print:border print:bg-transparent` |
+| Primary text | "Draft" in medium weight, then the sentence with the firm's legal name |
+| Secondary text | Alert description |
+| Spacing | Alert defaults |
+| Interactive states | None |
+| Feedback | Shown only while `isLegalDraft()` is true (`LEGAL_TEXT_STATUS`) |
+| Accent | None |
+
+**Pattern notes:** Appears on every legal page until the firm approves the text. Remove it only by changing `LEGAL_TEXT_STATUS`, never by hiding it in one page.
+
+### LegalContactBlock
+
+Files: `client/src/components/legal/LegalContactBlock.tsx`
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None |
+| Primary text | Legal name `font-medium`; address lines `text-base leading-7`, in `<address class="not-italic">` |
+| Secondary text | Loading skeletons (`Skeleton h-5`); load failure as `text-sm text-muted-foreground` with `role="status"` |
+| Spacing | `grid gap-1` (loading `grid gap-2`) |
+| Interactive states | Mail and tel links `text-primary underline-offset-4 hover:underline print:text-foreground`; the phone is `dir="ltr"` |
+| Feedback | `aria-busy` skeleton while loading; a plain message on error |
+| Accent | Links use the primary text colour |
+
+**Pattern notes:** The firm's contact details from `GET /public/legal-entity`, set in Settings > Company. The privacy email is shown first, and the general email only when it differs. Keep the page readable when the details cannot be loaded.
+
+### LegalNavLinks
+
+Files: `client/src/components/legal/LegalNavLinks.tsx`
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None |
+| Primary text | None |
+| Secondary text | Links and separators `text-xs text-muted-foreground`; hover `text-foreground` |
+| Spacing | List `flex flex-wrap gap-x-2 gap-y-1`; links `inline-flex min-h-6`, `max-md:min-h-11` |
+| Interactive states | Underline on hover; focus ring `focus-visible:ring-2 focus-visible:ring-ring` |
+| Feedback | None |
+| Accent | None |
+
+**Pattern notes:** Privacy policy, Terms of service and Delete my data links. `only` limits the set (the sign-in page and the quotation layout show the first two). Hidden in print. Do not add app navigation here.
+
+### LegalFooterName
+
+Files: `client/src/components/legal/LegalFooterName.tsx`
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None |
+| Primary text | Inherited from the footer (`text-xs text-muted-foreground`) |
+| Secondary text | None |
+| Spacing | None |
+| Interactive states | None |
+| Feedback | Renders nothing while loading or if the legal entity cannot be loaded |
+| Accent | None |
+
+**Pattern notes:** The firm's legal name in the `(legal)` footer, from the same public legal-entity query as LegalContactBlock.
+
+### DataDeletionRequest
+
+Files: `client/src/components/legal/DataDeletionRequest.tsx`
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Section `grid gap-4 rounded-2xl bg-muted/40 p-4 sm:p-6`; hidden in print |
+| Primary text | Heading "Ask us to delete your data" `text-xl font-semibold tracking-tight`; intro `text-sm text-muted-foreground` |
+| Secondary text | Field errors `text-sm text-destructive`; the not-set-up note `text-sm text-muted-foreground` |
+| Spacing | Form `grid gap-4`; each field `grid gap-1.5` |
+| Interactive states | Full name, Email, Phone (`PhoneInput`), Company (optional), Anything that helps (Textarea, 2,000 characters), an understanding checkbox. Prepare email (submit, `max-md:h-11`) and Copy text (`outline`, `max-md:h-11`) |
+| Feedback | Errors with `role="alert"`, linked by `aria-invalid` and `aria-describedby`; a toast "Copied" or an error toast; a status line when no contact email is set |
+| Accent | Prepare email is the primary button |
+
+**Pattern notes:** Prepares a `mailto:` email to the firm's privacy contact, or copies the same text. Nothing is sent to the server and nothing is stored (plan 28 Q23). Both buttons use one `requestText` so the copy matches the email. Do not add a server call here.
+
+### MetaDeletionStatus
+
+Files: `client/src/components/legal/MetaDeletionStatus.tsx`
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Section `grid gap-3 rounded-2xl bg-muted/40 p-4 sm:p-6`; the not-found state is an `Alert` |
+| Primary text | Heading "Your Facebook deletion request" `text-xl font-semibold tracking-tight`; status lines `text-base leading-7` |
+| Secondary text | The note about lead records `text-sm text-muted-foreground` |
+| Spacing | `grid gap-1` for the status |
+| Interactive states | None |
+| Feedback | Skeleton `aria-busy` while loading; `Alert` "We could not find this request" for a bad or unknown code; `role="status"` on the result |
+| Accent | None |
+
+**Pattern notes:** Shows the status of a request Meta passed on, from `/data-deletion?code=...` (16 letters and digits). Renders nothing without a code. Leads are our enquiry records, not data about the Facebook account holder, so the note says they are not deleted.
+
+### (legal) route layout
+
+Files: `client/src/app/(legal)/layout.tsx` (pages: `privacy-policy`, `terms-of-service`, `data-deletion`)
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Page `bg-background text-foreground`; header and footer `border-b` / `border-t border-border/60` |
+| Primary text | `BrandMark` in the header; the page `h1` is set by LegalDocument |
+| Secondary text | Footer `text-xs text-muted-foreground` |
+| Spacing | Content column `max-w-3xl`, `px-4 py-10 sm:px-6`; header and footer `py-3` / `py-6` |
+| Interactive states | Brand link to `/login` (`aria-label="Vista CRM sign-in"`); LegalNavLinks in the header and footer |
+| Feedback | None |
+| Accent | None |
+
+**Pattern notes:** Public legal pages with no sign-in, no app navigation and no staff data. Keep this layout free of anything from `(protected)`. Metadata: indexable, `referrer: no-referrer`, because Meta asks for the privacy policy link. Print hides the chrome.
+
+### useStartMetaConnect
+
+Files: `client/src/hooks/useStartMetaConnect.ts`
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Not a visual; the caller owns the button |
+| Primary text | None |
+| Secondary text | None |
+| Spacing | None |
+| Interactive states | Returns `{ start, starting, error, clearError }`. `starting` stays true after the browser is sent away, so the button cannot be pressed twice |
+| Feedback | `error` from `isApiError`, or "Something went wrong. Try again." |
+| Accent | None |
+
+**Pattern notes:** Asks the server for a one-use Facebook sign-in link, then sends this same tab to it (plan 28 Q10). Used by Connect and Reconnect. Facebook returns the person to `/settings/integrations/meta/callback`.
+
+### COMPANY_ONLY_ACTIONS and isCompanyOnlyModule
+
+Files: `client/src/lib/permission-modules.ts`
+Last updated: 2026-12-24
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None (data only) |
+| Primary text | None |
+| Secondary text | None |
+| Spacing | None |
+| Interactive states | None |
+| Feedback | The permission matrix shows only the allowed actions and "Whole company" for these modules |
+| Accent | None |
+
+**Pattern notes:** Maps modules that are always company-wide to the actions they allow: AUDIT_LOG is view only; INTEGRATIONS is view and configure. `isCompanyOnlyModule` tells `PermissionMatrixTable` which modules to lock to Company scope (it also sets the scope in `permission-modules.ts`). Replaces `VIEW_ONLY_COMPANY_MODULES`, which is gone from the client. Keep the server rule in step with this list; the server refuses other actions for AUDIT_LOG (see `RolesService`).
+
 ## Planned patterns (register when built)
 
 - `StatusBadge` — maps lead/deal/task state to `status-*` tokens

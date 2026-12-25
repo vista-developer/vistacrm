@@ -59,6 +59,7 @@ export const PERMISSION_MODULES: readonly PermissionModule[] = [
   'SETTINGS',
   'IMPORTS',
   'AUDIT_LOG',
+  'INTEGRATIONS',
 ];
 
 const CODE_TO_CAPABILITY: Record<string, Capability> = {
@@ -109,6 +110,7 @@ const ADMIN: Record<PermissionModule, PermissionDefault> = {
   SETTINGS: p('COMPANY', 'V'),
   IMPORTS: p('COMPANY', 'V C Im'),
   AUDIT_LOG: p('COMPANY', 'V'),
+  INTEGRATIONS: p('COMPANY', 'V Cf'),
 };
 
 const MANAGER: Record<PermissionModule, PermissionDefault> = {
@@ -130,6 +132,7 @@ const MANAGER: Record<PermissionModule, PermissionDefault> = {
   SETTINGS: NONE,
   IMPORTS: NONE,
   AUDIT_LOG: NONE_COMPANY,
+  INTEGRATIONS: NONE_COMPANY,
 };
 
 const SALES: Record<PermissionModule, PermissionDefault> = {
@@ -153,6 +156,7 @@ const SALES: Record<PermissionModule, PermissionDefault> = {
   SETTINGS: NONE,
   IMPORTS: NONE,
   AUDIT_LOG: NONE_COMPANY,
+  INTEGRATIONS: NONE_COMPANY,
 };
 
 const SERVICE_STAFF: Record<PermissionModule, PermissionDefault> = {
@@ -175,6 +179,7 @@ const SERVICE_STAFF: Record<PermissionModule, PermissionDefault> = {
   SETTINGS: NONE,
   IMPORTS: NONE,
   AUDIT_LOG: NONE_COMPANY,
+  INTEGRATIONS: NONE_COMPANY,
 };
 
 export const BUILT_IN_ROLES: readonly BuiltInRole[] = [

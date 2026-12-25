@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { ShieldCheckIcon } from "@hugeicons/core-free-icons";
 import { LoginBrandPanel } from "@/components/auth/LoginBrandPanel";
+import { LegalNavLinks } from "@/components/legal/LegalNavLinks";
 
 type AuthPageShellProps = {
   ariaLabel: string;
@@ -42,6 +43,10 @@ export function AuthPageShell({ ariaLabel, children }: AuthPageShellProps) {
           />
           <p>Authorised users only.</p>
         </div>
+        <LegalNavLinks
+          only={["/privacy-policy", "/terms-of-service"]}
+          className="flex justify-center pt-3"
+        />
       </section>
     </main>
   );

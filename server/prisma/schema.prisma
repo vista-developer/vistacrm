@@ -36,6 +36,7 @@ enum PermissionModule {
   SETTINGS
   IMPORTS
   AUDIT_LOG
+  INTEGRATIONS
 }
 
 enum PermissionScope {
@@ -54,6 +55,11 @@ model Company {
 
   roles                CompanyRole[]
   importJobs           ImportJob[]
+  metaConnection       MetaConnection?
+  metaPages            MetaPage[]
+  metaLeadForms        MetaLeadForm[]
+  metaLeadEvents       MetaLeadEvent[]
+  metaOAuthStates      MetaOAuthState[]
   rolePermissions      RolePermission[]
   users                User[]
   teams                Team[]
@@ -155,19 +161,25 @@ model RolePermission {
 }
 
 model User {
-  importJobs ImportJob[] @relation("ImportJobCreator")
-  id                 String    @id @default(uuid()) @db.Uuid
-  companyId          String    @db.Uuid
-  companyRoleId      String    @db.Uuid
-  teamId             String?   @db.Uuid
-  reportingManagerId String?   @db.Uuid
-  email              String    @unique
-  name               String
-  passwordHash       String
-  isActive           Boolean   @default(true)
-  passwordSetAt      DateTime? @db.Timestamptz(3)
-  createdAt          DateTime  @default(now()) @db.Timestamptz(3)
-  updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
+  importJobs          ImportJob[]      @relation("ImportJobCreator")
+  metaConnectedBy     MetaConnection[] @relation("MetaConnectedBy")
+  metaFallbackFor     MetaConnection[] @relation("MetaFallbackOwner")
+  metaFormsUpdated    MetaLeadForm[]   @relation("MetaFormUpdatedBy")
+  metaFormsBackfilled MetaLeadForm[]   @relation("MetaFormBackfillBy")
+  metaFormsHolding    MetaLeadForm[]   @relation("MetaFormHoldingOwner")
+  metaOAuthStates     MetaOAuthState[] @relation("MetaOAuthStateUser")
+  id                  String           @id @default(uuid()) @db.Uuid
+  companyId           String           @db.Uuid
+  companyRoleId       String           @db.Uuid
+  teamId              String?          @db.Uuid
+  reportingManagerId  String?          @db.Uuid
+  email               String           @unique
+  name                String
+  passwordHash        String
+  isActive            Boolean          @default(true)
+  passwordSetAt       DateTime?        @db.Timestamptz(3)
+  createdAt           DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime         @updatedAt @db.Timestamptz(3)
 
   company                      Company               @relation(fields: [companyId], references: [id], onDelete: Restrict)
   companyRole                  CompanyRole           @relation(fields: [companyRoleId], references: [id], onDelete: Restrict)
@@ -475,6 +487,10 @@ enum AuditEntity {
   SERVICE_CYCLE
   DATA_EXPORT
   IMPORT_JOB
+  META_CONNECTION
+  META_PAGE
+  META_FORM
+  META_LEAD_EVENT
 }
 
 // Sources that code must be able to find whatever they are renamed to.
@@ -499,9 +515,10 @@ model LeadSource {
   createdAt      DateTime       @default(now()) @db.Timestamptz(3)
   updatedAt      DateTime       @updatedAt @db.Timestamptz(3)
 
-  company   Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  createdBy User?   @relation("LeadSourceCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  company   Company        @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  createdBy User?          @relation("LeadSourceCreator", fields: [createdById], references: [id], onDelete: SetNull)
   leads     Lead[]
+  metaForms MetaLeadForm[]
 
   @@unique([companyId, normalizedName])
   @@unique([companyId, systemKey])
@@ -565,6 +582,9 @@ model Lead {
   convertedAccountId       String?                @db.Uuid
   convertedContactId       String?                @db.Uuid
   convertedDealId          String?                @unique @db.Uuid
+  // Set when an automatic lead arrives with a holding person; cleared by LeadsService on any
+  // reassignment, handover, conversion or "Keep with". Not null = shown as "Needs assigning".
+  assignPendingSince       DateTime?              @db.Timestamptz(3)
   // A copy of the earliest open follow-up; written only by LeadsService.
   nextFollowUpAt           DateTime?              @db.Timestamptz(3)
   // True only when the current conversion created the record; undo may delete only those.
@@ -574,18 +594,19 @@ model Lead {
   createdAt                DateTime               @default(now()) @db.Timestamptz(3)
   updatedAt                DateTime               @updatedAt @db.Timestamptz(3)
 
-  company          Company      @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  owner            User         @relation("LeadOwner", fields: [ownerId], references: [id], onDelete: Restrict)
-  createdBy        User?        @relation("LeadCreator", fields: [createdById], references: [id], onDelete: Restrict)
-  source           LeadSource?  @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+  company          Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  owner            User            @relation("LeadOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  createdBy        User?           @relation("LeadCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  source           LeadSource?     @relation(fields: [sourceId], references: [id], onDelete: Restrict)
   tags             EntityTag[]
   activities       Activity[]
   attachments      Attachment[]
-  convertedAccount Account?     @relation("ConvertedAccount", fields: [convertedAccountId], references: [id], onDelete: Restrict)
-  convertedContact Contact?     @relation("ConvertedContact", fields: [convertedContactId], references: [id], onDelete: Restrict)
-  convertedDeal    Deal?        @relation("ConvertedDeal", fields: [convertedDealId], references: [id], onDelete: Restrict)
-  followUps        FollowUp[]   @relation("FollowUpLead")
-  movedFollowUps   FollowUp[]   @relation("FollowUpConvertedFrom")
+  convertedAccount Account?        @relation("ConvertedAccount", fields: [convertedAccountId], references: [id], onDelete: Restrict)
+  convertedContact Contact?        @relation("ConvertedContact", fields: [convertedContactId], references: [id], onDelete: Restrict)
+  convertedDeal    Deal?           @relation("ConvertedDeal", fields: [convertedDealId], references: [id], onDelete: Restrict)
+  followUps        FollowUp[]      @relation("FollowUpLead")
+  movedFollowUps   FollowUp[]      @relation("FollowUpConvertedFrom")
+  metaEvents       MetaLeadEvent[] @relation("MetaLeadEventLead")
 
   // Postgres treats NULLs as distinct, so no partial index is needed.
   @@unique([companyId, intakeKey])
@@ -1045,6 +1066,8 @@ enum NotificationKind {
   SERVICE_OVERDUE
   // Client-only subject; never sent in the app. Here for exhaustive switches.
   DOCUMENT_REQUEST
+  NEW_LEAD
+  INTEGRATION_ATTENTION
 }
 
 // CHECK constraints (timing fields, non-empty lists, versions) are raw SQL in the migration.
@@ -2421,4 +2444,227 @@ model ImportJob {
 
   @@index([companyId, createdAt])
   @@index([companyId, createdById, createdAt])
+}
+
+enum MetaConnectionStatus {
+  CONNECTED
+  NEEDS_RECONNECT // a token stopped working or a permission is missing; settings kept, events wait
+  DISCONNECTED // staff pressed Disconnect or Meta sent deauthorize / data deletion; no tokens kept
+}
+
+enum MetaProblem {
+  TOKEN_INVALID // Graph error 190 (expired, password changed, session invalid)
+  PERMISSIONS_MISSING // a required permission was declined or removed
+  APP_REMOVED // deauthorize callback, or 190 / subcode 458
+  LEADS_ACCESS_DENIED // the Page's Leads access does not include this app
+  DATA_ACCESS_EXPIRED // data_access_expires_at passed
+}
+
+enum MetaFieldTarget {
+  NAME // full name
+  FIRST_NAME // joined with LAST_NAME into Lead.name
+  LAST_NAME
+  EMAIL
+  PHONE
+  COMPANY_NAME
+  JOB_TITLE
+  REQUIREMENT // a "Question: answer" line in Lead.requirement ("What they need"); default for every other question
+  IGNORE
+}
+
+enum MetaEventStatus {
+  PENDING // waiting for the timer (also while the connection needs reconnecting)
+  DONE // a lead was created, or it already existed (leadId set)
+  IGNORED // deliberately not added; ignoredReason says why
+  FAILED // gave up after META_INTAKE_MAX_ATTEMPTS, or an error that retrying cannot fix
+}
+
+enum MetaEventVia {
+  WEBHOOK
+  BACKFILL
+  RETRY // staff pressed Retry on an earlier failure (same row, recorded for the list)
+}
+
+enum MetaIgnoreReason {
+  FORM_OFF // the form is not switched on
+  PAGE_OFF // the Page is not switched on
+  DISCONNECTED // the integration was disconnected before it was processed
+  DELETED_AT_META // Graph says the lead no longer exists (deleted or older than 90 days)
+}
+
+enum MetaBackfillStatus {
+  RUNNING
+  DONE
+  FAILED
+  CANCELLED
+}
+
+// One per company. Tokens are AES-256-GCM ciphertext from common/crypto/secret-box.ts, never returned by the API.
+model MetaConnection {
+  id                  String               @id @default(uuid()) @db.Uuid
+  companyId           String               @unique @db.Uuid
+  status              MetaConnectionStatus
+  problem             MetaProblem?
+  problemAt           DateTime?            @db.Timestamptz(3)
+  // Missing permission names when problem = PERMISSIONS_MISSING (max 10, CHECK).
+  missingPermissions  String[]             @default([])
+  // App-scoped Facebook user id of the person who connected, for deauthorize / deletion callbacks.
+  facebookUserId      String?
+  facebookUserName    String?
+  userTokenCipher     String?
+  userTokenExpiresAt  DateTime?            @db.Timestamptz(3)
+  dataAccessExpiresAt DateTime?            @db.Timestamptz(3)
+  connectedById       String?              @db.Uuid
+  connectedAt         DateTime?            @db.Timestamptz(3)
+  // Holds leads when a form's holding person cannot own leads (5.7). Defaults to connectedById.
+  fallbackOwnerId     String?              @db.Uuid
+  lastCheckedAt       DateTime?            @db.Timestamptz(3)
+  lastWebhookAt       DateTime?            @db.Timestamptz(3)
+  disconnectedAt      DateTime?            @db.Timestamptz(3)
+  createdAt           DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime             @updatedAt @db.Timestamptz(3)
+
+  company       Company    @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  connectedBy   User?      @relation("MetaConnectedBy", fields: [connectedById], references: [id], onDelete: Restrict)
+  fallbackOwner User?      @relation("MetaFallbackOwner", fields: [fallbackOwnerId], references: [id], onDelete: Restrict)
+  pages         MetaPage[]
+
+  @@index([facebookUserId])
+}
+
+model MetaPage {
+  id               String    @id @default(uuid()) @db.Uuid
+  companyId        String    @db.Uuid
+  connectionId     String    @db.Uuid
+  // Meta's Page id (numeric string).
+  metaPageId       String
+  name             String
+  // Set when the Page was found through a Business portfolio (owned_pages).
+  businessId       String?
+  businessName     String?
+  tokenCipher      String?
+  // False when the last connect no longer listed this Page (token cleared).
+  available        Boolean   @default(true)
+  isSelected       Boolean   @default(false)
+  subscribedAt     DateTime? @db.Timestamptz(3)
+  // Short Graph error code when subscribing failed (no message text).
+  subscribeError   String?
+  formsRefreshedAt DateTime? @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @db.Timestamptz(3)
+
+  company    Company        @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  connection MetaConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  forms      MetaLeadForm[]
+
+  @@unique([companyId, metaPageId])
+  @@index([connectionId])
+}
+
+model MetaLeadForm {
+  id                  String              @id @default(uuid()) @db.Uuid
+  companyId           String              @db.Uuid
+  pageId              String              @db.Uuid
+  metaFormId          String
+  name                String
+  // Meta's status as text (ACTIVE, ARCHIVED, DELETED, DRAFT...), shown only.
+  metaStatus          String
+  locale              String?
+  // Snapshot of the form's questions: [{ key, label, type }] (CHECK array, <= 50).
+  questions           Json
+  // [{ key, target }] for every question key (CHECK array, <= 50).
+  fieldMap            Json
+  isEnabled           Boolean             @default(false)
+  sourceId            String?             @db.Uuid
+  // Owns new leads until a manager or admin reassigns them (5.7). Required to switch the form on.
+  holdingOwnerId      String?             @db.Uuid
+  enabledAt           DateTime?           @db.Timestamptz(3)
+  updatedById         String?             @db.Uuid
+  backfillStatus      MetaBackfillStatus?
+  backfillSince       DateTime?           @db.Timestamptz(3)
+  // Graph paging cursor ("after"); opaque, not a secret.
+  backfillCursor      String?
+  backfillFound       Int                 @default(0)
+  backfillStartedById String?             @db.Uuid
+  backfillStartedAt   DateTime?           @db.Timestamptz(3)
+  backfillFinishedAt  DateTime?           @db.Timestamptz(3)
+  createdAt           DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime            @updatedAt @db.Timestamptz(3)
+
+  company           Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  page              MetaPage        @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  source            LeadSource?     @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+  holdingOwner      User?           @relation("MetaFormHoldingOwner", fields: [holdingOwnerId], references: [id], onDelete: Restrict)
+  updatedBy         User?           @relation("MetaFormUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
+  backfillStartedBy User?           @relation("MetaFormBackfillBy", fields: [backfillStartedById], references: [id], onDelete: Restrict)
+  events            MetaLeadEvent[]
+
+  @@unique([companyId, metaFormId])
+  @@index([pageId])
+  @@index([sourceId])
+  @@index([holdingOwnerId])
+}
+
+// One row per Meta lead (leadgen id), from the webhook or a backfill. The queue and the
+// "intake record" plan 10 promised. Holds ids only: answers go straight into the Lead.
+model MetaLeadEvent {
+  id            String            @id @default(uuid()) @db.Uuid
+  companyId     String            @db.Uuid
+  leadgenId     String            @unique
+  metaPageId    String
+  metaFormId    String
+  formId        String?           @db.Uuid
+  adId          String?
+  adsetId       String?
+  campaignId    String?
+  // "fb" or "ig" from Graph (null until read).
+  platform      String?
+  isOrganic     Boolean?
+  isTest        Boolean           @default(false)
+  metaCreatedAt DateTime?         @db.Timestamptz(3)
+  via           MetaEventVia
+  status        MetaEventStatus   @default(PENDING)
+  ignoredReason MetaIgnoreReason?
+  attempts      Int               @default(0)
+  nextAttemptAt DateTime          @default(now()) @db.Timestamptz(3)
+  // Short code only ("GRAPH_190", "NO_OWNER", "HTTP_TIMEOUT"); never a name, address or answer (CHECK <= 64).
+  lastErrorCode String?
+  leadId        String?           @db.Uuid
+  receivedAt    DateTime          @default(now()) @db.Timestamptz(3)
+  processedAt   DateTime?         @db.Timestamptz(3)
+  updatedAt     DateTime          @updatedAt @db.Timestamptz(3)
+
+  company Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  form    MetaLeadForm? @relation(fields: [formId], references: [id], onDelete: SetNull)
+  lead    Lead?         @relation("MetaLeadEventLead", fields: [leadId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, receivedAt])
+  @@index([formId, receivedAt])
+  @@index([leadId])
+}
+
+// One-use "state" for the Facebook dialog. Only the SHA-256 of the state is stored.
+model MetaOAuthState {
+  id        String    @id @default(uuid()) @db.Uuid
+  companyId String    @db.Uuid
+  userId    String    @db.Uuid
+  stateHash String    @unique
+  expiresAt DateTime  @db.Timestamptz(3)
+  usedAt    DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  user    User    @relation("MetaOAuthStateUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+}
+
+// Meta's data deletion callback (Q13). No personal data beyond the app-scoped id.
+model MetaDataDeletion {
+  id               String    @id @default(uuid()) @db.Uuid
+  confirmationCode String    @unique
+  facebookUserId   String
+  companyId        String?   @db.Uuid
+  receivedAt       DateTime  @default(now()) @db.Timestamptz(3)
+  completedAt      DateTime? @db.Timestamptz(3)
 }

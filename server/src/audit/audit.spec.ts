@@ -100,7 +100,15 @@ describe('audit values', () => {
                               ? 'DATA_EXPORT'
                               : prefix === 'IMPORTJOB'
                                 ? 'IMPORT_JOB'
-                                : prefix;
+                                : prefix === 'METACONNECTION'
+                                  ? 'META_CONNECTION'
+                                  : prefix === 'METAPAGE'
+                                    ? 'META_PAGE'
+                                    : prefix === 'METAFORM'
+                                      ? 'META_FORM'
+                                      : prefix === 'METALEADEVENT'
+                                        ? 'META_LEAD_EVENT'
+                                        : prefix;
       expect(ACTION_ENTITY[action]).toBe(entity);
     }
     expect(

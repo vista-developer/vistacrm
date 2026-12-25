@@ -35,6 +35,7 @@ type Draft = {
   phone: string;
   additionalPhones: PhoneLine[];
   email: string;
+  privacyEmail: string;
   website: string;
   vatRate: string;
 };
@@ -45,6 +46,7 @@ type FieldKey =
   | "phone"
   | "additionalPhones"
   | "email"
+  | "privacyEmail"
   | "website"
   | "vatRate";
 type Errors = Partial<Record<FieldKey, string>>;
@@ -65,6 +67,7 @@ function toDraft(settings: CompanySettings): Draft {
       : [""]
     ).map((text, key) => ({ key, text })),
     email: settings.email ?? "",
+    privacyEmail: settings.privacyEmail ?? "",
     website: settings.website ?? "",
     vatRate: settings.vatRate,
   };
@@ -85,6 +88,7 @@ function signature(draft: Draft): string {
     draft.phone.trim(),
     cleanPhones(draft.additionalPhones),
     draft.email.trim(),
+    draft.privacyEmail.trim(),
     draft.website.trim(),
     draft.vatRate.trim(),
   ]);
@@ -175,6 +179,12 @@ export function CompanySettingsForm({
       const email = draft.email.trim();
       if (email && (!EMAIL_PATTERN.test(email) || email.length > 254))
         found.email = "Enter a valid email address";
+      const privacyEmail = draft.privacyEmail.trim();
+      if (
+        privacyEmail &&
+        (!EMAIL_PATTERN.test(privacyEmail) || privacyEmail.length > 254)
+      )
+        found.privacyEmail = "Enter a valid email address";
       if (draft.website.trim().length > 200)
         found.website = "Use 200 characters or fewer";
       const vat = draft.vatRate.trim();
@@ -206,6 +216,7 @@ export function CompanySettingsForm({
         phone: phone || null,
         additionalPhones: cleanPhones(draft.additionalPhones),
         email: email || null,
+        privacyEmail: privacyEmail || null,
         website: draft.website.trim() || null,
         vatRate: vat,
         updatedAt: settings.updatedAt,
@@ -385,6 +396,33 @@ export function CompanySettingsForm({
                 onChange={(e) => change("email", e.target.value)}
               />
               {errorText("email")}
+            </div>
+
+            <div className="grid gap-1.5">
+              <Label htmlFor={`${uid}-privacyEmail`}>
+                Contact for privacy requests
+              </Label>
+              <Input
+                id={`${uid}-privacyEmail`}
+                type="email"
+                value={draft.privacyEmail}
+                maxLength={254}
+                disabled={pending}
+                aria-describedby={
+                  errors.privacyEmail
+                    ? `${uid}-privacyEmail-error`
+                    : `${uid}-privacyEmail-hint`
+                }
+                aria-invalid={errors.privacyEmail ? true : undefined}
+                onChange={(e) => change("privacyEmail", e.target.value)}
+              />
+              <p
+                id={`${uid}-privacyEmail-hint`}
+                className="text-sm text-muted-foreground"
+              >
+                Shown on the privacy pages. Leave empty to use the company email.
+              </p>
+              {errorText("privacyEmail")}
             </div>
 
             <div className="grid gap-1.5">

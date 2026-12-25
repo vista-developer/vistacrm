@@ -28,6 +28,10 @@ export const AUDIT_ENTITY_LABEL: Record<AuditEntity, string> = {
   BRAND_IMAGE: "Brand image",
   DATA_EXPORT: "Export",
   IMPORT_JOB: "Import",
+  META_CONNECTION: "Meta connection",
+  META_PAGE: "Meta Page",
+  META_FORM: "Meta form",
+  META_LEAD_EVENT: "Meta lead",
 };
 
 export const AUDIT_ENTITIES = Object.keys(AUDIT_ENTITY_LABEL) as AuditEntity[];

@@ -116,6 +116,35 @@ export class LeadSourcesService {
     return row ?? null;
   }
 
+  /** Plan 28: sources by id for the Meta form list, inside one company. */
+  async refsByIds(
+    companyId: string,
+    ids: readonly string[],
+  ): Promise<Map<string, LeadSourceOption>> {
+    if (ids.length === 0) return new Map();
+    const rows = await this.prisma.leadSource.findMany({
+      where: { companyId, id: { in: [...ids] } },
+      select: { id: true, name: true, isActive: true },
+    });
+    return new Map(rows.map((row) => [row.id, row]));
+  }
+
+  /**
+   * Plan 28, 5.6: the active built-in Meta source, share-locked like
+   * `lockForUse`. Null when it was deactivated.
+   */
+  async lockActiveMetaSource(
+    tx: Pick<Prisma.TransactionClient, '$queryRaw'>,
+    companyId: string,
+  ): Promise<string | null> {
+    const [row] = await tx.$queryRaw<{ id: string }[]>`
+      SELECT "id" FROM "LeadSource"
+      WHERE "companyId" = ${companyId}::uuid AND "systemKey" = 'META_LEAD_ADS'
+        AND "isActive"
+      FOR SHARE`;
+    return row?.id ?? null;
+  }
+
   /**
    * Active sources by lower-cased name, for an import's Source column (plan 27,
    * 5.7). A name used twice maps to the first by id.

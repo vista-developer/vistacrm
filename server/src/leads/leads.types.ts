@@ -1,3 +1,4 @@
+import type { IntakeAnswerInput } from './lead-intake';
 import type { LeadSourceOption } from '../lead-sources/lead-sources.types';
 import type {
   LeadStatus,
@@ -33,12 +34,32 @@ export type LeadListItem = {
   updatedAt: string;
   /** Earliest due date of its open follow-ups (a copy kept by the leads module). */
   nextFollowUpAt: string | null;
+  /** Plan 28: an automatic lead waiting for a manager or admin to assign it. */
+  needsAssigning: boolean;
   actions: {
     edit: boolean;
     reassign: boolean;
     archive: boolean;
     unarchive: boolean;
   };
+};
+
+/** One automatic lead (plan 28, 5.6). The caller has locked and checked the owner. */
+export type AutomaticLeadInput = {
+  companyId: string;
+  ownerId: string;
+  sourceId: string | null;
+  /** `meta:<leadgenId>`. */
+  intakeKey: string;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  companyName: string | null;
+  jobTitle: string | null;
+  requirement: string | null;
+  answers: IntakeAnswerInput[];
+  assignPending: true;
+  audit: { via: 'META'; metaFormId: string; metaEventId: string };
 };
 
 export type ConversionRef = { id: string; name: string };
@@ -54,6 +75,8 @@ export type LeadConversion = {
 export type LeadDetail = Omit<LeadListItem, 'actions'> & {
   conversion: LeadConversion | null;
   requirement: string | null;
+  /** When it began waiting to be assigned; null otherwise. */
+  assignPendingSince: string | null;
   /** As stored; empty when there are none. */
   intakeAnswers: IntakeAnswer[];
   /** Usable number for tel: and WhatsApp; null when the phone is not usable. */
@@ -65,6 +88,8 @@ export type LeadDetail = Omit<LeadListItem, 'actions'> & {
   actions: LeadListItem['actions'] & {
     addNote: boolean;
     undoConversion: boolean;
+    /** Needs assigning, the reader may assign and the lead is in scope. */
+    keepOwner: boolean;
   };
 };
 

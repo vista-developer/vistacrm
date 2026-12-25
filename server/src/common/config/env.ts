@@ -1,5 +1,6 @@
 import { hkdfSync } from 'node:crypto';
 import { isAbsolute, resolve } from 'node:path';
+import { parseEncryptionKey } from '../crypto/secret-box';
 
 export type SmtpConfig = {
   host: string;
@@ -17,6 +18,16 @@ export type StripeConfig = {
   mode: 'TEST' | 'LIVE';
 };
 
+/** Meta lead ads (plan 28, 5.16): all five variables, or the integration is off. */
+export type MetaConfig = {
+  appId: string;
+  appSecret: string;
+  loginConfigId: string;
+  webhookVerifyToken: string;
+  /** 32 bytes; also used by later integrations that store access keys. */
+  encryptionKey: Buffer;
+};
+
 export type Env = {
   smtp: SmtpConfig | null;
   databaseUrl: string;
@@ -26,6 +37,8 @@ export type Env = {
   linkSecret: string;
   /** Null: online payment is off (plan 19b, 5.12). */
   stripe: StripeConfig | null;
+  /** Null: the Meta integration is off (plan 28, 5.16). */
+  meta: MetaConfig | null;
   trustProxyHops: number;
   port: number;
   /** Absolute folder for private uploads. */
@@ -167,6 +180,61 @@ export function readStripeConfig(
   return { secretKey: key.trim(), webhookSecret: secret.trim(), mode };
 }
 
+const META_VARIABLES = [
+  'META_APP_ID',
+  'META_APP_SECRET',
+  'META_LOGIN_CONFIG_ID',
+  'META_WEBHOOK_VERIFY_TOKEN',
+  'INTEGRATIONS_ENCRYPTION_KEY',
+] as const;
+
+/**
+ * The five Meta variables together or none (plan 28, 5.16). Problems name the
+ * variable and never its value.
+ */
+export function readMetaConfig(
+  source: Record<string, string | undefined>,
+  problems: string[] = [],
+): MetaConfig | null {
+  const set = META_VARIABLES.filter((name) => !isBlank(source[name]));
+  if (set.length === 0) return null;
+  if (set.length < META_VARIABLES.length) {
+    problems.push(
+      'META_APP_ID, META_APP_SECRET, META_LOGIN_CONFIG_ID, META_WEBHOOK_VERIFY_TOKEN and INTEGRATIONS_ENCRYPTION_KEY must be set together',
+    );
+    return null;
+  }
+  const before = problems.length;
+  const appId = (source.META_APP_ID as string).trim();
+  const appSecret = (source.META_APP_SECRET as string).trim();
+  const loginConfigId = (source.META_LOGIN_CONFIG_ID as string).trim();
+  const verifyToken = (source.META_WEBHOOK_VERIFY_TOKEN as string).trim();
+  if (!/^\d+$/.test(appId)) problems.push('META_APP_ID must be digits');
+  if (!/^[0-9a-fA-F]{32}$/.test(appSecret)) {
+    problems.push('META_APP_SECRET must be 32 hex characters');
+  }
+  if (!/^\d+$/.test(loginConfigId)) {
+    problems.push('META_LOGIN_CONFIG_ID must be digits');
+  }
+  if (verifyToken.length < 16 || verifyToken.length > 200) {
+    problems.push('META_WEBHOOK_VERIFY_TOKEN must be 16 to 200 characters');
+  }
+  const encryptionKey = parseEncryptionKey(
+    source.INTEGRATIONS_ENCRYPTION_KEY as string,
+  );
+  if (encryptionKey === null) {
+    problems.push('INTEGRATIONS_ENCRYPTION_KEY must be 32 bytes, base64');
+  }
+  if (problems.length > before || encryptionKey === null) return null;
+  return {
+    appId,
+    appSecret,
+    loginConfigId,
+    webhookVerifyToken: verifyToken,
+    encryptionKey,
+  };
+}
+
 const DEFAULT_STORAGE_FOLDER = 'private-uploads';
 
 /**
@@ -244,6 +312,7 @@ export function validateEnv(
   const storagePath = readStoragePath(source, problems);
   const linkSecret = readLinkSecret(source, problems);
   const stripe = readStripeConfig(source, problems);
+  const meta = readMetaConfig(source, problems);
 
   if (problems.length > 0) {
     throw new Error(`Invalid environment: ${problems.join('; ')}`);
@@ -256,6 +325,7 @@ export function validateEnv(
     jwtAccessSecret: jwtAccessSecret as string,
     linkSecret: linkSecret as string,
     stripe,
+    meta,
     trustProxyHops,
     port,
     storagePath: storagePath as string,

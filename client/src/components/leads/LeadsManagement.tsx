@@ -205,8 +205,15 @@ export function LeadsManagement() {
     useListLeadsQuery(params, { skip: layout !== "list" });
 
   // The board asks for one column at a time; the list's page and size do not apply to it.
-  const { sourceIds, ownerIds, tagIds, followUps, createdFrom, createdTo } =
-    leadFilterApiParams(filters);
+  const {
+    sourceIds,
+    ownerIds,
+    tagIds,
+    followUps,
+    createdFrom,
+    createdTo,
+    needsAssigning,
+  } = leadFilterApiParams(filters);
   const board = useLeadBoard({
     enabled: layout === "board",
     filters: {
@@ -217,6 +224,7 @@ export function LeadsManagement() {
       followUps,
       createdFrom,
       createdTo,
+      needsAssigning,
       archived: filters.archived || undefined,
       sort,
     },

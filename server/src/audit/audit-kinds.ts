@@ -46,6 +46,7 @@ export const ACTION_KIND: Record<AuditAction, AuditKind> = {
   'lead.converted': 'CHANGED',
   'lead.unarchived': 'RESTORED',
   'lead.reassigned': 'REASSIGNED',
+  'lead.assignment_kept': 'CHANGED',
   'deal.created': 'CREATED',
   'deal.updated': 'CHANGED',
   'deal.archived': 'REMOVED',
@@ -193,6 +194,17 @@ export const ACTION_KIND: Record<AuditAction, AuditKind> = {
   'importjob.started': 'IMPORTED',
   'importjob.finished': 'IMPORTED',
   'importjob.cancelled': 'IMPORTED',
+  'metaconnection.connected': 'ACCESS',
+  'metaconnection.reconnected': 'ACCESS',
+  'metaconnection.disconnected': 'ACCESS',
+  'metaconnection.needs_reconnect': 'ACCESS',
+  'metaconnection.fallback_changed': 'CHANGED',
+  'metapage.selected': 'CHANGED',
+  'metapage.unselected': 'CHANGED',
+  'metaform.updated': 'CHANGED',
+  'metaform.backfill_started': 'CHANGED',
+  'metaform.backfill_cancelled': 'CHANGED',
+  'metaleadevent.retried': 'CHANGED',
 };
 
 const ENTRIES = Object.entries(ACTION_KIND) as [AuditAction, AuditKind][];

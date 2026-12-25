@@ -215,7 +215,9 @@ export function HistoryEntry({
                 ? `renamed ${file}`
                 : row.action === "FILE_DELETED"
                   ? `deleted ${file}`
-                  : row.action === "REASSIGNED"
+                  : row.action === "ASSIGNMENT_KEPT"
+                    ? `kept this lead with ${row.toOwner?.name ?? row.fromOwner?.name ?? "its current owner"}`
+                    : row.action === "REASSIGNED"
                     ? `changed the assignment from ${from} to ${to}${suffix}`
                     : row.action === "UPDATED"
                       ? `edited ${fieldNames.format(changes.map(({ field }) => labels[field]))}`

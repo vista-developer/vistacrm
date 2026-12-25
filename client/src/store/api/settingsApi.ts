@@ -77,7 +77,8 @@ export const settingsApi = baseApi.injectEndpoints({
     >({
       query: (body) => ({ url: "/settings/company", method: "PUT", body }),
       // Only on success: after a 409 the edits stay on screen until the admin presses Reload.
-      invalidatesTags: (_result, error) => (error ? [] : [COMPANY, VAT]),
+      invalidatesTags: (_result, error) =>
+        error ? [] : [COMPANY, VAT, { type: "Setting", id: "LEGAL" }],
     }),
     /**
      * The body is a FormData with one part, "file". Start it with

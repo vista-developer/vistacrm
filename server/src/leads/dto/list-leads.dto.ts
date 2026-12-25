@@ -110,6 +110,11 @@ export class ListLeadsDto {
   @Matches(DATE_PATTERN, { message: 'Enter a valid date' })
   createdTo?: string;
 
+  /** Plan 28: only automatic leads waiting to be assigned. */
+  @IsOptional()
+  @IsIn(['true'])
+  needsAssigning?: 'true';
+
   @IsOptional()
   @Transform(toBool)
   @IsBoolean()

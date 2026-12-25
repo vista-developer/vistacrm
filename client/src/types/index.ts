@@ -38,7 +38,8 @@ export type PermissionModule =
   | "ROLES"
   | "SETTINGS"
   | "IMPORTS"
-  | "AUDIT_LOG";
+  | "AUDIT_LOG"
+  | "INTEGRATIONS";
 
 export type PermissionScope = "OWN" | "TEAM" | "COMPANY";
 
@@ -607,6 +608,7 @@ export type HistoryAction =
   | "ARCHIVED"
   | "UNARCHIVED"
   | "REASSIGNED"
+  | "ASSIGNMENT_KEPT"
   | "ACTIVITY_EDITED"
   | "CONVERTED"
   | "CONVERSION_UNDONE"
@@ -622,7 +624,7 @@ export type HistoryItem = {
   actor: UserRef | null;
   /** UPDATED only, else empty. */
   changes: HistoryChange[];
-  /** REASSIGNED only. */
+  /** REASSIGNED only; ASSIGNMENT_KEPT puts the kept owner in toOwner. */
   fromOwner: UserRef | null;
   toOwner: UserRef | null;
   via: "DIRECT" | "COMPANY" | "HANDOVER" | null;
@@ -735,6 +737,8 @@ export type LeadListItem = {
   archivedAt: string | null;
   /** The earliest open follow-up, or null. */
   nextFollowUpAt: string | null;
+  /** An automatic lead that waits with its holding person until someone assigns it (feature 28). */
+  needsAssigning: boolean;
   createdAt: string;
   updatedAt: string;
   actions: {
@@ -766,10 +770,14 @@ export type LeadDetail = LeadListItem & {
   unqualifiedNote: string | null;
   /** Null: added automatically. */
   createdBy: UserRef | null;
+  /** When the lead started waiting to be assigned; null when it does not. */
+  assignPendingSince: string | null;
   actions: LeadListItem["actions"] & {
     addNote: boolean;
     /** LEADS configure, converted and not archived. */
     undoConversion: boolean;
+    /** Needs assigning, the reader may assign and the lead is in scope. */
+    keepOwner: boolean;
   };
 };
 
@@ -882,6 +890,8 @@ export type ListLeadsParams = {
   createdFrom?: string;
   createdTo?: string;
   archived?: boolean;
+  /** Only leads that wait to be assigned (feature 28). */
+  needsAssigning?: "true";
   sort?: LeadSort;
 };
 
@@ -1264,7 +1274,9 @@ export type NotificationKind =
   | "PAYMENT_OVERDUE"
   | "SERVICE_DUE"
   | "SERVICE_OVERDUE"
-  | "DOCUMENT_REQUEST";
+  | "DOCUMENT_REQUEST"
+  | "NEW_LEAD"
+  | "INTEGRATION_ATTENTION";
 
 export type ReminderRuleItem = {
   id: string;
@@ -1888,6 +1900,8 @@ export type CompanySettings = {
   website: string | null;
   /** Up to two more numbers, printed in the quotation footer. */
   additionalPhones: string[];
+  /** Where privacy requests go; null means the company email is used (feature 28). */
+  privacyEmail: string | null;
   /** Percent as text ("5.00"). */
   vatRate: string;
   /** Null when no logo is set. The image comes from GET /settings/company/logo. */
@@ -1903,6 +1917,7 @@ export type SaveCompanySettingsRequest = {
   email: string | null;
   website: string | null;
   additionalPhones: string[];
+  privacyEmail: string | null;
   vatRate: string;
   updatedAt: string | null;
 };
@@ -3883,7 +3898,11 @@ export type AuditEntity =
   | "CLIENT_SERVICE"
   | "SERVICE_CYCLE"
   | "DATA_EXPORT"
-  | "IMPORT_JOB";
+  | "IMPORT_JOB"
+  | "META_CONNECTION"
+  | "META_PAGE"
+  | "META_FORM"
+  | "META_LEAD_EVENT";
 
 export type AuditKind =
   | "CREATED"
@@ -3937,4 +3956,142 @@ export type ListAuditLogParams = {
   entities?: string;
   kinds?: string;
   entityId?: string;
+};
+
+// Meta lead ads (feature 28, part A). Mirrors section 4.1 of plans/28-meta-lead-ads.md.
+export type MetaProblem =
+  | "TOKEN_INVALID"
+  | "PERMISSIONS_MISSING"
+  | "APP_REMOVED"
+  | "LEADS_ACCESS_DENIED"
+  | "DATA_ACCESS_EXPIRED";
+
+export type MetaFieldTarget =
+  | "NAME"
+  | "FIRST_NAME"
+  | "LAST_NAME"
+  | "EMAIL"
+  | "PHONE"
+  | "COMPANY_NAME"
+  | "JOB_TITLE"
+  | "REQUIREMENT"
+  | "IGNORE";
+
+export type MetaIgnoreReason =
+  | "FORM_OFF"
+  | "PAGE_OFF"
+  | "DISCONNECTED"
+  | "DELETED_AT_META";
+
+export type MetaEventStatus = "PENDING" | "DONE" | "IGNORED" | "FAILED";
+
+export type MetaQuestion = { key: string; label: string; type: string };
+export type MetaFieldMapItem = { key: string; target: MetaFieldTarget };
+
+export type MetaFormProblem =
+  | "NO_HOLDING_PERSON"
+  | "HOLDING_PERSON_CANNOT_OWN"
+  | "SOURCE_INACTIVE"
+  | "FORM_NOT_ACTIVE_AT_META";
+
+export type MetaFormItem = {
+  id: string;
+  metaFormId: string;
+  name: string;
+  metaStatus: string;
+  enabled: boolean;
+  source: LeadSourceOption | null;
+  holdingOwner: UserRef | null;
+  questions: MetaQuestion[];
+  fieldMap: MetaFieldMapItem[];
+  leadsAdded: number;
+  lastLeadAt: string | null;
+  /** Fetch missed leads comes with part B. */
+  backfill: {
+    status: "RUNNING" | "DONE" | "FAILED" | "CANCELLED";
+    since: string;
+    found: number;
+    startedBy: UserRef | null;
+    finishedAt: string | null;
+  } | null;
+  problems: MetaFormProblem[];
+};
+
+export type MetaPageItem = {
+  id: string;
+  metaPageId: string;
+  name: string;
+  businessName: string | null;
+  available: boolean;
+  selected: boolean;
+  subscribed: boolean;
+  subscribeError: string | null;
+  formsRefreshedAt: string | null;
+  forms: MetaFormItem[];
+};
+
+export type MetaIntegrationState = {
+  configured: boolean;
+  status: "NOT_CONNECTED" | "CONNECTED" | "NEEDS_RECONNECT" | "DISCONNECTED";
+  problem: MetaProblem | null;
+  missingPermissions: string[];
+  facebookUserName: string | null;
+  connectedBy: UserRef | null;
+  connectedAt: string | null;
+  dataAccessExpiresAt: string | null;
+  fallbackOwner: UserRef | null;
+  lastWebhookAt: string | null;
+  counts: { waiting: number; failed: number; addedLast7Days: number };
+  pages: MetaPageItem[];
+};
+
+export type MetaEventItem = {
+  id: string;
+  receivedAt: string;
+  via: "WEBHOOK" | "BACKFILL" | "RETRY";
+  status: MetaEventStatus;
+  ignoredReason: MetaIgnoreReason | null;
+  errorText: string | null;
+  attempts: number;
+  nextAttemptAt: string | null;
+  form: { id: string; name: string } | null;
+  pageName: string | null;
+  platform: "fb" | "ig" | null;
+  isTest: boolean;
+  lead: { id: string; name: string } | null;
+  leadHidden: boolean;
+  canRetry: boolean;
+};
+
+export type ListMetaEventsParams = {
+  page?: number;
+  limit?: number;
+  /** Comma-separated `MetaEventStatus` values. */
+  statuses?: string;
+  /** Comma-separated form ids. */
+  formIds?: string;
+};
+
+export type FinishMetaConnectRequest = { code: string; state: string };
+
+export type UpdateMetaFormRequest = {
+  enabled: boolean;
+  sourceId: string | null;
+  holdingOwnerId: string | null;
+  fieldMap: MetaFieldMapItem[];
+};
+
+export type MetaDeletionStatus = {
+  receivedAt: string;
+  completedAt: string | null;
+};
+
+/** `GET /public/legal-entity`: the only firm details the legal pages show. */
+export type LegalEntity = {
+  legalName: string;
+  addressLines: string[];
+  email: string | null;
+  privacyEmail: string | null;
+  phone: string | null;
+  website: string | null;
 };

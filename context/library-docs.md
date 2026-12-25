@@ -97,3 +97,11 @@ Short, verified notes on installed libraries. Add a section after reading the in
 - Dropdown validation on enum columns points at a range on a `veryHidden` "Lists" sheet. Inline lists (`"a,b,c"`) break on commas and stop at 255 characters.
 - exceljs turns a `Date` into an Excel serial by its UTC fields: move instants to company wall-clock time first (`companyWallClock` in `common/company-time.ts`), and build DATE values with `Date.UTC(y, m - 1, d)`.
 - In tests, read a file back with `await new ExcelJS.Workbook().xlsx.load(buffer)`.
+
+## Meta Graph API (lead ads, feature 28 Part A)
+
+- Version pinned in `server/src/common/constants.ts` `META_GRAPH_VERSION = 'v26.0'` (newest in Meta's changelog on 2026-12-24; v26.0 announced 2026-07-29). v26 notes: some New Pages Experience fields return a version error on v26+; re-check the fields we read (`/me/accounts`, `/{page}/leadgen_forms`, `/{leadgen-id}`) during the first real connect. Graph v21 is removed on 2027-01-21, so never pin below v22.
+- Called with `fetch` only (no SDK), `Authorization: Bearer <token>` plus `appsecret_proof` (HMAC-SHA256 of the token with the app secret). Exceptions where Meta needs the token in the query: `oauth/access_token` (code exchange, long-lived exchange) and `debug_token` (`input_token`). URLs with tokens are never logged.
+- Webhook: `GET /webhooks/meta` answers `hub.challenge` when `hub.verify_token` matches; `POST` is signed with `X-Hub-Signature-256: sha256=<hex HMAC of the raw body with the app secret>`. Leadgen change ids (`leadgen_id`, `page_id`, `form_id`, `ad_id`, `adgroup_id`) are digit strings; `created_time` is Unix seconds.
+- Deauthorize and data-deletion callbacks send `signed_request` = `<base64url sig>.<base64url JSON>`, algorithm `HMAC-SHA256`; the data-deletion answer is JSON `{ url, confirmation_code }`.
+- Not yet verified with a real account: the leads-access error subcode (`LEADS_ACCESS_SUBCODES` is empty, so a Leads access refusal currently shows the "missing permissions" message). Fill it in from the first real refusal before going Live.

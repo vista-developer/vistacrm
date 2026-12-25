@@ -74,6 +74,13 @@ export const LEAD_EXPORT_COLUMNS: readonly ExportColumn<LeadExportRow>[] = [
     value: (r) => labelOf(LEAD_STATUS_LABELS, r.status),
   },
   {
+    key: 'needsAssigning',
+    label: 'Needs assigning',
+    type: 'text',
+    defaultOn: false,
+    value: (r) => (r.needsAssigning ? 'Yes' : null),
+  },
+  {
     key: 'owner',
     label: 'Assigned to',
     type: 'text',
@@ -146,6 +153,7 @@ export async function describeLeadFilters(
     await namesLine('Tags', query.tagIds, lookups.tags),
     wordsLine('Follow-up', query.followUps, FOLLOW_UP_WORDS),
     rangeLine('Added', query.createdFrom, query.createdTo),
+    query.needsAssigning === 'true' ? 'Needs assigning: Yes' : null,
     archivedLine(query.archived),
   ]);
 }

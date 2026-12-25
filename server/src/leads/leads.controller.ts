@@ -104,6 +104,17 @@ export class LeadsController {
     return this.leads.update(user, id, dto, version);
   }
 
+  @Post(':id/keep-owner')
+  @HttpCode(200)
+  @RequirePermission(PermissionModule.LEADS, 'assign')
+  keepOwner(
+    @CurrentUser() user: AuthUser,
+    @Body() _dto: EmptyBodyDto,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ): Promise<LeadDetail> {
+    return this.leads.keepOwner(user, id);
+  }
+
   @Post(':id/archive')
   @HttpCode(200)
   @RequirePermission(PermissionModule.LEADS, 'delete')

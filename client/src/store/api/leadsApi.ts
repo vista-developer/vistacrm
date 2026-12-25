@@ -91,6 +91,20 @@ export const leadsApi = baseApi.injectEndpoints({
         "FollowUp",
       ],
     }),
+    /** "Keep with <owner>": the holding person keeps an automatic lead; clears Needs assigning. */
+    keepLeadOwner: builder.mutation<LeadDetail, string>({
+      query: (id) => ({
+        url: `/leads/${id}/keep-owner`,
+        method: "POST",
+        body: {},
+      }),
+      invalidatesTags: (_result, _error, id) => [
+        { type: "Lead", id },
+        { type: "Lead", id: `HISTORY:${id}` },
+        LEAD_LIST,
+        "Dashboard",
+      ],
+    }),
     unarchiveLead: builder.mutation<LeadDetail, string>({
       query: (id) => ({
         url: `/leads/${id}/unarchive`,
@@ -119,4 +133,5 @@ export const {
   useUpdateLeadMutation,
   useArchiveLeadMutation,
   useUnarchiveLeadMutation,
+  useKeepLeadOwnerMutation,
 } = leadsApi;

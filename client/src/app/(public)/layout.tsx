@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { LegalNavLinks } from "@/components/legal/LegalNavLinks";
 
 // Each page sets its own title (`/q`, `/p`): none names a number, client or company.
 export const metadata: Metadata = {
@@ -16,6 +17,10 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
       <main className="mx-auto w-full max-w-4xl px-4 py-6 sm:px-6 sm:py-10">
         {children}
       </main>
+      <LegalNavLinks
+        only={["/privacy-policy", "/terms-of-service"]}
+        className="mx-auto flex w-full max-w-4xl justify-center px-4 pb-8 sm:px-6"
+      />
     </div>
   );
 }

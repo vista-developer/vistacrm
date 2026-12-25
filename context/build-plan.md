@@ -213,8 +213,8 @@ Implementation order: Database schema → Auth → Roles & permissions → Users
 
 ### 28 Meta Lead Ads Integration
 - Settings → Integrations: connect Facebook (Facebook Login for Business), choose Pages and lead forms, per-form source, assignee and field mapping; leadgen webhook with signature check; fetch missed leads; dedupe on the Meta lead id; tokens stored encrypted (developer decision, 2026-12-24)
-- Approved by the developer on 2026-12-24. Not started; no plan file yet.
-- [ ] Done
+- Parts: A connect, Pages and forms, intake, public legal pages (built 2026-12-24); B fetch missed leads, 6-hourly health check, "From Facebook form" line on the lead (not started). Plan: `context/plans/28-meta-lead-ads.md`.
+- [~] In progress (2026-12-24): Part A is built, verified and reviewed, but not yet browser-tested by the developer and not tested with a real Meta app. Part B is not started. Records: `progress-tracker.md` (2026-12-24 Feature 28 Part A entry). Not verified: a real Facebook connect, real webhook deliveries, a browser pass, and the legal text approved by the firm.
 
 ### 29 WhatsApp Inbox (WATI-like, in parts)
 - Shared inbox linked to leads and contacts, assignment, delivery/read status; approved templates; broadcasts with opt-out; automation. Uses the firm's existing WhatsApp Business API number, moved from Frappe CRM to this app (developer decision, 2026-12-24)

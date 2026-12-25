@@ -78,6 +78,18 @@ export class CompanySettingsDto {
   email?: string | null;
 
   @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' && value.trim() === ''
+      ? null
+      : typeof value === 'string'
+        ? value.trim().toLowerCase()
+        : value,
+  )
+  @IsEmail({}, { message: 'Enter a valid email address' })
+  @MaxLength(COMPANY_EMAIL_MAX)
+  privacyEmail?: string | null;
+
+  @IsOptional()
   @Transform(emptyToNull)
   @IsString()
   @MaxLength(COMPANY_WEBSITE_MAX)
