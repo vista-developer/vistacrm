@@ -64,6 +64,7 @@ export type MeResponse = {
     id: string;
     email: string;
     name: string;
+    avatar?: AvatarRef | null;
     teamId: string | null;
     reportingManagerId: string | null;
   };
@@ -140,25 +141,57 @@ export type UserStatus = "ACTIVE" | "INVITED" | "INACTIVE";
 
 export type UserRef = { id: string; name: string; isActive: boolean };
 
+export type UpdateMyProfileRequest = { emailSignature?: string | null; name?: string };
+
+export type AvatarRef = { id: string };
+
+/** A person as shown next to a record: name, inactive flag, picture. */
+export type PersonRef = UserRef & { avatar: AvatarRef | null };
+
+export type MyProfile = {
+  id: string;
+  name: string;
+  email: string;
+  avatar: AvatarRef | null;
+  emailSignature: string | null;
+  role: { id: string; name: string; systemRole: SystemRole | null };
+  team: { id: string; name: string } | null;
+  reportingManager: PersonRef | null;
+  /** User.createdAt, ISO. */
+  memberSince: string;
+  /** False: the name is changed by an admin. */
+  canEditName: boolean;
+  updatedAt: string;
+};
+
 export type UserSummary = {
   id: string;
   name: string;
+  avatar: AvatarRef | null;
   email: string;
   status: UserStatus;
   role: { id: string; name: string; systemRole: SystemRole | null };
   team: { id: string; name: string } | null;
-  reportingManager: UserRef | null;
+  reportingManager: PersonRef | null;
   createdAt: string;
   actions: {
     editDetails: boolean;
     editAssignment: boolean;
     changeStatus: boolean;
     resendInvite: boolean;
+    sendResetLink: boolean;
+    setPassword: boolean;
   };
   lockReason: string | null;
 };
 
+export type PasswordResetLinkResult = {
+  emailSent: boolean;
+  expiresInMinutes: number;
+};
+
 export type UserDetail = UserSummary & {
+  emailSignature: string | null;
   managedTeams: { id: string; name: string }[];
   directReportCount: number;
   updatedAt: string;
@@ -171,19 +204,19 @@ export type RoleOption = {
   isDefault: boolean;
 };
 
-export type UserOption = { id: string; name: string; email: string };
+export type UserOption = { id: string; name: string; email: string; avatar?: AvatarRef | null };
 
 export type TeamSummary = {
   id: string;
   name: string;
-  manager: UserRef;
+  manager: PersonRef;
   memberCount: number;
   updatedAt: string;
   actions: { edit: boolean; delete: boolean };
 };
 
 export type TeamDetail = TeamSummary & {
-  members: (UserRef & { email: string; roleName: string; manageable?: boolean })[];
+  members: (PersonRef & { email: string; roleName: string; manageable?: boolean })[];
 };
 
 export type UserStatusFilter = UserStatus | "ALL";
@@ -211,7 +244,11 @@ export type CreateUserRequest = {
 
 export type CreateUserResponse = { user: UserDetail; inviteEmailSent: boolean };
 
-export type UpdateUserRequest = { name?: string; email?: string };
+export type UpdateUserRequest = {
+  name?: string;
+  email?: string;
+  emailSignature?: string | null;
+};
 
 export type UpdateUserAssignmentRequest = {
   companyRoleId?: string;
@@ -309,7 +346,7 @@ export type AccountSummary = {
   size: string | null;
   city: string | null;
   country: string | null;
-  owner: UserRef;
+  owner: PersonRef;
   tags: TagRef[];
   archivedAt: string | null;
   createdAt: string;
@@ -348,7 +385,7 @@ export type AccountDuplicates = {
 };
 
 export type AccountOption = { id: string; name: string; domain: string | null };
-export type OwnerOption = { id: string; name: string; isActive: boolean };
+export type OwnerOption = PersonRef;
 export type TagOption = TagRef;
 
 export type AccountSort =
@@ -434,7 +471,7 @@ export type ContactSummary = {
   isPrimary: boolean;
   isBillingContact: boolean;
   isDocumentsContact: boolean;
-  owner: UserRef;
+  owner: PersonRef;
   tags: TagRef[];
   archivedAt: string | null;
   createdAt: string;
@@ -551,6 +588,7 @@ export type AssigneeOption = {
   name: string;
   roleName: string;
   invited: boolean;
+  avatar?: AvatarRef | null;
 };
 
 export type ReassignRecordsRequest = {
@@ -621,12 +659,12 @@ export type HistoryItem = {
   id: string;
   action: HistoryAction;
   at: string;
-  actor: UserRef | null;
+  actor: PersonRef | null;
   /** UPDATED only, else empty. */
   changes: HistoryChange[];
   /** REASSIGNED only; ASSIGNMENT_KEPT puts the kept owner in toOwner. */
-  fromOwner: UserRef | null;
-  toOwner: UserRef | null;
+  fromOwner: PersonRef | null;
+  toOwner: PersonRef | null;
   via: "DIRECT" | "COMPANY" | "HANDOVER" | null;
   /** FILE_ADDED, FILE_RENAMED and FILE_DELETED only. Never a file name. */
   fileKind?: FileKind | null;
@@ -653,7 +691,7 @@ export type TimelineActivity = {
   at: string;
   subject: string | null;
   body: string;
-  author: UserRef;
+  author: PersonRef;
   editedAt: string | null;
   /** Null when it was logged on the record being viewed. */
   origin: ActivityOrigin | null;
@@ -732,7 +770,7 @@ export type LeadListItem = {
   phone: string | null;
   status: LeadStatus;
   source: LeadSourceOption | null;
-  owner: UserRef;
+  owner: PersonRef;
   tags: TagRef[];
   archivedAt: string | null;
   /** The earliest open follow-up, or null. */
@@ -981,7 +1019,7 @@ export type DealListItem = {
   lostReason: DealLostReason | null;
   lostNote: string | null;
   closedAt: string | null;
-  owner: UserRef;
+  owner: PersonRef;
   tags: TagRef[];
   archivedAt: string | null;
   createdAt: string;
@@ -1113,7 +1151,7 @@ export type FollowUpItem = {
   allDay: boolean;
   status: FollowUpStatus;
   outcome: FollowUpOutcome | null;
-  assignee: UserRef;
+  assignee: PersonRef;
   /** Null: added by the plan. */
   createdBy: UserRef | null;
   closedAt: string | null;
@@ -1270,13 +1308,15 @@ export type NotificationKind =
   | "QUOTATION_NO_RESPONSE"
   | "QUOTATION_ACCEPTED"
   | "PAYMENT_RECEIVED"
+  | "PROFORMA_ATTENTION"
   | "PAYMENT_DUE"
   | "PAYMENT_OVERDUE"
   | "SERVICE_DUE"
   | "SERVICE_OVERDUE"
   | "DOCUMENT_REQUEST"
   | "NEW_LEAD"
-  | "INTEGRATION_ATTENTION";
+  | "INTEGRATION_ATTENTION"
+  | "LEAD_ASSIGNED";
 
 export type ReminderRuleItem = {
   id: string;
@@ -1409,6 +1449,52 @@ export type UnreadNotifications = {
   /** The newest unread one, for the pop-up message. */
   latest: Pick<NotificationItem, "id" | "title" | "link" | "createdAt"> | null;
 };
+
+// Real-time notifications (feature 28c). Mirrors section 4.1 of plans/28c-realtime-notifications.md.
+export type PushConfig = {
+  /** False when the VAPID variables are not set: push is off on this server. */
+  enabled: boolean;
+  /** Base64url VAPID public key (applicationServerKey); null when off. */
+  publicKey: string | null;
+};
+
+export type PushDevice = {
+  id: string;
+  label: string | null;
+  /** sha256 hex of the endpoint; the client hashes its own endpoint to find "this device". */
+  endpointHash: string;
+  createdAt: string;
+  lastSuccessAt: string | null;
+  /** failureCount > 0. */
+  failing: boolean;
+};
+
+export type PushTestResult = { sent: number; removed: number; failed: number };
+
+export type SavePushDeviceRequest = {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+  label?: string;
+};
+
+export type NotificationPreferenceItem = {
+  kind: NotificationKind;
+  inApp: boolean;
+  push: boolean;
+  /** True for every kind except LEAD_ASSIGNED: the bell cannot be turned off. */
+  inAppLocked: boolean;
+};
+
+export type NotificationPreferences = { items: NotificationPreferenceItem[] };
+
+export type UpdateNotificationPreferencesRequest = {
+  items: { kind: NotificationKind; inApp: boolean; push: boolean }[];
+};
+
+// Socket events (server to client only), namespace /notifications.
+export type LiveNotificationNew = { item: NotificationItem; unreadCount: number };
+export type LiveNotificationRead = { ids: string[] | null; unreadCount: number };
+export type LiveSessionEnded = { reason: "RENEW" | "ENDED" };
 
 // Service catalog (feature 18). Mirrors section 4.3 of plans/18-service-catalog.md.
 export type VatMode = "ADDED" | "INCLUDED";
@@ -2865,7 +2951,7 @@ export type ClientServiceItem = {
   endDate: string | null;
   nextPeriodStart: string | null;
   dueRule: { monthsAfter: number; daysAfter: number; fromCatalog: boolean };
-  assignee: UserRef | null;
+  assignee: PersonRef | null;
   openWork: number;
   nextDue: {
     id: string;
@@ -2896,7 +2982,7 @@ export type ServiceWorkCard = {
   dueSetByHand: boolean;
   service: { id: string; name: string };
   client: { id: string; name: string | null };
-  assignee: UserRef;
+  assignee: PersonRef;
   referenceNumber: string | null;
   hasNote: boolean;
   fileCount: number;

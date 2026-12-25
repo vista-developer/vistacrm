@@ -29,6 +29,7 @@ describe('LeadsService.dashboardCounts scope', () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
     );
     await service.dashboardCounts(team, {
       ownerId: 'stranger',

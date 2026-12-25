@@ -1,5 +1,7 @@
 "use client";
 
+import { UserAvatar } from "@/components/common/UserAvatar";
+import { PersonChip } from "@/components/common/PersonChip";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { MoreHorizontalIcon } from "@hugeicons/core-free-icons";
 import { Button } from "@/components/ui/button";
@@ -29,6 +31,9 @@ export function UserTable({
   onAssign,
   onStatus,
   onResend,
+  onSendResetLink,
+  sendingLinkFor,
+  onSetPassword,
   onMove,
 }: {
   users: UserSummary[];
@@ -36,6 +41,9 @@ export function UserTable({
   onAssign: (user: UserSummary) => void;
   onStatus: (user: UserSummary, mode: "deactivate" | "reactivate") => void;
   onResend: (user: UserSummary) => void;
+  onSendResetLink: (user: UserSummary) => void;
+  sendingLinkFor?: string | null;
+  onSetPassword: (user: UserSummary) => void;
   onMove?: (user: UserSummary) => void;
 }) {
   return (
@@ -61,13 +69,20 @@ export function UserTable({
               actions.editAssignment ||
               actions.changeStatus ||
               actions.resendInvite ||
+              actions.sendResetLink ||
+              actions.setPassword ||
               Boolean(onMove);
             return (
               <TableRow key={user.id}>
                 <TableCell>
-                  <div className="font-medium">{user.name}</div>
-                  <div className="text-xs text-muted-foreground">
-                    {user.email}
+                  <div className="flex items-center gap-2">
+                    <UserAvatar person={user} size="sm" decorative />
+                    <div className="min-w-0">
+                      <div className="font-medium">{user.name}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {user.email}
+                      </div>
+                    </div>
                   </div>
                 </TableCell>
                 <TableCell>{user.role.name}</TableCell>
@@ -78,15 +93,7 @@ export function UserTable({
                 </TableCell>
                 <TableCell>
                   {user.reportingManager ? (
-                    <>
-                      {user.reportingManager.name}
-                      {user.reportingManager.isActive ? null : (
-                        <span className="text-muted-foreground">
-                          {" "}
-                          (inactive)
-                        </span>
-                      )}
-                    </>
+                    <PersonChip person={user.reportingManager} />
                   ) : (
                     <span className="text-muted-foreground">None</span>
                   )}
@@ -127,6 +134,21 @@ export function UserTable({
                             {actions.resendInvite ? (
                               <DropdownMenuItem onClick={() => onResend(user)}>
                                 Resend invite
+                              </DropdownMenuItem>
+                            ) : null}
+                            {actions.sendResetLink ? (
+                              <DropdownMenuItem
+                                disabled={sendingLinkFor === user.id}
+                                onClick={() => onSendResetLink(user)}
+                              >
+                                Send password reset link
+                              </DropdownMenuItem>
+                            ) : null}
+                            {actions.setPassword ? (
+                              <DropdownMenuItem
+                                onClick={() => onSetPassword(user)}
+                              >
+                                Set password
                               </DropdownMenuItem>
                             ) : null}
                             {onMove ? (

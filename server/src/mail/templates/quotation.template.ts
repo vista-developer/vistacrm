@@ -44,7 +44,9 @@ const LINK_LABEL = 'View and accept';
  * Plain text and escaped HTML of a staff message that carries a document
  * (plan 19, 5.5; plan 20, 5.5). With a link (plan 19b) a button with the given
  * label and the plain URL follow the message, in both parts. The footer line
- * is the product name unless the caller names another.
+ * is the product name unless the caller names another. The sender's own
+ * signature (plan 28d, 5.9) follows the message: as written in the text part,
+ * escaped with its line breaks in the HTML part.
  */
 export function documentEmail(
   subject: string,
@@ -52,6 +54,7 @@ export function documentEmail(
   link: string | null,
   label: string,
   footer: string = BRAND_NAME,
+  signature: string | null = null,
 ): { subject: string; text: string; html: string } {
   const text = message.replace(/\r\n/g, '\n');
   const html = text
@@ -60,6 +63,11 @@ export function documentEmail(
       (paragraph) => `<p>${escapeHtml(paragraph).replace(/\n/g, '<br>')}</p>`,
     )
     .join('\n');
+  const textSignature = signature === null ? '' : `\n\n${signature}`;
+  const htmlSignature =
+    signature === null
+      ? ''
+      : `\n<p>${escapeHtml(signature).replace(/\n/g, '<br>')}</p>`;
   const textLink = link === null ? '' : `\n\n${label}: ${link}`;
   const htmlLink =
     link === null
@@ -67,8 +75,8 @@ export function documentEmail(
       : `\n<p><a href="${escapeHtml(link)}" style="display:inline-block;padding:10px 18px;background:#1d4ed8;color:#ffffff;text-decoration:none;border-radius:6px">${label}</a></p>\n<p style="color:#666666;font-size:12px">Or open this address: ${escapeHtml(link)}</p>`;
   return {
     subject,
-    text: `${text}${textLink}\n\n--\n${footer}`,
-    html: `${html}${htmlLink}\n<p style="color:#666666">${escapeHtml(footer)}</p>`,
+    text: `${text}${textSignature}${textLink}\n\n--\n${footer}`,
+    html: `${html}${htmlSignature}${htmlLink}\n<p style="color:#666666">${escapeHtml(footer)}</p>`,
   };
 }
 
@@ -77,6 +85,14 @@ export function quotationEmail(
   subject: string,
   message: string,
   link: string | null = null,
+  signature: string | null = null,
 ): { subject: string; text: string; html: string } {
-  return documentEmail(subject, message, link, LINK_LABEL);
+  return documentEmail(
+    subject,
+    message,
+    link,
+    LINK_LABEL,
+    BRAND_NAME,
+    signature,
+  );
 }

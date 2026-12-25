@@ -1,5 +1,6 @@
 "use client";
 
+import { YourSignatureBlock } from "@/components/profile/YourSignatureBlock";
 import { useId, useState, type FormEvent } from "react";
 import { addDays } from "date-fns";
 import { skipToken } from "@reduxjs/toolkit/query";
@@ -179,6 +180,7 @@ function Form({
             </p>
           </div>
         </Field>
+        <YourSignatureBlock />
         <Field className="gap-1.5">
           <FieldLabel htmlFor={`${uid}-send-by`}>
             Please send by (optional)

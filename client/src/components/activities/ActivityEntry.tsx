@@ -1,5 +1,6 @@
 "use client";
 
+import { UserAvatar } from "@/components/common/UserAvatar";
 import Link from "next/link";
 import { useRef } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -40,6 +41,12 @@ const ORIGIN_NOUN = {
 function Heading({ activity }: { activity: TimelineActivity }) {
   return (
     <p className="text-sm wrap-anywhere">
+      <UserAvatar
+        person={activity.author}
+        size="sm"
+        decorative
+        className="mr-1.5 inline-flex align-middle"
+      />
       <span className="font-medium">{authorName(activity)}</span>{" "}
       {ACTIVITY_VERB[activity.type]}
       {activity.subject ? (

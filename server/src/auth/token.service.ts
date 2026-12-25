@@ -22,6 +22,36 @@ export class TokenService {
     return { accessToken, accessTokenExpiresAt };
   }
 
+  /**
+   * The payload of a valid, unexpired access token (HS256 only), with its
+   * `exp` in seconds; null for anything else. Never throws, never logs.
+   */
+  verifyAccessToken(
+    token: string,
+  ): (AccessTokenPayload & { exp: number }) | null {
+    try {
+      const payload = this.jwt.verify<
+        Partial<AccessTokenPayload> & { exp?: number }
+      >(token, { algorithms: ['HS256'] });
+      if (
+        typeof payload.sub !== 'string' ||
+        typeof payload.sid !== 'string' ||
+        typeof payload.cid !== 'string' ||
+        typeof payload.exp !== 'number'
+      ) {
+        return null;
+      }
+      return {
+        sub: payload.sub,
+        sid: payload.sid,
+        cid: payload.cid,
+        exp: payload.exp,
+      };
+    } catch {
+      return null;
+    }
+  }
+
   generateRefreshToken(): { token: string; hash: string } {
     const token = randomBytes(32).toString('base64url');
     return { token, hash: this.hashRefreshToken(token) };

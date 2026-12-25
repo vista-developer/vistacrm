@@ -1,3 +1,4 @@
+import { PERSON_REF_SELECT } from '../common/person-ref';
 import {
   BadRequestException,
   ConflictException,
@@ -154,7 +155,7 @@ const ROW_SELECT = {
   planId: true,
   planStep: true,
   createdAt: true,
-  assignee: { select: USER_REF_SELECT },
+  assignee: { select: PERSON_REF_SELECT },
   createdBy: { select: USER_REF_SELECT },
   closedBy: { select: USER_REF_SELECT },
   lead: {

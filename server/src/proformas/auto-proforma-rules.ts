@@ -170,24 +170,35 @@ export type SenderCandidate = {
   name: string;
   email: string;
   isActive: boolean;
+  /** Plan 28d, Q2: the person's own email signature. */
+  emailSignature?: string | null;
 };
 
 /**
- * `{sender}` and reply-to: the person who sent the quotation if still active,
- * else the deal owner if active, else the company's own name and email.
+ * `{sender}`, reply-to and the signature: the person who sent the quotation if
+ * still active, else the deal owner if active, else the company's own name and
+ * email with no signature (plan 28d, Q2).
  */
 export function chooseSender(
   quotationSender: SenderCandidate | null,
   dealOwner: SenderCandidate | null,
   company: { name: string; email: string | null },
-): { name: string; email: string | null } {
+): { name: string; email: string | null; signature: string | null } {
   if (quotationSender !== null && quotationSender.isActive) {
-    return { name: quotationSender.name, email: quotationSender.email };
+    return {
+      name: quotationSender.name,
+      email: quotationSender.email,
+      signature: quotationSender.emailSignature ?? null,
+    };
   }
   if (dealOwner !== null && dealOwner.isActive) {
-    return { name: dealOwner.name, email: dealOwner.email };
+    return {
+      name: dealOwner.name,
+      email: dealOwner.email,
+      signature: dealOwner.emailSignature ?? null,
+    };
   }
-  return { name: company.name, email: company.email };
+  return { name: company.name, email: company.email, signature: null };
 }
 
 const DONE_REASONS: ReadonlySet<AutoProformaReason> =

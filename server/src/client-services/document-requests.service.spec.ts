@@ -142,7 +142,12 @@ function build(o: Setup = {}) {
             accountId: 'acc',
             message: 'Bank statements',
             sendBy: null,
-            requestedBy: { name: 'Sara', email: 'sara@f.test', isActive: true },
+            requestedBy: {
+              id: 'u1',
+              name: 'Sara',
+              email: 'sara@f.test',
+              isActive: true,
+            },
             serviceCycle: {
               periodStart: new Date('2027-01-01T00:00:00Z'),
               periodEnd: new Date('2027-03-31T00:00:00Z'),
@@ -205,6 +210,7 @@ function build(o: Setup = {}) {
     mail as never,
     settings as never,
     history as never,
+    { signatureOf: () => Promise.resolve(null) } as never,
   );
   return {
     service,

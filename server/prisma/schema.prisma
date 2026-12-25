@@ -53,63 +53,66 @@ model Company {
   createdAt           DateTime             @default(now()) @db.Timestamptz(3)
   updatedAt           DateTime             @updatedAt @db.Timestamptz(3)
 
-  roles                CompanyRole[]
-  importJobs           ImportJob[]
-  metaConnection       MetaConnection?
-  metaPages            MetaPage[]
-  metaLeadForms        MetaLeadForm[]
-  metaLeadEvents       MetaLeadEvent[]
-  metaOAuthStates      MetaOAuthState[]
-  rolePermissions      RolePermission[]
-  users                User[]
-  teams                Team[]
-  refreshSessions      RefreshSession[]
-  passwordResetTokens  PasswordResetToken[]
-  accounts             Account[]
-  contacts             Contact[]
-  tags                 Tag[]
-  entityTags           EntityTag[]
-  auditLogs            AuditLog[]
-  leadSources          LeadSource[]
-  leads                Lead[]
-  activities           Activity[]
-  attachments          Attachment[]
-  pipelines            Pipeline[]
-  pipelineStages       PipelineStage[]
-  deals                Deal[]
-  followUps            FollowUp[]
-  dealStageHistory     DealStageHistory[]
-  settings             Setting[]
-  reminderRules        ReminderRule[]
-  reminderEvents       ReminderEvent[]
-  documentRequests     DocumentRequest[]
-  notifications        Notification[]
-  services             Service[]
-  servicePrices        ServicePrice[]
-  servicePackages      ServicePackage[]
-  servicePackagePrices ServicePackagePrice[]
-  packageServices      PackageService[]
-  quotations           Quotation[]
-  quotationItems       QuotationItem[]
-  numberSequences      NumberSequence[]
-  brandImages          BrandImage[]
-  quotationTemplates   QuotationTemplate[]
-  quotationImages      QuotationImage[]
-  quotationLinks       QuotationLink[]
-  quotationSignatures  QuotationSignature[]
-  quotationSignedFiles QuotationSignedFile[]
-  onlinePayments       OnlinePayment[]
-  proformas            ProformaInvoice[]
-  proformaLinks        ProformaLink[]
-  autoProformas        AutoProforma[]
-  proformaItems        ProformaItem[]
-  proformaImages       ProformaImage[]
-  engagements          Engagement[]
-  billingCycles        BillingCycle[]
-  clientServices       ClientService[]
-  serviceCycles        ServiceCycle[]
-  payments             Payment[]
-  taxInvoices          TaxInvoice[]
+  roles                   CompanyRole[]
+  importJobs              ImportJob[]
+  metaConnection          MetaConnection?
+  metaPages               MetaPage[]
+  metaLeadForms           MetaLeadForm[]
+  metaLeadEvents          MetaLeadEvent[]
+  metaOAuthStates         MetaOAuthState[]
+  userAvatars             UserAvatar[]
+  rolePermissions         RolePermission[]
+  users                   User[]
+  teams                   Team[]
+  refreshSessions         RefreshSession[]
+  passwordResetTokens     PasswordResetToken[]
+  accounts                Account[]
+  contacts                Contact[]
+  tags                    Tag[]
+  entityTags              EntityTag[]
+  auditLogs               AuditLog[]
+  leadSources             LeadSource[]
+  leads                   Lead[]
+  activities              Activity[]
+  attachments             Attachment[]
+  pipelines               Pipeline[]
+  pipelineStages          PipelineStage[]
+  deals                   Deal[]
+  followUps               FollowUp[]
+  dealStageHistory        DealStageHistory[]
+  settings                Setting[]
+  reminderRules           ReminderRule[]
+  reminderEvents          ReminderEvent[]
+  documentRequests        DocumentRequest[]
+  notifications           Notification[]
+  notificationPreferences NotificationPreference[]
+  pushSubscriptions       PushSubscription[]
+  services                Service[]
+  servicePrices           ServicePrice[]
+  servicePackages         ServicePackage[]
+  servicePackagePrices    ServicePackagePrice[]
+  packageServices         PackageService[]
+  quotations              Quotation[]
+  quotationItems          QuotationItem[]
+  numberSequences         NumberSequence[]
+  brandImages             BrandImage[]
+  quotationTemplates      QuotationTemplate[]
+  quotationImages         QuotationImage[]
+  quotationLinks          QuotationLink[]
+  quotationSignatures     QuotationSignature[]
+  quotationSignedFiles    QuotationSignedFile[]
+  onlinePayments          OnlinePayment[]
+  proformas               ProformaInvoice[]
+  proformaLinks           ProformaLink[]
+  autoProformas           AutoProforma[]
+  proformaItems           ProformaItem[]
+  proformaImages          ProformaImage[]
+  engagements             Engagement[]
+  billingCycles           BillingCycle[]
+  clientServices          ClientService[]
+  serviceCycles           ServiceCycle[]
+  payments                Payment[]
+  taxInvoices             TaxInvoice[]
 }
 
 model CompanyRole {
@@ -168,6 +171,10 @@ model User {
   metaFormsBackfilled MetaLeadForm[]   @relation("MetaFormBackfillBy")
   metaFormsHolding    MetaLeadForm[]   @relation("MetaFormHoldingOwner")
   metaOAuthStates     MetaOAuthState[] @relation("MetaOAuthStateUser")
+  // Plain text, at most 500 characters and 8 lines (CHECK on length; lines checked by the DTO).
+  emailSignature      String?
+  avatar              UserAvatar?      @relation("UserAvatarOf")
+  uploadedAvatars     UserAvatar[]     @relation("UserAvatarUploader")
   id                  String           @id @default(uuid()) @db.Uuid
   companyId           String           @db.Uuid
   companyRoleId       String           @db.Uuid
@@ -181,61 +188,63 @@ model User {
   createdAt           DateTime         @default(now()) @db.Timestamptz(3)
   updatedAt           DateTime         @updatedAt @db.Timestamptz(3)
 
-  company                      Company               @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  companyRole                  CompanyRole           @relation(fields: [companyRoleId], references: [id], onDelete: Restrict)
-  team                         Team?                 @relation("TeamMembers", fields: [teamId], references: [id], onDelete: SetNull)
-  reportingManager             User?                 @relation("UserReportingManager", fields: [reportingManagerId], references: [id], onDelete: Restrict)
-  directReports                User[]                @relation("UserReportingManager")
-  managedTeams                 Team[]                @relation("TeamManager")
+  company                      Company                  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  companyRole                  CompanyRole              @relation(fields: [companyRoleId], references: [id], onDelete: Restrict)
+  team                         Team?                    @relation("TeamMembers", fields: [teamId], references: [id], onDelete: SetNull)
+  reportingManager             User?                    @relation("UserReportingManager", fields: [reportingManagerId], references: [id], onDelete: Restrict)
+  directReports                User[]                   @relation("UserReportingManager")
+  managedTeams                 Team[]                   @relation("TeamManager")
   refreshSessions              RefreshSession[]
   passwordResetTokens          PasswordResetToken[]
-  ownedAccounts                Account[]             @relation("AccountOwner")
-  createdAccounts              Account[]             @relation("AccountCreator")
-  ownedContacts                Contact[]             @relation("ContactOwner")
-  createdContacts              Contact[]             @relation("ContactCreator")
-  createdTags                  Tag[]                 @relation("TagCreator")
-  auditActions                 AuditLog[]            @relation("AuditActor")
-  createdLeadSources           LeadSource[]          @relation("LeadSourceCreator")
-  ownedLeads                   Lead[]                @relation("LeadOwner")
-  createdLeads                 Lead[]                @relation("LeadCreator")
-  activities                   Activity[]            @relation("ActivityAuthor")
-  uploadedAttachments          Attachment[]          @relation("AttachmentUploader")
-  ownedDeals                   Deal[]                @relation("DealOwner")
-  createdDeals                 Deal[]                @relation("DealCreator")
-  dealStageChanges             DealStageHistory[]    @relation("DealStageChanger")
-  assignedFollowUps            FollowUp[]            @relation("FollowUpAssignee")
-  createdFollowUps             FollowUp[]            @relation("FollowUpCreator")
-  closedFollowUps              FollowUp[]            @relation("FollowUpCloser")
-  createdReminderRules         ReminderRule[]        @relation("ReminderRuleCreator")
-  reminderEvents               ReminderEvent[]       @relation("ReminderRecipient")
-  requestedDocumentRequests    DocumentRequest[]     @relation("DocumentRequestRequester")
-  closedDocumentRequests       DocumentRequest[]     @relation("DocumentRequestCloser")
-  notifications                Notification[]        @relation("NotificationUser")
-  createdServices              Service[]             @relation("ServiceCreator")
-  createdServicePackages       ServicePackage[]      @relation("ServicePackageCreator")
-  createdQuotations            Quotation[]           @relation("QuotationCreator")
-  sentQuotations               Quotation[]           @relation("QuotationSender")
-  decidedQuotations            Quotation[]           @relation("QuotationDecider")
-  createdQuotationLinks        QuotationLink[]       @relation("QuotationLinkCreator")
-  revokedQuotationLinks        QuotationLink[]       @relation("QuotationLinkRevoker")
-  uploadedQuotationSignedFiles QuotationSignedFile[] @relation("QuotationSignedFileUploader")
-  createdBrandImages           BrandImage[]          @relation("BrandImageCreator")
-  createdQuotationTemplates    QuotationTemplate[]   @relation("QuotationTemplateCreator")
-  createdProformas             ProformaInvoice[]     @relation("ProformaCreator")
-  sentProformas                ProformaInvoice[]     @relation("ProformaSender")
-  cancelledProformas           ProformaInvoice[]     @relation("ProformaCanceller")
-  paidMarkedProformas          ProformaInvoice[]     @relation("ProformaPaidMarker")
-  createdProformaLinks         ProformaLink[]        @relation("ProformaLinkCreator")
-  revokedProformaLinks         ProformaLink[]        @relation("ProformaLinkRevoker")
-  createdEngagements           Engagement[]          @relation("EngagementCreator")
-  assignedClientServices       ClientService[]       @relation("ClientServiceAssignee")
-  assignedServiceCycles        ServiceCycle[]        @relation("ServiceCycleAssignee")
-  completedServiceCycles       ServiceCycle[]        @relation("ServiceCycleCompleter")
-  recordedPayments             Payment[]             @relation("PaymentRecorder")
-  voidedPayments               Payment[]             @relation("PaymentVoider")
-  uploadedTaxInvoices          TaxInvoice[]          @relation("TaxInvoiceUploader")
-  sentTaxInvoices              TaxInvoice[]          @relation("TaxInvoiceSender")
-  voidedTaxInvoices            TaxInvoice[]          @relation("TaxInvoiceVoider")
+  ownedAccounts                Account[]                @relation("AccountOwner")
+  createdAccounts              Account[]                @relation("AccountCreator")
+  ownedContacts                Contact[]                @relation("ContactOwner")
+  createdContacts              Contact[]                @relation("ContactCreator")
+  createdTags                  Tag[]                    @relation("TagCreator")
+  auditActions                 AuditLog[]               @relation("AuditActor")
+  createdLeadSources           LeadSource[]             @relation("LeadSourceCreator")
+  ownedLeads                   Lead[]                   @relation("LeadOwner")
+  createdLeads                 Lead[]                   @relation("LeadCreator")
+  activities                   Activity[]               @relation("ActivityAuthor")
+  uploadedAttachments          Attachment[]             @relation("AttachmentUploader")
+  ownedDeals                   Deal[]                   @relation("DealOwner")
+  createdDeals                 Deal[]                   @relation("DealCreator")
+  dealStageChanges             DealStageHistory[]       @relation("DealStageChanger")
+  assignedFollowUps            FollowUp[]               @relation("FollowUpAssignee")
+  createdFollowUps             FollowUp[]               @relation("FollowUpCreator")
+  closedFollowUps              FollowUp[]               @relation("FollowUpCloser")
+  createdReminderRules         ReminderRule[]           @relation("ReminderRuleCreator")
+  reminderEvents               ReminderEvent[]          @relation("ReminderRecipient")
+  requestedDocumentRequests    DocumentRequest[]        @relation("DocumentRequestRequester")
+  closedDocumentRequests       DocumentRequest[]        @relation("DocumentRequestCloser")
+  notifications                Notification[]           @relation("NotificationUser")
+  notificationPreferences      NotificationPreference[] @relation("NotificationPreferenceUser")
+  pushSubscriptions            PushSubscription[]       @relation("PushSubscriptionUser")
+  createdServices              Service[]                @relation("ServiceCreator")
+  createdServicePackages       ServicePackage[]         @relation("ServicePackageCreator")
+  createdQuotations            Quotation[]              @relation("QuotationCreator")
+  sentQuotations               Quotation[]              @relation("QuotationSender")
+  decidedQuotations            Quotation[]              @relation("QuotationDecider")
+  createdQuotationLinks        QuotationLink[]          @relation("QuotationLinkCreator")
+  revokedQuotationLinks        QuotationLink[]          @relation("QuotationLinkRevoker")
+  uploadedQuotationSignedFiles QuotationSignedFile[]    @relation("QuotationSignedFileUploader")
+  createdBrandImages           BrandImage[]             @relation("BrandImageCreator")
+  createdQuotationTemplates    QuotationTemplate[]      @relation("QuotationTemplateCreator")
+  createdProformas             ProformaInvoice[]        @relation("ProformaCreator")
+  sentProformas                ProformaInvoice[]        @relation("ProformaSender")
+  cancelledProformas           ProformaInvoice[]        @relation("ProformaCanceller")
+  paidMarkedProformas          ProformaInvoice[]        @relation("ProformaPaidMarker")
+  createdProformaLinks         ProformaLink[]           @relation("ProformaLinkCreator")
+  revokedProformaLinks         ProformaLink[]           @relation("ProformaLinkRevoker")
+  createdEngagements           Engagement[]             @relation("EngagementCreator")
+  assignedClientServices       ClientService[]          @relation("ClientServiceAssignee")
+  assignedServiceCycles        ServiceCycle[]           @relation("ServiceCycleAssignee")
+  completedServiceCycles       ServiceCycle[]           @relation("ServiceCycleCompleter")
+  recordedPayments             Payment[]                @relation("PaymentRecorder")
+  voidedPayments               Payment[]                @relation("PaymentVoider")
+  uploadedTaxInvoices          TaxInvoice[]             @relation("TaxInvoiceUploader")
+  sentTaxInvoices              TaxInvoice[]             @relation("TaxInvoiceSender")
+  voidedTaxInvoices            TaxInvoice[]             @relation("TaxInvoiceVoider")
 
   @@index([companyId, isActive])
   @@index([companyRoleId])
@@ -1068,6 +1077,7 @@ enum NotificationKind {
   DOCUMENT_REQUEST
   NEW_LEAD
   INTEGRATION_ATTENTION
+  LEAD_ASSIGNED // feature 28c: someone gave you one or more leads
 }
 
 // CHECK constraints (timing fields, non-empty lists, versions) are raw SQL in the migration.
@@ -1174,26 +1184,72 @@ model ReminderEvent {
 }
 
 model Notification {
-  id        String           @id @default(uuid()) @db.Uuid
-  companyId String           @db.Uuid
-  userId    String           @db.Uuid
-  kind      NotificationKind
+  id            String           @id @default(uuid()) @db.Uuid
+  companyId     String           @db.Uuid
+  userId        String           @db.Uuid
+  kind          NotificationKind
   // Max 200 (CHECK).
-  title     String
+  title         String
   // Max 1000 (CHECK).
-  body      String
+  body          String
   // An app path such as "/follow-ups" (CHECK).
-  link      String?
-  dedupeKey String
-  readAt    DateTime?        @db.Timestamptz(3)
-  createdAt DateTime         @default(now()) @db.Timestamptz(3)
+  link          String?
+  dedupeKey     String
+  readAt        DateTime?        @db.Timestamptz(3)
+  // Set once when the live feed claims this row for push (at most once, plan 28c 5.5).
+  pushStartedAt DateTime?        @db.Timestamptz(3)
+  createdAt     DateTime         @default(now()) @db.Timestamptz(3)
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   user    User    @relation("NotificationUser", fields: [userId], references: [id], onDelete: Restrict)
 
   @@unique([userId, dedupeKey])
   @@index([userId, createdAt])
+  @@index([createdAt, id]) // the live feed reads by creation time (plan 28c 5.3)
   @@index([companyId])
+}
+
+// One row per person and kind that differs from the defaults (bell on, push on). CHECKs are raw SQL.
+model NotificationPreference {
+  id        String           @id @default(uuid()) @db.Uuid
+  companyId String           @db.Uuid
+  userId    String           @db.Uuid
+  kind      NotificationKind
+  inApp     Boolean          @default(true)
+  push      Boolean          @default(true)
+  updatedAt DateTime         @updatedAt @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  user    User    @relation("NotificationPreferenceUser", fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, kind])
+  @@index([companyId])
+}
+
+// One browser's push registration. CHECKs are raw SQL.
+model PushSubscription {
+  id            String    @id @default(uuid()) @db.Uuid
+  companyId     String    @db.Uuid
+  userId        String    @db.Uuid
+  // The push service URL. A capability URL: never returned by the API, never logged.
+  endpoint      String
+  // sha256 hex of endpoint: the unique key.
+  endpointHash  String    @unique
+  p256dh        String
+  auth          String
+  // First 16 hex characters of sha256(VAPID public key) at subscribe time.
+  vapidKeyId    String
+  label         String?
+  failureCount  Int       @default(0)
+  lastSuccessAt DateTime? @db.Timestamptz(3)
+  lastFailureAt DateTime? @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  user    User    @relation("PushSubscriptionUser", fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([companyId, userId])
 }
 
 // Whether a price's VAT is added on top of it or already inside it.
@@ -2667,4 +2723,28 @@ model MetaDataDeletion {
   companyId        String?   @db.Uuid
   receivedAt       DateTime  @default(now()) @db.Timestamptz(3)
   completedAt      DateTime? @db.Timestamptz(3)
+}
+
+/// A person's profile picture (plan 28d). One per user; replacing it makes a new row.
+model UserAvatar {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @db.Uuid
+  userId      String   @unique @db.Uuid
+  storageKey  String   @unique
+  // image/webp | image/png (CHECK); the re-encoded bytes, never the upload.
+  contentType String
+  byteSize    Int
+  width       Int
+  height      Int
+  sha256      String   @db.Char(64)
+  // Who uploaded it: the person or an admin.
+  createdById String   @db.Uuid
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  user      User    @relation("UserAvatarOf", fields: [userId], references: [id], onDelete: Restrict)
+  createdBy User    @relation("UserAvatarUploader", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([companyId])
+  @@index([createdById])
 }

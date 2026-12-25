@@ -11,6 +11,9 @@ export type { Paginated } from '../common/types/paginated';
 
 export type PersonRef = { id: string; name: string; isActive: boolean };
 
+/** An assignee with a picture (plan 28d, 4.6). */
+export type AssigneeRef = PersonRef & { avatar: { id: string } | null };
+
 export type ClientServiceItem = {
   id: string;
   /** `name` is null outside the reader's ACCOUNTS view scope. */
@@ -22,7 +25,7 @@ export type ClientServiceItem = {
   endDate: string | null;
   nextPeriodStart: string | null;
   dueRule: { monthsAfter: number; daysAfter: number; fromCatalog: boolean };
-  assignee: PersonRef | null;
+  assignee: AssigneeRef | null;
   /** Work not Done or Skipped, within the reader's scope. */
   openWork: number;
   nextDue: {
@@ -55,7 +58,7 @@ export type ServiceWorkCard = {
   dueSetByHand: boolean;
   service: { id: string; name: string };
   client: { id: string; name: string | null };
-  assignee: PersonRef;
+  assignee: AssigneeRef;
   referenceNumber: string | null;
   hasNote: boolean;
   /** Files attached to this work (plan 24, Part B). */

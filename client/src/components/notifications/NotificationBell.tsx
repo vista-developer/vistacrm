@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Notification01Icon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon, Notification01Icon } from "@hugeicons/core-free-icons";
 import { toast } from "sonner";
+import { useLiveStatus } from "@/components/notifications/LiveNotifications";
 import { NotificationList } from "@/components/notifications/NotificationList";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,27 +15,49 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { BELL_POLL_CONNECTED_MS, BELL_POLL_OFFLINE_MS } from "@/lib/constants";
 import { useCompanyTimeZone } from "@/hooks/useCompanyTimeZone";
+import { usePushStatus } from "@/hooks/usePushDevice";
+import { useStoredChoice } from "@/hooks/useStoredChoice";
 import {
+  useGetPushConfigQuery,
   useGetUnreadNotificationsQuery,
   useMarkAllNotificationsReadMutation,
   useMarkNotificationReadMutation,
 } from "@/store/api/notificationsApi";
 import type { NotificationItem } from "@/types";
 
-const POLL_MS = 60_000;
+const POPUP_CHOICES = ["on", "off"] as const;
+const PUSH_HINT_CHOICES = ["dismissed"] as const;
 
 /**
- * The header bell: the unread number, the list in a popover, and a small pop-up message when a
- * new one arrives while the app is open. The number is checked once a minute and on focus. The
- * first answer after the page opens only sets the starting point, so a reload never replays old ones.
+ * The header bell: the unread number, the list in a popover, and a small pop-up message when a new
+ * one arrives while the app is open (it can be turned off on this device). New notices arrive live;
+ * the number is also checked every 5 minutes while the live connection is up and every minute while
+ * it is not, and on focus. The first answer after the page opens only sets the starting point, so a
+ * reload never replays old ones.
  */
 export function NotificationBell() {
   const router = useRouter();
   const timeZone = useCompanyTimeZone();
   const [open, setOpen] = useState(false);
+  const live = useLiveStatus();
+  const { stored: popupChoice } = useStoredChoice("notifications.popups", POPUP_CHOICES);
+  const { stored: hintChoice, choose: chooseHint } = useStoredChoice(
+    "notifications.pushHint",
+    PUSH_HINT_CHOICES,
+  );
+  const { support, permission } = usePushStatus();
+  const { data: pushConfig } = useGetPushConfigQuery();
+  const popupsOn = popupChoice !== "off";
+  const showPushHint =
+    support === "supported" &&
+    permission === "default" &&
+    pushConfig?.enabled === true &&
+    hintChoice !== "dismissed";
   const { data } = useGetUnreadNotificationsQuery(undefined, {
-    pollingInterval: POLL_MS,
+    pollingInterval:
+      live === "connected" ? BELL_POLL_CONNECTED_MS : BELL_POLL_OFFLINE_MS,
     skipPollingIfUnfocused: true,
     refetchOnFocus: true,
   });
@@ -47,9 +71,11 @@ export function NotificationBell() {
     at: null,
   });
   const openRef = useRef(open);
+  const popupsRef = useRef(popupsOn);
   useEffect(() => {
     openRef.current = open;
-  }, [open]);
+    popupsRef.current = popupsOn;
+  }, [open, popupsOn]);
 
   const count = data?.count ?? 0;
 
@@ -70,7 +96,7 @@ export function NotificationBell() {
       return;
     }
     baseline.current = { ready: true, id: next.id, at: next.createdAt };
-    if (openRef.current) return;
+    if (openRef.current || !popupsRef.current) return;
     toast(next.title, {
       action: {
         label: "Open",
@@ -137,6 +163,26 @@ export function NotificationBell() {
         <div className="border-t border-border/60">
           <NotificationList timeZone={timeZone} onOpen={openNotification} />
         </div>
+        {showPushHint ? (
+          <div className="flex items-center justify-between gap-2 border-t border-border/60 px-4 py-2">
+            <Link
+              href="/profile#notifications"
+              onClick={() => setOpen(false)}
+              className="text-sm text-primary underline-offset-4 hover:underline"
+            >
+              Get notices with the app closed
+            </Link>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Dismiss this suggestion"
+              onClick={() => chooseHint("dismissed")}
+            >
+              <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} aria-hidden />
+            </Button>
+          </div>
+        ) : null}
       </PopoverContent>
     </Popover>
   );

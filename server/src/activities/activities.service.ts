@@ -1,3 +1,4 @@
+import { PERSON_REF_SELECT } from '../common/person-ref';
 import {
   BadRequestException,
   ConflictException,
@@ -96,7 +97,7 @@ const ACTIVITY_SELECT = {
   accountId: true,
   contactId: true,
   dealId: true,
-  author: { select: { id: true, name: true, isActive: true } },
+  author: { select: PERSON_REF_SELECT },
   lead: { select: { name: true, archivedAt: true, status: true } },
   account: { select: { archivedAt: true } },
   contact: {

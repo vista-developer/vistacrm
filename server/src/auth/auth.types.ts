@@ -8,6 +8,8 @@ export type MeResponse = {
     name: string;
     teamId: string | null;
     reportingManagerId: string | null;
+    /** Plan 28d: the profile picture's id, null for initials. */
+    avatar: { id: string } | null;
   };
   company: { id: string; name: string; timezone: string };
   role: {

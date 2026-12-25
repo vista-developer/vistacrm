@@ -1,3 +1,4 @@
+import { UsersService } from '../users/users.service';
 import {
   ConflictException,
   ForbiddenException,
@@ -92,6 +93,7 @@ export class DocumentRequestsService {
     private readonly mail: MailService,
     private readonly settings: SettingsService,
     private readonly history: ReminderHistoryService,
+    private readonly users: UsersService,
   ) {}
 
   async ask(
@@ -318,7 +320,9 @@ export class DocumentRequestsService {
           accountId: true,
           message: true,
           sendBy: true,
-          requestedBy: { select: { name: true, email: true, isActive: true } },
+          requestedBy: {
+            select: { id: true, name: true, email: true, isActive: true },
+          },
           serviceCycle: {
             select: {
               periodStart: true,
@@ -358,6 +362,10 @@ export class DocumentRequestsService {
       const email = documentRequestEmail({
         company: profile.legalName,
         requester: request.requestedBy.name,
+        signature: await this.users.signatureOf(
+          companyId,
+          request.requestedBy.id,
+        ),
         name: only === undefined ? null : only.name,
         block: {
           service: request.serviceCycle.service.name,

@@ -10,10 +10,15 @@ import { cn } from "@/lib/utils";
 type PasswordInputProps = Omit<ComponentProps<typeof Input>, "type"> & {
   /** Show a "Caps Lock is on" hint while the field is focused. Default true. */
   capsLockHint?: boolean;
+  /** Controlled show/hide, so two fields can share one toggle. Omit for the field's own state. */
+  visible?: boolean;
+  onVisibleChange?: (visible: boolean) => void;
 };
 
 export function PasswordInput({
   capsLockHint = true,
+  visible: visibleProp,
+  onVisibleChange,
   disabled,
   className,
   onKeyDown,
@@ -22,7 +27,12 @@ export function PasswordInput({
   "aria-describedby": describedBy,
   ...props
 }: PasswordInputProps) {
-  const [visible, setVisible] = useState(false);
+  const [ownVisible, setOwnVisible] = useState(false);
+  const visible = visibleProp ?? ownVisible;
+  const setVisible = (next: boolean) => {
+    if (visibleProp === undefined) setOwnVisible(next);
+    onVisibleChange?.(next);
+  };
   const [capsLock, setCapsLock] = useState(false);
   const hintId = useId();
 
@@ -60,7 +70,7 @@ export function PasswordInput({
           aria-label="Show password"
           aria-pressed={visible}
           disabled={disabled}
-          onClick={() => setVisible((v) => !v)}
+          onClick={() => setVisible(!visible)}
         >
           <HugeiconsIcon
             icon={visible ? ViewOffSlashIcon : ViewIcon}

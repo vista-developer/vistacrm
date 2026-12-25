@@ -183,6 +183,11 @@ describe('recipients and sender', () => {
     expect(chooseSender(null, { ...owner, isActive: false }, company)).toEqual({
       name: 'Firm',
       email: 'f@x.test',
+      signature: null,
     });
+    expect(
+      chooseSender({ ...sender, emailSignature: 'Direct: 050' }, owner, company)
+        .signature,
+    ).toBe('Direct: 050');
   });
 });

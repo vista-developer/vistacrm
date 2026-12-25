@@ -32,6 +32,9 @@ export const FORGOT_IP_LIMIT = 10;
 export const FORGOT_WINDOW_SECONDS = 900;
 export const RESET_IP_LIMIT = 10;
 export const RESET_WINDOW_SECONDS = 900;
+/** Plan 28e, 5.8: the admin password routes, per signed-in admin. */
+export const ADMIN_PASSWORD_LIMIT = 10;
+export const ADMIN_PASSWORD_WINDOW_SECONDS = 900;
 export const SMTP_CONNECTION_TIMEOUT_MS = 10_000;
 export const SMTP_SOCKET_TIMEOUT_MS = 20_000;
 
@@ -265,6 +268,38 @@ export const NOTIFICATION_TITLE_MAX_LENGTH = 200;
 export const NOTIFICATION_BODY_MAX_LENGTH = 1000;
 export const NOTIFICATION_LIST_DEFAULT_LIMIT = 20;
 export const NOTIFICATION_LIST_MAX_LIMIT = 50;
+
+/** Live notifications and browser push (plan 28c, 5.13). */
+export const LIVE_NAMESPACE = '/notifications';
+export const LIVE_MAX_SOCKETS_PER_USER = 20;
+export const LIVE_SESSION_SWEEP_MS = 15_000;
+export const LIVE_PING_INTERVAL_MS = 25_000;
+export const LIVE_PING_TIMEOUT_MS = 20_000;
+export const LIVE_MAX_HTTP_BUFFER_BYTES = 10_000;
+export const NOTIFICATION_FEED_FIRST_RUN_MS = 5_000;
+export const NOTIFICATION_FEED_POLL_MS = 2_000;
+/** Longer than `IMPORT_TX_OPTIONS.timeout` (120 s) plus a margin. */
+export const NOTIFICATION_FEED_OVERLAP_MS = 150_000;
+export const NOTIFICATION_FEED_BATCH = 500;
+export const PUSH_MAX_AGE_MS = 10 * 60_000;
+export const PUSH_TTL_SECONDS = 86_400;
+export const PUSH_TIMEOUT_MS = 10_000;
+export const PUSH_MAX_DEVICES_PER_USER = 10;
+export const PUSH_MAX_CONSECUTIVE_FAILURES = 10;
+export const PUSH_CLEANUP_FIRST_RUN_MS = 60_000;
+export const PUSH_CLEANUP_INTERVAL_MS = 6 * 60 * 60_000;
+export const PUSH_LABEL_MAX_LENGTH = 100;
+export const PUSH_ENDPOINT_MAX_LENGTH = 1000;
+/** Hostname suffixes a push endpoint may use (SSRF allowlist, plan 28c, 4.3). */
+export const PUSH_ENDPOINT_HOSTS = [
+  'fcm.googleapis.com',
+  '.push.services.mozilla.com',
+  '.notify.windows.com',
+  '.push.apple.com',
+  'web.push.apple.com',
+] as const;
+export const PUSH_TEST_THROTTLE = { limit: 3, ttl: 60_000 } as const;
+export const LEAD_ASSIGNED_NAMES_MAX = 5;
 
 /** Service catalog (plan 18, 5.8). */
 export const SERVICE_NAME_MAX_LENGTH = 120;
@@ -590,3 +625,13 @@ export const META_WEBHOOK_MAX_CHANGES = 1_000;
 /** Part A housekeeping and notices. */
 export const META_HOUSEKEEPING_INTERVAL_MS = 60 * 60_000;
 export const META_ADMIN_NOTICE_MAX = 20;
+
+/** Profile pictures and email signatures (plan 28d, 5.8). */
+export const AVATAR_UPLOAD_MAX_BYTES = 2 * 1024 * 1024;
+export const AVATAR_UPLOAD_MAX_PIXELS = 4096;
+export const AVATAR_SIDE_PX = 256;
+export const AVATAR_WEBP_QUALITY = 0.86;
+/** The DB CHECK `UserAvatar_size_check`: the processed square, in bytes. */
+export const AVATAR_STORED_MAX_BYTES = 262144;
+export const EMAIL_SIGNATURE_MAX_LENGTH = 500;
+export const EMAIL_SIGNATURE_MAX_LINES = 8;

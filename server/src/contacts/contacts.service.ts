@@ -1,3 +1,4 @@
+import { PERSON_REF_SELECT } from '../common/person-ref';
 import {
   BadRequestException,
   ConflictException,
@@ -122,7 +123,7 @@ const ACCOUNT_SELECT = {
 } as const;
 
 const LIST_INCLUDE = {
-  owner: { select: USER_REF_SELECT },
+  owner: { select: PERSON_REF_SELECT },
   account: { select: ACCOUNT_SELECT },
   tags: {
     select: { tag: { select: { id: true, name: true, color: true } } },

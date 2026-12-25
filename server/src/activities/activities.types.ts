@@ -1,7 +1,7 @@
 import type { HistoryItem } from '../audit/audit.types';
 import type { ReassignEntity } from '../common/constants';
 import type { ActivityType } from '../generated/prisma/client';
-import type { UserRef } from '../users/users.types';
+import type { PersonRef } from '../users/users.types';
 
 /** Wire types, mirrored in client/src/types/index.ts (plan 14, section 4). */
 export type ActivityOrigin = {
@@ -18,7 +18,7 @@ export type TimelineActivity = {
   at: string;
   subject: string | null;
   body: string;
-  author: UserRef;
+  author: PersonRef;
   editedAt: string | null;
   /** Null when it was logged on the record being viewed. */
   origin: ActivityOrigin | null;

@@ -61,8 +61,49 @@ function jpegSize(buffer: Buffer): ImageSize | null {
   return null;
 }
 
+/** RIFF header (12), chunk type and length (8), then the chunk data at 20. */
+function webpSize(buffer: Buffer): ImageSize | null {
+  if (buffer.length < 20) return null;
+  if (
+    buffer.toString('latin1', 0, 4) !== 'RIFF' ||
+    buffer.toString('latin1', 8, 12) !== 'WEBP'
+  ) {
+    return null;
+  }
+  const chunk = buffer.toString('latin1', 12, 16);
+  if (chunk === 'VP8 ') {
+    // Frame tag (3), start code 9d 01 2a (3), then 14-bit width and height.
+    if (buffer.length < 30) return null;
+    if (buffer[23] !== 0x9d || buffer[24] !== 0x01 || buffer[25] !== 0x2a) {
+      return null;
+    }
+    return {
+      width: buffer.readUInt16LE(26) & 0x3fff,
+      height: buffer.readUInt16LE(28) & 0x3fff,
+    };
+  }
+  if (chunk === 'VP8L') {
+    // Signature 0x2f, then 14 bits of width - 1 and 14 bits of height - 1.
+    if (buffer.length < 25 || buffer[20] !== 0x2f) return null;
+    const bits = buffer.readUInt32LE(21);
+    return {
+      width: (bits & 0x3fff) + 1,
+      height: ((bits >>> 14) & 0x3fff) + 1,
+    };
+  }
+  if (chunk === 'VP8X') {
+    // Flags (4), then canvas width - 1 and height - 1 as 24-bit values.
+    if (buffer.length < 30) return null;
+    return {
+      width: buffer.readUIntLE(24, 3) + 1,
+      height: buffer.readUIntLE(27, 3) + 1,
+    };
+  }
+  return null;
+}
+
 export function imageSize(buffer: Buffer): ImageSize | null {
-  const size = pngSize(buffer) ?? jpegSize(buffer);
+  const size = pngSize(buffer) ?? jpegSize(buffer) ?? webpSize(buffer);
   if (size === null || size.width === 0 || size.height === 0) return null;
   return size;
 }

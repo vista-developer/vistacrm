@@ -52,7 +52,12 @@ Short, verified notes on installed libraries. Add a section after reading the in
 - Colors from `var(--chart-n)` only. Wrap in a responsive container with a fixed-height parent.
 
 ## Socket.IO
-- Same `CLIENT_URL` origin allowlist as HTTP CORS; authenticate with the access token, fall back to the access cookie; client retries with capped backoff.
+- Same `CLIENT_URL` origin allowlist as HTTP CORS; authenticate with the access cookie first, then handshake `auth.token` (same order as HTTP); `Origin` must equal `CLIENT_URL`; sessions re-checked every 15 s and before every emit, socket closed at token expiry; client retries with capped backoff (feature 28c).
+- Behind Nginx Proxy Manager the API host needs Websockets Support on; the 25 s ping keeps idle sockets open.
+
+## web-push (browser push, feature 28c)
+- `web-push` 4.x is ESM-only (`"type": "module"`); the CommonJS server loads it through Node 24 `require(esm)`, so Node 24 or later is required. `@types/web-push` is 3.6.x (types written for v3; the API used here is unchanged).
+- Imported only by `notifications/push/push.service.ts`. Endpoints are allowed only on known push-service hosts, checked when a device is saved and again before each send.
 
 ## puppeteer (headless Chromium PDF, feature 19a)
 - Replaced pdfkit (developer decision, 2026-12-19). `server/src/document-html/` builds the HTML: everything escaped, strict CSP, no scripts, links or remote URLs, images and fonts as data URIs. `server/src/pdf/chromium-pool.ts` prints it. The same HTML is stored at send for the 19b customer page. Proformas (20) reuse it and add the "PROFORMA - NOT A TAX INVOICE" label.
@@ -61,6 +66,7 @@ Short, verified notes on installed libraries. Add a section after reading the in
 - Env: `PUPPETEER_CACHE_DIR`, `PUPPETEER_EXECUTABLE_PATH`, and `PDF_CHROMIUM_NO_SANDBOX=true` only inside containers. Chromium (~150 MB) downloads in puppeteer's postinstall. Linux needs the usual Chromium shared libraries.
 - Fonts: Noto Sans Regular and Bold in `server/assets/fonts/` with `OFL.txt`. Arabic shaping is not promised.
 - Debug: open a PDF in Chrome's viewer with `#page=N&view=Fit&toolbar=0` to look at one page.
+- Profile pictures (plan 28d, verified on Chromium 160.0.8195.19 with puppeteer 26.3.0, 2026-12-25, by `server/src/pdf/square-image.int-spec.ts`): `PdfService.squareImage` draws the centre square of an `<img>` onto a 256 x 256 canvas. A JPEG with EXIF Orientation 6 comes out upright (Chromium applies the tag when it draws and reports post-rotation `naturalWidth`/`naturalHeight`). `canvas.toDataURL('image/webp', 0.86)` returns real WebP (about 800 bytes for a flat sample); the PNG fallback is coded but was not needed. The output has no `Exif` bytes, because only pixels are read back. `img.decode()` rejects for bytes it cannot decode, which becomes null (a 400 for the person). Run: `node --experimental-vm-modules node_modules/jest/bin/jest.js --config ./test/jest-pdf.json square-image`.
 
 ## stripe (hosted Checkout, feature 19b)
 - 23.4.0, checked 2026-12-21 in the installed types and Stripe's docs. `require('stripe')` gives the constructor in this CommonJS build; the SDK pins API version `2026-12-16.endive`, so none is passed. Imported only by `online-payments/stripe.gateway.ts`.

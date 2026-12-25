@@ -1,5 +1,6 @@
 "use client";
 
+import { UserAvatar } from "@/components/common/UserAvatar";
 import { useMemo, useState } from "react";
 import {
   Combobox,
@@ -78,9 +79,10 @@ export function UserCombobox({
         <ComboboxList>
           {(user: UserOption) => (
             <ComboboxItem key={user.id} value={user}>
-              <span className="flex flex-col">
-                <span>{user.name}</span>
-                <span className="text-xs text-muted-foreground">
+              <UserAvatar person={user} size="sm" decorative />
+              <span className="flex min-w-0 flex-col">
+                <span className="truncate">{user.name}</span>
+                <span className="truncate text-xs text-muted-foreground">
                   {user.email}
                 </span>
               </span>

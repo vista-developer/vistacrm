@@ -6,6 +6,7 @@ function fakeApp(): { app: INestApplication; cors: jest.Mock } {
   const app = {
     set: jest.fn(),
     use: jest.fn(),
+    useWebSocketAdapter: jest.fn(),
     enableCors: cors,
   } as unknown as INestApplication;
   return { app, cors };

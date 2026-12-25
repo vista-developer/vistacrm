@@ -5,7 +5,7 @@ import type {
   FollowUpType,
 } from '../generated/prisma/client';
 import type { Paginated } from '../common/types/paginated';
-import type { UserRef } from '../users/users.types';
+import type { PersonRef, UserRef } from '../users/users.types';
 
 export type { FollowUpOutcome, FollowUpStatus, FollowUpType };
 
@@ -19,7 +19,7 @@ export type FollowUpItem = {
   allDay: boolean;
   status: FollowUpStatus;
   outcome: FollowUpOutcome | null;
-  assignee: UserRef;
+  assignee: PersonRef;
   /** Null: added by the plan. */
   createdBy: UserRef | null;
   closedAt: string | null;

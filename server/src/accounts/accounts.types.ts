@@ -1,6 +1,6 @@
 import type { AccountStatus } from '../generated/prisma/client';
 import type { TagRef } from '../tags/tags.types';
-import type { UserRef } from '../users/users.types';
+import type { PersonRef, UserRef } from '../users/users.types';
 
 export type { Paginated } from '../common/types/paginated';
 export type { AccountStatus, TagRef, UserRef };
@@ -22,7 +22,7 @@ export type AccountSummary = {
   size: string | null;
   city: string | null;
   country: string | null;
-  owner: UserRef;
+  owner: PersonRef;
   tags: TagRef[];
   archivedAt: string | null;
   createdAt: string;

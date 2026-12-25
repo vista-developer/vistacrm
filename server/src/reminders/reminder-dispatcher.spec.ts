@@ -42,6 +42,7 @@ function person(extra: Partial<UserRecipient> = {}): UserRecipient {
     companyId: COMPANY,
     name: 'Sara',
     email: 'sara@example.test',
+    emailSignature: null,
     isActive: true,
     timeZone: 'Asia/Dubai',
     access: {} as UserRecipient['access'],

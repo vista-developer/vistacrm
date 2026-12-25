@@ -1,5 +1,6 @@
 "use client";
 
+import { PersonChip } from "@/components/common/PersonChip";
 import { Activity, useEffect, useState } from "react";
 import Link from "next/link";
 import { countryName } from "@/lib/countries";
@@ -111,10 +112,7 @@ function Summary({ account }: { account: AccountDetail }) {
     <ContentSurface aria-label="Summary">
       <dl className="grid gap-4 sm:grid-cols-2">
         <Detail label="Assigned to">
-          {account.owner.name}
-          {account.owner.isActive ? null : (
-            <span className="text-muted-foreground"> (inactive)</span>
-          )}
+          <PersonChip person={account.owner} />
         </Detail>
         <Detail label="Created by">
           {account.createdBy.name}

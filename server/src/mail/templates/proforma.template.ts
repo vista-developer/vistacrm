@@ -3,6 +3,7 @@
  * member's own message is the body; the shared document email adds the button
  * and the footer.
  */
+import { BRAND_NAME } from '../../common/constants';
 import { documentEmail } from './quotation.template';
 
 /** The placeholders a proforma subject or message may use. */
@@ -36,11 +37,14 @@ export function proformaEmail(
   message: string,
   link: string | null = null,
   payOnline = false,
+  signature: string | null = null,
 ): { subject: string; text: string; html: string } {
   return documentEmail(
     subject,
     message,
     link,
     payOnline ? 'View and pay' : 'View proforma',
+    BRAND_NAME,
+    signature,
   );
 }

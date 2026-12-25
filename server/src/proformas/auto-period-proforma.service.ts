@@ -699,6 +699,7 @@ export class AutoPeriodProformaService
       link === undefined ? null : this.links.urlOf(link.id),
       link?.allowPayment === true &&
         this.payments.canPay(row.total, row.currency),
+      sender.signature,
     );
     return {
       pdf,

@@ -2,7 +2,7 @@ import type { ActivityType, Prisma } from '../generated/prisma/client';
 import { AuditEntity } from '../generated/prisma/client';
 import type { FileKind } from '../common/file-kind';
 import type { UndoKind } from '../common/undo';
-import type { UserRef } from '../users/users.types';
+import type { PersonRef } from '../users/users.types';
 
 /** Who caused a reassignment. */
 export type Via = 'DIRECT' | 'COMPANY' | 'HANDOVER';
@@ -243,6 +243,14 @@ export type BrandImageValues = {
   byteSize: number;
   width: number;
   height: number;
+};
+
+/** A profile picture as an audit row shows it (plan 28d, 5.7). */
+export type UserAvatarValues = {
+  avatarId: string;
+  sha256: string;
+  byteSize?: number;
+  contentType?: string;
 };
 
 /** Ids and the type only: an activity's text and subject never enter an audit row. */
@@ -606,10 +614,19 @@ export type AuditPayloads = FileAuditPayloads & {
   };
   'user.updated': { before: FieldMap; after: FieldMap };
   'user.assignment_changed': { before: FieldMap; after: FieldMap };
+  /** Plan 28d: ids, hash, size and type only. Never image bytes, keys or file names. */
+  'user.avatar_changed': {
+    before?: UserAvatarValues;
+    after: UserAvatarValues;
+  };
+  'user.avatar_removed': { before: UserAvatarValues };
   'user.deactivated': Record<never, never>;
   'user.reactivated': Record<never, never>;
   'user.password_reset_requested': Record<never, never>;
   'user.password_reset_completed': Record<never, never>;
+  /** Plan 28e: no payload. Never the password, its hash, a token or a link. */
+  'user.password_set': Record<never, never>;
+  'user.password_reset_link_sent': Record<never, never>;
   'team.created': { after: { name: string; managerId: string } };
   'team.updated': { before: FieldMap; after: FieldMap };
   'team.members_changed': { after: { added: string[]; removed: string[] } };
@@ -879,10 +896,14 @@ export const ACTION_ENTITY: Record<AuditAction, AuditEntity> = {
   'user.created': AuditEntity.USER,
   'user.updated': AuditEntity.USER,
   'user.assignment_changed': AuditEntity.USER,
+  'user.avatar_changed': AuditEntity.USER,
+  'user.avatar_removed': AuditEntity.USER,
   'user.deactivated': AuditEntity.USER,
   'user.reactivated': AuditEntity.USER,
   'user.password_reset_requested': AuditEntity.USER,
   'user.password_reset_completed': AuditEntity.USER,
+  'user.password_set': AuditEntity.USER,
+  'user.password_reset_link_sent': AuditEntity.USER,
   'team.created': AuditEntity.TEAM,
   'team.updated': AuditEntity.TEAM,
   'team.members_changed': AuditEntity.TEAM,
@@ -1253,7 +1274,9 @@ export const AUDIT_FIELD_ALLOW_LIST: Partial<
   'contact.unarchived': ['isPrimary', 'isBillingContact', 'isDocumentsContact'],
   'account.archived': [],
   'account.unarchived': [],
-  'user.updated': ['name', 'email'],
+  'user.updated': ['name', 'email', 'emailSignature'],
+  'user.avatar_changed': ['avatarId', 'sha256', 'byteSize', 'contentType'],
+  'user.avatar_removed': ['avatarId', 'sha256'],
   'user.assignment_changed': ['companyRoleId', 'teamId', 'reportingManagerId'],
   'team.updated': ['name', 'managerId'],
   'leadsource.updated': ['name', 'isActive'],
@@ -1359,10 +1382,10 @@ export type HistoryItem = {
   id: string;
   action: HistoryAction;
   at: string;
-  actor: UserRef | null;
+  actor: PersonRef | null;
   changes: HistoryChange[];
-  fromOwner: UserRef | null;
-  toOwner: UserRef | null;
+  fromOwner: PersonRef | null;
+  toOwner: PersonRef | null;
   via: Via | null;
   /** File actions only; never a name. Old lead rows get it from the stored name. */
   fileKind: FileKind | null;

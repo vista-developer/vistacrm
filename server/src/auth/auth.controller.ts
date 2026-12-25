@@ -19,11 +19,7 @@ import { Public } from '../common/decorators/public.decorator';
 import { AuthThrottlerGuard } from '../common/guards/auth-throttler.guard';
 import type { AuthUser } from '../common/types/auth-user';
 import { clearAuthCookies, setAuthCookies } from './auth-cookies';
-import {
-  AuthService,
-  RefreshRaceException,
-  toMeResponse,
-} from './auth.service';
+import { AuthService, RefreshRaceException } from './auth.service';
 import type { LoginResponse, MeResponse, RefreshResponse } from './auth.types';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { EmptyBodyDto } from './dto/empty-body.dto';
@@ -137,8 +133,8 @@ export class AuthController {
     forgotIp: true,
     resetIp: true,
   })
-  me(@CurrentUser() user: AuthUser): MeResponse {
-    return toMeResponse(user);
+  me(@CurrentUser() user: AuthUser): Promise<MeResponse> {
+    return this.auth.meFor(user);
   }
 
   @AuthenticatedOnly()

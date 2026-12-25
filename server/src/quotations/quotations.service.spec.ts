@@ -841,7 +841,7 @@ function build(setup: Setup = {}) {
     payments as any,
     new SalesLinesService(catalog as any),
     { staffView: jest.fn(() => Promise.resolve(null)) } as any,
-    {} as any,
+    { signatureOf: jest.fn(() => Promise.resolve(null)) } as any,
   );
   return {
     service,

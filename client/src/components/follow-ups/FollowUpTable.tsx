@@ -1,5 +1,6 @@
 "use client";
 
+import { PersonChip } from "@/components/common/PersonChip";
 import { useRef } from "react";
 import Link from "next/link";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -130,12 +131,7 @@ function FollowUpTableRow({
       ) : null}
       {isVisible("assignee") ? (
         <TableCell className="py-0 px-2">
-          <span className="block max-w-40 truncate" title={item.assignee.name}>
-            {item.assignee.name}
-            {item.assignee.isActive ? null : (
-              <span className="text-muted-foreground"> (inactive)</span>
-            )}
-          </span>
+          <PersonChip person={item.assignee} className="max-w-40" />
         </TableCell>
       ) : null}
       {isVisible("addedBy") ? (

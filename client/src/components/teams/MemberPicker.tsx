@@ -1,5 +1,6 @@
 "use client";
 
+import { UserAvatar } from "@/components/common/UserAvatar";
 import { useState } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Cancel01Icon } from "@hugeicons/core-free-icons";
@@ -54,7 +55,8 @@ export function MemberPicker({
               key={member.id}
               className="flex items-center justify-between gap-2 rounded-xl border border-border px-3 py-1.5 text-sm"
             >
-              <span className="min-w-0">
+              <UserAvatar person={member} size="sm" decorative />
+              <span className="min-w-0 flex-1">
                 <span className="block truncate font-medium">
                   {member.name}
                   {member.isActive === false ? (

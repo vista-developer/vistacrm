@@ -13,7 +13,7 @@ import {
 import { asFileKind, fileKindOfName, type FileKind } from '../common/file-kind';
 import { UNDO_KINDS, type UndoKind } from '../common/undo';
 import { ActivityType } from '../generated/prisma/client';
-import type { UserRef } from '../users/users.types';
+import type { PersonRef } from '../users/users.types';
 
 export type HistoryRow = {
   id: string;
@@ -224,7 +224,7 @@ function fileKindOf(
 /** Display form of stored rows. Unknown actions and keys are dropped. */
 export function toHistoryItems(
   rows: HistoryRow[],
-  users: Map<string, UserRef>,
+  users: Map<string, PersonRef>,
   accountNames: Map<string, string>,
   sourceNames: Map<string, string> = new Map(),
   contactNames: Map<string, string> = new Map(),

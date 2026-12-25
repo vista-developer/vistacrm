@@ -10,6 +10,7 @@ import {
   PreconditionFailedException,
 } from '@nestjs/common';
 import { isEmail } from 'class-validator';
+import { randomUUID } from 'node:crypto';
 import { AccountsService } from '../accounts/accounts.service';
 import { diffFields, diffTagsById } from '../audit/audit-diff';
 import { AuditService } from '../audit/audit.service';
@@ -20,12 +21,17 @@ import {
   type ReportNarrowing,
 } from '../common/authorization/report-narrowing';
 import { startOfNextDay } from '../common/company-time';
-import { ownerScope, scopeUserIds } from '../common/authorization/owner-scope';
+import {
+  isInScope,
+  ownerScope,
+  scopeUserIds,
+} from '../common/authorization/owner-scope';
 import {
   ACCOUNT_NAME_MAX_LENGTH,
   CONTACT_JOB_TITLE_MAX_LENGTH,
   CONTACT_SEARCH_MAX_WORDS,
   DEFAULT_TX_OPTIONS,
+  LEAD_ASSIGNED_NAMES_MAX,
   LEAD_DUPLICATES_MAX,
   LEAD_NAME_MAX_LENGTH,
   LEAD_REQUIREMENT_MAX_LENGTH,
@@ -68,6 +74,7 @@ import {
   MSG_UNDO_LEAD_ARCHIVED,
   type UndoKind,
 } from '../common/undo';
+import { PERSON_REF_SELECT } from '../common/person-ref';
 import type { ExportCount, ExportFile } from '../common/export/export-columns';
 import { sortInWords } from '../common/export/export-about';
 import {
@@ -77,6 +84,7 @@ import {
 } from '../common/export/export-runner';
 import type { ExportLeadsDto } from './dto/export-leads.dto';
 import { describeLeadFilters, LEAD_EXPORT_SPEC } from './lead-export.columns';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { toTagRef } from '../tags/tag-color';
 import { TagsService } from '../tags/tags.service';
@@ -93,6 +101,7 @@ import {
   mergeDuplicates,
   type LeadCheckPart,
 } from './lead-duplicates';
+import { buildLeadAssignedMessage } from './lead-assigned-message';
 import { createdRangeWhere } from './lead-created-range';
 import { rankSources, type SourceRow } from './lead-source-rank';
 import {
@@ -153,7 +162,7 @@ const UPDATE_FIELDS = AUDIT_FIELD_ALLOW_LIST['lead.updated'] ?? [];
 const USER_REF_SELECT = { id: true, name: true, isActive: true } as const;
 
 const LIST_INCLUDE = {
-  owner: { select: USER_REF_SELECT },
+  owner: { select: PERSON_REF_SELECT },
   source: { select: { id: true, name: true, isActive: true } },
   tags: {
     select: { tag: { select: { id: true, name: true, color: true } } },
@@ -224,6 +233,7 @@ export class LeadsService implements OwnedRecords, RecordAccess {
     private readonly audit: AuditService,
     private readonly deals: DealsService,
     private readonly plan: FollowUpPlanService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   // --- RecordAccess (activities and files hang on leads through this) --------
@@ -517,6 +527,15 @@ export class LeadsService implements OwnedRecords, RecordAccess {
             select: { id: true, ownerId: true },
           });
     await this.recordMoves(tx, user, moved, newOwnerId, via);
+    // One notice per operation (plan 28c, 5.8). A rolled-back or retried
+    // transaction leaves none: it is written in the same transaction.
+    await this.notifyAssigned(
+      tx,
+      user,
+      moved.map(({ id }) => id),
+      newOwnerId,
+      `lead-assigned:${randomUUID()}`,
+    );
     return { moved, skipped: classifySkipped(missed, visible, newOwnerId) };
   }
 
@@ -543,6 +562,61 @@ export class LeadsService implements OwnedRecords, RecordAccess {
     return db.lead.count({
       where: { ...this.scopeWhere(user), AND: { ownerId } },
     });
+  }
+
+  /**
+   * "You were given a lead" (plan 28c, 5.8), inside the caller's transaction.
+   * Never for self-assignment; only when the new owner is active, may see
+   * leads and has this owner in scope (a muted bell is checked by
+   * `NotificationsService.create`). `ids` are in the order they were moved.
+   */
+  private async notifyAssigned(
+    tx: Prisma.TransactionClient,
+    actor: AuthUser,
+    ids: readonly string[],
+    newOwnerId: string,
+    dedupeKey: string,
+  ): Promise<void> {
+    if (ids.length === 0 || newOwnerId === actor.id) return;
+    const recipient = await this.users.recipientFor(
+      actor.companyId,
+      newOwnerId,
+      tx,
+    );
+    if (
+      recipient === null ||
+      !recipient.isActive ||
+      !hasPermission(recipient.access, MODULE, 'view') ||
+      !isInScope(recipient.access, MODULE, newOwnerId)
+    ) {
+      return;
+    }
+    const shownIds = ids.slice(0, LEAD_ASSIGNED_NAMES_MAX);
+    const rows = await tx.lead.findMany({
+      where: { companyId: actor.companyId, id: { in: [...shownIds] } },
+      select: { id: true, name: true, companyName: true },
+    });
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const leads = shownIds.flatMap((id) => byId.get(id) ?? []);
+    if (leads.length === 0) return;
+    const message = buildLeadAssignedMessage({
+      actorName: actor.name,
+      recipientId: newOwnerId,
+      leads,
+      total: ids.length,
+    });
+    await this.notifications.create(
+      {
+        companyId: actor.companyId,
+        userId: newOwnerId,
+        kind: 'LEAD_ASSIGNED',
+        title: message.title,
+        body: message.body,
+        link: message.link,
+        dedupeKey,
+      },
+      tx,
+    );
   }
 
   private recordMoves(
@@ -1111,6 +1185,13 @@ export class LeadsService implements OwnedRecords, RecordAccess {
     contact: EmailParts & PhoneParts,
   ): Promise<{ detail: LeadDetail; changes: string[] }> {
     const id = await this.insertWithin(tx, user, dto, ownerId, contact);
+    await this.notifyAssigned(
+      tx,
+      user,
+      [id],
+      ownerId,
+      `lead-assigned:create:${id}`,
+    );
     return {
       detail: await this.loadDetail(tx, user, id),
       changes: this.providedFields(dto),

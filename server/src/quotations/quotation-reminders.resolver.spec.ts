@@ -56,6 +56,7 @@ function person(
     companyId: COMPANY,
     name: id,
     email: `${id}@example.test`,
+    emailSignature: null,
     isActive: true,
     timeZone: ZONE,
     access: {

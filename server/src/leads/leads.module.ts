@@ -6,6 +6,7 @@ import { DealsModule } from '../deals/deals.module';
 import { FollowUpPlanModule } from '../follow-up-plan/follow-up-plan.module';
 import { ImportsModule } from '../imports/imports.module';
 import { LeadSourcesModule } from '../lead-sources/lead-sources.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 import { TagsModule } from '../tags/tags.module';
 import { UsersModule } from '../users/users.module';
 import { LeadImportTarget } from './lead-import.target';
@@ -23,6 +24,7 @@ import { LeadsService } from './leads.service';
     AuditModule,
     FollowUpPlanModule,
     ImportsModule,
+    NotificationsModule,
   ],
   controllers: [LeadsController],
   providers: [LeadsService, LeadImportTarget],

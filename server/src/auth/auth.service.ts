@@ -35,7 +35,10 @@ class ConcurrentRefreshError extends Error {}
  */
 export class RefreshRaceException extends UnauthorizedException {}
 
-export function toMeResponse(user: AuthUser): MeResponse {
+export function toMeResponse(
+  user: AuthUser,
+  avatar: { id: string } | null,
+): MeResponse {
   return {
     user: {
       id: user.id,
@@ -43,6 +46,7 @@ export function toMeResponse(user: AuthUser): MeResponse {
       name: user.name,
       teamId: user.teamId,
       reportingManagerId: user.reportingManagerId,
+      avatar,
     },
     company: user.company,
     role: user.companyRole,
@@ -90,7 +94,16 @@ export class AuthService implements OnModuleInit {
       sid: issued.sessionId,
       cid: user.companyId,
     });
-    return { ...issued.tokens, me: toMeResponse(authUser) };
+    return { ...issued.tokens, me: await this.meFor(authUser) };
+  }
+
+  /** The signed-in person's `/auth/me` answer, with the picture id (one indexed read). */
+  async meFor(user: AuthUser): Promise<MeResponse> {
+    const avatar = await this.prisma.userAvatar.findUnique({
+      where: { userId: user.id },
+      select: { id: true },
+    });
+    return toMeResponse(user, avatar);
   }
 
   async refresh(rawToken: string | undefined): Promise<IssuedTokens> {
@@ -217,6 +230,42 @@ export class AuthService implements OnModuleInit {
     });
   }
 
+  /** bcrypt hash of a new password (plan 28e, 5.3). Run outside any row lock. */
+  hashPassword(password: string): Promise<string> {
+    return bcrypt.hash(password, BCRYPT_ROUNDS);
+  }
+
+  /**
+   * An admin sets someone's password (plan 28e, 5.3): writes the hash (and
+   * `passwordSetAt` when `markSet`), then ends every refresh session and voids
+   * every reset and invite link. Runs inside the caller's transaction, which
+   * holds the user row lock and has checked company, scope and manageability.
+   */
+  async replacePassword(
+    tx: Pick<
+      Prisma.TransactionClient,
+      'user' | 'refreshSession' | 'passwordResetToken'
+    >,
+    input: {
+      userId: string;
+      passwordHash: string;
+      now: Date;
+      markSet: boolean;
+    },
+  ): Promise<void> {
+    await tx.user.update({
+      where: { id: input.userId },
+      data: {
+        passwordHash: input.passwordHash,
+        ...(input.markSet ? { passwordSetAt: input.now } : {}),
+      },
+      select: { id: true },
+    });
+    await this.revokeUserCredentials(tx, input.userId, input.now, {
+      sessions: true,
+    });
+  }
+
   /**
    * Revokes a user's outstanding reset/invite links and, when asked, all
    * refresh sessions. Runs inside the caller's transaction. Callers pass a
@@ -279,6 +328,82 @@ export class AuthService implements OnModuleInit {
       company: user.company,
       ...buildAccess(user),
     };
+  }
+
+  /**
+   * Live sockets (plan 28c, 5.1): verifies HS256 and `exp`, then the same
+   * session, user and company checks as every HTTP request. Throws
+   * UnauthorizedException; the message never carries the token.
+   */
+  async authenticateAccessToken(token: string): Promise<{
+    user: AuthUser;
+    sessionId: string;
+    expiresAt: Date;
+  }> {
+    const payload = this.tokens.verifyAccessToken(token);
+    if (payload === null) throw new UnauthorizedException();
+    const user = await this.loadAuthUser(payload);
+    return {
+      user,
+      sessionId: payload.sid,
+      expiresAt: new Date(payload.exp * 1000),
+    };
+  }
+
+  /**
+   * One query for a batch of sessions (plan 28c, 5.1). A session is live when
+   * it is not revoked or expired, its user is active and the role belongs to
+   * the user's company. Sessions that are not live are absent from the map
+   * except that a rotated one (a token refresh) is returned with
+   * `rotated: true` and `live: false`, so the client is told to renew.
+   */
+  async liveSessions(
+    sessionIds: string[],
+  ): Promise<
+    Map<
+      string,
+      { userId: string; companyId: string; live: boolean; rotated: boolean }
+    >
+  > {
+    const result = new Map<
+      string,
+      { userId: string; companyId: string; live: boolean; rotated: boolean }
+    >();
+    if (sessionIds.length === 0) return result;
+    const now = new Date();
+    const rows = await this.prisma.refreshSession.findMany({
+      where: { id: { in: sessionIds } },
+      select: {
+        id: true,
+        userId: true,
+        companyId: true,
+        revokedAt: true,
+        expiresAt: true,
+        replacedById: true,
+        user: {
+          select: {
+            isActive: true,
+            companyId: true,
+            companyRole: { select: { companyId: true } },
+          },
+        },
+      },
+    });
+    for (const row of rows) {
+      const live =
+        row.revokedAt === null &&
+        row.expiresAt > now &&
+        row.user.isActive &&
+        row.user.companyId === row.companyId &&
+        row.user.companyRole.companyId === row.user.companyId;
+      result.set(row.id, {
+        userId: row.userId,
+        companyId: row.companyId,
+        live,
+        rotated: !live && row.revokedAt !== null && row.replacedById !== null,
+      });
+    }
+    return result;
   }
 
   /** Creates a session row and signs the matching tokens. `userId`/`companyId` come from the verified user or session. */

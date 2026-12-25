@@ -60,7 +60,12 @@ const EMPTY: ChangePasswordValues = {
   confirmPassword: "",
 };
 
-export function ChangePasswordForm() {
+/** `card` is the stand-alone Card; `plain` is the bare form for a page that has its own surface. */
+export function ChangePasswordForm({
+  variant = "card",
+}: {
+  variant?: "card" | "plain";
+}) {
   const [changePassword, { isLoading }] = useChangePasswordMutation();
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -103,16 +108,8 @@ export function ChangePasswordForm() {
     }
   }
 
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Change password</CardTitle>
-        <CardDescription>
-          Your other sessions will be signed out.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form onSubmit={handleSubmit(onSubmit)} noValidate>
+  const form = (
+    <form onSubmit={handleSubmit(onSubmit)} noValidate>
           <FieldGroup>
             <div aria-live="polite">
               {formError ? (
@@ -178,7 +175,19 @@ export function ChangePasswordForm() {
             </Button>
           </FieldGroup>
         </form>
-      </CardContent>
+  );
+
+  if (variant === "plain") return form;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Change password</CardTitle>
+        <CardDescription>
+          Your other sessions will be signed out.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>{form}</CardContent>
     </Card>
   );
 }

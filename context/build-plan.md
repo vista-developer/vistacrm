@@ -216,6 +216,30 @@ Implementation order: Database schema → Auth → Roles & permissions → Users
 - Parts: A connect, Pages and forms, intake, public legal pages (built 2026-12-24); B fetch missed leads, 6-hourly health check, "From Facebook form" line on the lead (not started). Plan: `context/plans/28-meta-lead-ads.md`.
 - [~] In progress (2026-12-24): Part A is built, verified and reviewed, but not yet browser-tested by the developer and not tested with a real Meta app. Part B is not started. Records: `progress-tracker.md` (2026-12-24 Feature 28 Part A entry). Not verified: a real Facebook connect, real webhook deliveries, a browser pass, and the legal text approved by the firm.
 
+### 28d User profile
+- Profile page `/profile` with a picture, an email signature, read-only work details and the password. Admins with USERS edit change another person's picture and signature in Settings > Users. Pictures show across the app; the signature is added under the sender's own words in quotation, proforma, tax invoice and document emails.
+- Plan: `context/plans/28d-user-profile.md`. The developer answered all questions "all recommended" (2026-12-25). The plan 9.2 Known-conflicts rows are for the orchestrator to add to `CLAUDE.md`.
+- [x] Done (2026-12-25): browser-tested by the developer ("those things works"; developer decision, 2026-12-25; no per-item results reported). Built, validated and reviewed. Records: `progress-tracker.md` (2026-12-25 Feature 28d entry and its sign-off note). Not verified: plan 7.2 and 7.3 tests (deferred to the combined test pass under the lean testing rule), real sent emails with the signature, the reviewer's re-check of the review fixes, `npm run test:db`.
+
+### 28c Real-time notifications
+- Plan: `context/plans/28c-realtime-notifications.md`. The developer answered all section 9 questions "all recommended" (developer, 2026-12-25). Built after 28d and 28e, before 28 Part B and 28f. Deploy after 28c.
+- [~] In progress (2026-12-25): built, validated and reviewed, awaiting the developer's browser test. Records: `progress-tracker.md` (2026-12-25 Feature 28c entry). Not verified: the browser test (live bell, LEAD_ASSIGNED toast on reassign, push on `/profile#notifications`, sign-out removing push); NPM WebSockets support on the VPS API host; production VAPID keys.
+
+### 28e Admin password reset
+- From Settings > Users, an admin sends a reset link or sets a password for a user, with a Generate button. Modelled on vistahr's EmployeeAccountActions: "Send reset link" and "Set password". Developer answers (2026-12-25): no forced change at next sign-in; only Super Admin and Admin by default, through a permission, never by role name in code.
+- Plan: `context/plans/28e-admin-password-reset.md`. The developer answered the seven open questions "all recommended" (2026-12-25). That confirms admins may now set passwords, which reverses the architecture rule "admins never type passwords".
+- [~] In progress (2026-12-25): built, validated and reviewed, but not yet browser-tested by the developer. Records: `progress-tracker.md` (2026-12-25 Feature 28e entry). Not verified: a browser pass, a real email send, plan 7.2 and 7.3 tests, `npm run test:db`.
+
+### 28f Grouped settings
+- The `/settings` overview shows grouped cards instead of tabs. Each card has an icon and a one-line description. A page opened from a card shows a "Back to settings" button. Five groups, chosen by the developer (2026-12-25):
+  - Company & people: Company profile, Users, Teams, Roles & permissions
+  - Sales: Lead sources, Tags, Pipelines, Follow-ups
+  - Catalog & billing: Services, Packages, Currencies, Quotations, Quotation templates, Proformas
+  - Automation & integrations: Reminders, Integrations
+  - Data & security: Imports, Audit log
+- Requested 2026-12-25. Not planned, not started.
+- [ ] Done (requested 2026-12-25; not planned or started)
+
 ### 29 WhatsApp Inbox (WATI-like, in parts)
 - Shared inbox linked to leads and contacts, assignment, delivery/read status; approved templates; broadcasts with opt-out; automation. Uses the firm's existing WhatsApp Business API number, moved from Frappe CRM to this app (developer decision, 2026-12-24)
 - Approved by the developer on 2026-12-24. Not started; no plan file yet.

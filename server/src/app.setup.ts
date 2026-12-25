@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
+import { LiveIoAdapter } from './notifications/live/live-io.adapter';
 
 /** Shared by main.ts and the e2e tests: cookies, CORS, proxy trust. */
 export function configureApp(
@@ -15,6 +16,8 @@ export function configureApp(
     Number.isInteger(hops) && hops >= 0 ? hops : 0,
   );
   app.use(cookieParser());
+  // Live notices: Origin pinned to CLIENT_URL, cookie read on the handshake.
+  app.useWebSocketAdapter(new LiveIoAdapter(app, origin));
   app.enableCors({
     origin,
     credentials: true,

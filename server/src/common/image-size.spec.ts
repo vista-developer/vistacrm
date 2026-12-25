@@ -45,6 +45,47 @@ describe('imageSize', () => {
     expect(imageSize(Buffer.alloc(0))).toBeNull();
   });
 
+  it('reads the three WebP chunk types', () => {
+    const vp8 = Buffer.alloc(30);
+    vp8.write('RIFF', 0, 'latin1');
+    vp8.write('WEBP', 8, 'latin1');
+    vp8.write('VP8 ', 12, 'latin1');
+    vp8.set([0x9d, 0x01, 0x2a], 23);
+    vp8.writeUInt16LE(640, 26);
+    vp8.writeUInt16LE(480, 28);
+    expect(imageSize(vp8)).toEqual({ width: 640, height: 480 });
+
+    const vp8l = Buffer.alloc(30);
+    vp8l.write('RIFF', 0, 'latin1');
+    vp8l.write('WEBP', 8, 'latin1');
+    vp8l.write('VP8L', 12, 'latin1');
+    vp8l[20] = 0x2f;
+    vp8l.writeUInt32LE(299 | (199 << 14), 21);
+    expect(imageSize(vp8l)).toEqual({ width: 300, height: 200 });
+
+    const vp8x = Buffer.alloc(30);
+    vp8x.write('RIFF', 0, 'latin1');
+    vp8x.write('WEBP', 8, 'latin1');
+    vp8x.write('VP8X', 12, 'latin1');
+    vp8x.writeUIntLE(1999, 24, 3);
+    vp8x.writeUIntLE(999, 27, 3);
+    expect(imageSize(vp8x)).toEqual({ width: 2000, height: 1000 });
+  });
+
+  it('gives null for a cut-short or wrong WebP', () => {
+    const vp8 = Buffer.alloc(30);
+    vp8.write('RIFF', 0, 'latin1');
+    vp8.write('WEBP', 8, 'latin1');
+    vp8.write('VP8 ', 12, 'latin1');
+    expect(imageSize(vp8)).toBeNull(); // no start code
+    vp8.set([0x9d, 0x01, 0x2a], 23);
+    expect(imageSize(vp8.subarray(0, 27))).toBeNull();
+    const other = Buffer.from(vp8);
+    other.write('ABCD', 12, 'latin1');
+    expect(imageSize(other)).toBeNull();
+    expect(imageSize(Buffer.from('RIFF....WEBP'))).toBeNull();
+  });
+
   it('refuses a zero size', () => {
     expect(imageSize(png(0, 10))).toBeNull();
   });

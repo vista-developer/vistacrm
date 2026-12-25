@@ -59,6 +59,21 @@ const nextConfig: NextConfig = {
     return [
       { source: "/q/:path*", headers: publicPageHeaders() },
       { source: "/p/:path*", headers: publicPageHeaders() },
+      {
+        // The service worker must never be cached, or a fix would not reach browsers.
+        source: "/sw.js",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "no-cache, no-store, must-revalidate",
+          },
+          { key: "Content-Type", value: "application/javascript; charset=utf-8" },
+          {
+            key: "Content-Security-Policy",
+            value: "default-src 'self'; script-src 'self'",
+          },
+        ],
+      },
     ];
   },
   turbopack: {

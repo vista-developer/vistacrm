@@ -244,3 +244,18 @@ export const EXPORT_MAX_COLUMNS = 60;
 export const EXPORT_XLSX_TEXT_MAX = 32_767;
 /** Client only: wait this long after a filter change before counting the rows again. */
 export const EXPORT_COUNT_DEBOUNCE_MS = 300;
+
+// Real-time notifications (feature 28c). Mirrors server/src/common/constants.ts where marked.
+export const LIVE_NAMESPACE = "/notifications";
+/** Mirrors the server's PUSH_MAX_DEVICES_PER_USER. */
+export const PUSH_MAX_DEVICES_PER_USER = 10;
+/** Mirrors the server's PUSH_LABEL_MAX_LENGTH. */
+export const PUSH_LABEL_MAX_LENGTH = 100;
+/** Client only: the bell's fallback poll while the live connection is up and while it is not. */
+export const BELL_POLL_CONNECTED_MS = 300_000;
+export const BELL_POLL_OFFLINE_MS = 60_000;
+export const LIVE_REAUTH_MIN_GAP_MS = 60_000;
+export const LIVE_RECONNECT_DELAY_MS = 1_000;
+export const LIVE_RECONNECT_DELAY_MAX_MS = 30_000;
+/** Sign-out waits at most this long for the push device to be removed. */
+export const PUSH_SIGN_OUT_WAIT_MS = 3_000;

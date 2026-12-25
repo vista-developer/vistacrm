@@ -1,5 +1,6 @@
 "use client";
 
+import { PersonChip } from "@/components/common/PersonChip";
 import Link from "next/link";
 import { formatDistanceToNowStrict } from "date-fns";
 import { Badge } from "@/components/ui/badge";
@@ -264,18 +265,7 @@ export function LeadTable({
                 ) : null}
                 {isVisible("owner") ? (
                   <TableCell className="py-0">
-                    <span
-                      className="block max-w-40 truncate"
-                      title={lead.owner.name}
-                    >
-                      {lead.owner.name}
-                      {lead.owner.isActive ? null : (
-                        <span className="text-muted-foreground">
-                          {" "}
-                          (inactive)
-                        </span>
-                      )}
-                    </span>
+                    <PersonChip person={lead.owner} className="max-w-40" />
                   </TableCell>
                 ) : null}
                 {isVisible("tags") ? (

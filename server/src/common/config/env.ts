@@ -28,6 +28,13 @@ export type MetaConfig = {
   encryptionKey: Buffer;
 };
 
+/** Browser push (plan 28c, 5.12): all three VAPID variables, or push is off. */
+export type VapidConfig = {
+  publicKey: string;
+  privateKey: string;
+  subject: string;
+};
+
 export type Env = {
   smtp: SmtpConfig | null;
   databaseUrl: string;
@@ -39,6 +46,8 @@ export type Env = {
   stripe: StripeConfig | null;
   /** Null: the Meta integration is off (plan 28, 5.16). */
   meta: MetaConfig | null;
+  /** Null: browser push is off (plan 28c, 5.12). */
+  push: VapidConfig | null;
   trustProxyHops: number;
   port: number;
   /** Absolute folder for private uploads. */
@@ -235,6 +244,63 @@ export function readMetaConfig(
   };
 }
 
+const VAPID_VARIABLES = [
+  'VAPID_PUBLIC_KEY',
+  'VAPID_PRIVATE_KEY',
+  'VAPID_SUBJECT',
+] as const;
+const BASE64URL = /^[A-Za-z0-9_-]+$/;
+const VAPID_PUBLIC_BYTES = 65;
+const VAPID_PRIVATE_BYTES = 32;
+const UNCOMPRESSED_POINT_PREFIX = 0x04;
+const VAPID_SUBJECT_MAX_LENGTH = 500;
+
+function decodeBase64Url(value: string): Buffer | null {
+  if (!BASE64URL.test(value)) return null;
+  return Buffer.from(value, 'base64url');
+}
+
+/**
+ * The three VAPID variables together or none (plan 28c, 5.12). Problems name
+ * the variable and never its value.
+ */
+export function readPushConfig(
+  source: Record<string, string | undefined>,
+  problems: string[] = [],
+): VapidConfig | null {
+  const set = VAPID_VARIABLES.filter((name) => !isBlank(source[name]));
+  if (set.length === 0) return null;
+  if (set.length < VAPID_VARIABLES.length) {
+    problems.push(
+      'VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT must be set together',
+    );
+    return null;
+  }
+  const before = problems.length;
+  const publicKey = (source.VAPID_PUBLIC_KEY as string).trim();
+  const privateKey = (source.VAPID_PRIVATE_KEY as string).trim();
+  const subject = (source.VAPID_SUBJECT as string).trim();
+  const publicBytes = decodeBase64Url(publicKey);
+  if (
+    publicBytes === null ||
+    publicBytes.length !== VAPID_PUBLIC_BYTES ||
+    publicBytes[0] !== UNCOMPRESSED_POINT_PREFIX
+  ) {
+    problems.push('VAPID_PUBLIC_KEY must be a base64url VAPID public key');
+  }
+  const privateBytes = decodeBase64Url(privateKey);
+  if (privateBytes === null || privateBytes.length !== VAPID_PRIVATE_BYTES) {
+    problems.push('VAPID_PRIVATE_KEY must be a base64url VAPID private key');
+  }
+  const mail = /^mailto:[^\s@]+@[^\s@]+\.[^\s@]+$/.test(subject);
+  const link = /^https:\/\/[^\s/]+(?:\/\S*)?$/.test(subject);
+  if ((!mail && !link) || subject.length > VAPID_SUBJECT_MAX_LENGTH) {
+    problems.push('VAPID_SUBJECT must be mailto:<email> or an https:// URL');
+  }
+  if (problems.length > before) return null;
+  return { publicKey, privateKey, subject };
+}
+
 const DEFAULT_STORAGE_FOLDER = 'private-uploads';
 
 /**
@@ -313,6 +379,7 @@ export function validateEnv(
   const linkSecret = readLinkSecret(source, problems);
   const stripe = readStripeConfig(source, problems);
   const meta = readMetaConfig(source, problems);
+  const push = readPushConfig(source, problems);
 
   if (problems.length > 0) {
     throw new Error(`Invalid environment: ${problems.join('; ')}`);
@@ -326,6 +393,7 @@ export function validateEnv(
     linkSecret: linkSecret as string,
     stripe,
     meta,
+    push,
     trustProxyHops,
     port,
     storagePath: storagePath as string,

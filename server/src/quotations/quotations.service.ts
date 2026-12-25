@@ -1627,7 +1627,8 @@ export class QuotationsService implements OnModuleInit {
     content: Buffer,
     link: string | null,
   ): Promise<void> {
-    const message = quotationEmail(dto.subject, dto.message, link);
+    const signature = await this.users.signatureOf(user.companyId, user.id);
+    const message = quotationEmail(dto.subject, dto.message, link, signature);
     try {
       await this.mail.send({
         to: to.join(', '),

@@ -42,7 +42,13 @@ const MSG_LOAD_FAILED = 'Failed to load teams';
 
 const TEAM_INCLUDE = {
   manager: {
-    select: { id: true, name: true, isActive: true, companyRoleId: true },
+    select: {
+      id: true,
+      name: true,
+      isActive: true,
+      companyRoleId: true,
+      avatar: { select: { id: true } },
+    },
   },
   _count: { select: { members: true } },
 } satisfies Prisma.TeamInclude;
@@ -57,6 +63,7 @@ const TEAM_DETAIL_INCLUDE = {
       isActive: true,
       companyRoleId: true,
       companyRole: { select: { name: true } },
+      avatar: { select: { id: true } },
     },
     orderBy: [{ name: 'asc' }, { id: 'asc' }],
   },
@@ -449,6 +456,7 @@ export class TeamsService {
         id: team.manager.id,
         name: team.manager.name,
         isActive: team.manager.isActive,
+        avatar: team.manager.avatar,
       },
       memberCount: team._count.members,
       updatedAt: team.updatedAt.toISOString(),
@@ -470,6 +478,7 @@ export class TeamsService {
         id: member.id,
         name: member.name,
         isActive: member.isActive,
+        avatar: member.avatar,
         email: member.email,
         roleName: member.companyRole.name,
         manageable: this.access.canManage(access, member.companyRoleId),

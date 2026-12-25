@@ -1,5 +1,6 @@
 "use client";
 
+import { YourSignatureBlock } from "@/components/profile/YourSignatureBlock";
 import {
   useId,
   useRef,
@@ -327,6 +328,8 @@ export function SendDocumentForm({
         />
         {errorText("message")}
       </div>
+
+      <YourSignatureBlock />
 
       {offerCopy ? (
       <div className="flex items-center gap-2">

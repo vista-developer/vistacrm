@@ -38,3 +38,30 @@ describe('passwordResetEmail', () => {
     expect(withoutReset).not.toMatch(/https?:\/\//);
   });
 });
+
+describe('passwordResetEmail sent by an admin', () => {
+  const plain = passwordResetEmail({
+    name: 'Alex',
+    resetUrl: url,
+    expiresInMinutes: 30,
+  });
+  const sent = passwordResetEmail({
+    name: 'Alex',
+    resetUrl: url,
+    expiresInMinutes: 30,
+    sentByName: 'Sam <b>',
+  });
+
+  it('names the admin in the intro and closing and escapes it in HTML', () => {
+    expect(sent.text).toContain('Sam <b> sent you a link');
+    expect(sent.text).toContain('contact Sam <b>');
+    expect(sent.html).toContain('Sam &lt;b&gt; sent you a link');
+    expect(sent.html).not.toContain('<b>');
+  });
+
+  it('keeps the subject and link, and the plain text is unchanged without it', () => {
+    expect(sent.subject).toBe(plain.subject);
+    expect(sent.text).toContain(url);
+    expect(plain.text).toContain('We received a request');
+  });
+});

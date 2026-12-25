@@ -2,12 +2,21 @@ import { baseApi } from "@/store/api/baseApi";
 import type {
   ListNotificationsParams,
   NotificationItem,
+  NotificationPreferences,
   Paginated,
+  PushConfig,
+  PushDevice,
+  PushTestResult,
+  SavePushDeviceRequest,
   UnreadNotifications,
+  UpdateNotificationPreferencesRequest,
 } from "@/types";
 
 const COUNT = { type: "Notification", id: "COUNT" } as const;
 const LIST = { type: "Notification", id: "LIST" } as const;
+const PUSH_CONFIG = { type: "Notification", id: "PUSH_CONFIG" } as const;
+const PUSH_DEVICES = { type: "Notification", id: "PUSH_DEVICES" } as const;
+const PREFERENCES = { type: "Notification", id: "PREFERENCES" } as const;
 
 export const notificationsApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
@@ -62,6 +71,67 @@ export const notificationsApi = baseApi.injectEndpoints({
       query: () => ({ url: "/notifications/read-all", method: "POST", body: {} }),
       invalidatesTags: [COUNT, LIST],
     }),
+    /** Whether this server has push on, and the public key to subscribe with. */
+    getPushConfig: builder.query<PushConfig, void>({
+      query: () => "/notifications/push/config",
+      providesTags: [PUSH_CONFIG],
+    }),
+    /** The signed-in person's devices (at most 10, one page). */
+    listPushDevices: builder.query<Paginated<PushDevice>, void>({
+      query: () => "/notifications/push/devices",
+      providesTags: [PUSH_DEVICES],
+    }),
+    /** An upsert by endpoint: it also moves a shared browser to the person now signed in. */
+    savePushDevice: builder.mutation<PushDevice, SavePushDeviceRequest>({
+      query: (body) => ({
+        url: "/notifications/push/devices",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: [PUSH_DEVICES],
+    }),
+    removePushDevice: builder.mutation<{ id: string }, string>({
+      query: (id) => ({
+        url: `/notifications/push/devices/${id}`,
+        method: "DELETE",
+        body: {},
+      }),
+      invalidatesTags: [PUSH_DEVICES],
+    }),
+    sendTestPush: builder.mutation<PushTestResult, void>({
+      query: () => ({ url: "/notifications/push/test", method: "POST", body: {} }),
+      invalidatesTags: [PUSH_DEVICES],
+    }),
+    getNotificationPreferences: builder.query<NotificationPreferences, void>({
+      query: () => "/notifications/preferences",
+      providesTags: [PREFERENCES],
+    }),
+    updateNotificationPreferences: builder.mutation<
+      NotificationPreferences,
+      UpdateNotificationPreferencesRequest
+    >({
+      query: (body) => ({
+        url: "/notifications/preferences",
+        method: "PUT",
+        body,
+      }),
+      async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          // The answer is the whole list: show it now so a switch does not flicker back.
+          dispatch(
+            notificationsApi.util.updateQueryData(
+              "getNotificationPreferences",
+              undefined,
+              () => data,
+            ),
+          );
+        } catch {
+          // The caller shows the error and undoes its switch.
+        }
+      },
+      invalidatesTags: [PREFERENCES],
+    }),
   }),
 });
 
@@ -70,4 +140,11 @@ export const {
   useListNotificationsQuery,
   useMarkNotificationReadMutation,
   useMarkAllNotificationsReadMutation,
+  useGetPushConfigQuery,
+  useListPushDevicesQuery,
+  useSavePushDeviceMutation,
+  useRemovePushDeviceMutation,
+  useSendTestPushMutation,
+  useGetNotificationPreferencesQuery,
+  useUpdateNotificationPreferencesMutation,
 } = notificationsApi;

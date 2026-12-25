@@ -72,7 +72,7 @@ export const PERMISSION_MODULE_META: Record<PermissionModule, ModuleMeta> = {
     group: "Work",
   },
   REPORTS: { label: "Reports", description: "Reports and dashboards", group: "Administration" },
-  USERS: { label: "Users", description: "Team members and teams", group: "Administration" },
+  USERS: { label: "Users", description: "Team members and teams. Configure lets them send password reset links and set passwords for the people they manage", group: "Administration" },
   ROLES: {
     label: "Roles",
     description: "Roles and permissions. Scope does not apply",

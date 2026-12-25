@@ -81,3 +81,32 @@ describe('quotationEmail with a link (plan 19b)', () => {
     }
   });
 });
+
+describe('documentEmail signature (plan 28d)', () => {
+  const signature = '<b>Sam</b> & "Co"\nDirect: 050';
+
+  it('escapes the signature in the HTML part and keeps it as written in the text part', () => {
+    const mail = quotationEmail(
+      'Subject',
+      'Hello\n\nKind regards,\nAlex',
+      'https://example.test/q/1',
+      signature,
+    );
+    expect(mail.html).toContain(
+      '&lt;b&gt;Sam&lt;/b&gt; &amp; &quot;Co&quot;<br>Direct: 050',
+    );
+    expect(mail.html).not.toContain('<b>');
+    expect(mail.text).toContain(
+      'Kind regards,\nAlex\n\n<b>Sam</b> & "Co"\nDirect: 050\n\nView and accept: https://example.test/q/1',
+    );
+  });
+
+  it('is unchanged without a signature', () => {
+    const plain = quotationEmail('S', 'Hello', 'https://example.test/q/1');
+    const none = quotationEmail('S', 'Hello', 'https://example.test/q/1', null);
+    expect(none).toEqual(plain);
+    expect(plain.text).toBe(
+      'Hello\n\nView and accept: https://example.test/q/1\n\n--\nVista CRM',
+    );
+  });
+});

@@ -232,6 +232,63 @@ describe('validateEnv', () => {
     });
   });
 
+  describe('Browser push (VAPID)', () => {
+    const publicKey = Buffer.concat([
+      Buffer.from([0x04]),
+      Buffer.alloc(64, 9),
+    ]).toString('base64url');
+    const privateKey = Buffer.alloc(32, 5).toString('base64url');
+    const vapid = {
+      VAPID_PUBLIC_KEY: publicKey,
+      VAPID_PRIVATE_KEY: privateKey,
+      VAPID_SUBJECT: 'mailto:admin@example.com',
+    };
+
+    it('is off when none is set', () => {
+      expect(validateEnv(good).push).toBeNull();
+    });
+
+    it('reads all three, with a mailto or https subject', () => {
+      expect(validateEnv({ ...good, ...vapid }).push?.publicKey).toBe(
+        publicKey,
+      );
+      expect(
+        validateEnv({ ...good, ...vapid, VAPID_SUBJECT: 'https://x.example' })
+          .push?.subject,
+      ).toBe('https://x.example');
+    });
+
+    it('needs all three together', () => {
+      expect(
+        messageOf({ ...good, VAPID_PUBLIC_KEY: vapid.VAPID_PUBLIC_KEY }),
+      ).toContain('VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT');
+      expect(
+        messageOf({
+          ...good,
+          VAPID_PUBLIC_KEY: vapid.VAPID_PUBLIC_KEY,
+          VAPID_SUBJECT: vapid.VAPID_SUBJECT,
+        }),
+      ).toContain('must be set together');
+    });
+
+    it('rejects a bad key length, first byte or subject, naming only the variable', () => {
+      const shortKey = Buffer.alloc(40, 1).toString('base64url');
+      const wrongByte = Buffer.alloc(65, 7).toString('base64url');
+      const msg = messageOf({
+        ...good,
+        VAPID_PUBLIC_KEY: wrongByte,
+        VAPID_PRIVATE_KEY: shortKey,
+        VAPID_SUBJECT: 'admin@example.com',
+      });
+      expect(msg).toContain('VAPID_PUBLIC_KEY must be');
+      expect(msg).toContain('VAPID_PRIVATE_KEY must be');
+      expect(msg).toContain('VAPID_SUBJECT must be');
+      expect(msg).not.toContain(wrongByte);
+      expect(msg).not.toContain(shortKey);
+      expect(msg).not.toContain('admin@example.com');
+    });
+  });
+
   it('strips trailing slashes from CLIENT_URL', () => {
     expect(
       validateEnv({ ...good, CLIENT_URL: 'http://localhost:3000///' })

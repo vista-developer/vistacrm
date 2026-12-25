@@ -7,6 +7,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { AppHeader } from "@/components/layout/AppHeader";
 import { AppSidebar } from "@/components/layout/AppSidebar";
 import { MobileBottomNav } from "@/components/layout/MobileBottomNav";
+import { LiveNotifications } from "@/components/notifications/LiveNotifications";
 import { MAIN_PADDING } from "@/lib/shell-padding";
 import { SkipLink } from "@/components/layout/SkipLink";
 
@@ -26,6 +27,7 @@ export function AppShell({
 
   return (
     <TooltipProvider>
+      <LiveNotifications>
       {/* A narrower icon rail: 2.5rem instead of the 3rem default; the groups and header use 4 px side padding when collapsed so the 32 px buttons still fit. */}
       <SidebarProvider
         defaultOpen={defaultOpen}
@@ -55,6 +57,7 @@ export function AppShell({
         </div>
         <MobileBottomNav />
       </SidebarProvider>
+      </LiveNotifications>
     </TooltipProvider>
   );
 }

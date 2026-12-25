@@ -37,7 +37,17 @@ docker compose exec server npx prisma db seed
 # then blank the SEED_* lines in .env and: docker compose up -d server
 ```
 
-In Nginx Proxy Manager, on both proxy hosts: SSL tab → request a Let's Encrypt certificate, Force SSL, HTTP/2. On the API host, also turn on Websockets Support.
+In Nginx Proxy Manager, on both proxy hosts: SSL tab → request a Let's Encrypt certificate, Force SSL, HTTP/2. On the API host, also turn on **Websockets Support**: it is required for live notifications (Socket.IO at `wss://<api-host>/socket.io/`). Socket.IO pings every 25 seconds, inside Nginx Proxy Manager's default 60 second read timeout, so no custom Nginx config is needed. The app host needs no websockets.
+
+### Browser push keys (VAPID)
+
+Push is optional: with the three `VAPID_*` variables empty, push is off and everything else, including live notices, still works. To turn it on, generate the keys once on the VPS:
+
+```bash
+docker compose run --rm --no-deps server npx web-push generate-vapid-keys
+```
+
+Paste the public key, the private key and a subject (`mailto:you@example.com` or an `https://` URL) into `.env` as `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` (all three or none), then `docker compose up -d server`. No client rebuild is needed: the browser reads the public key from the API. Changing the keys later turns push off on every device until it is turned on again (silently where the browser permission is still granted). Keep the private key out of git and chat.
 
 ## Update
 

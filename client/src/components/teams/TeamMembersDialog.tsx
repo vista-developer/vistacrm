@@ -96,6 +96,7 @@ function MembersForm({
       email: m.email,
       isActive: m.isActive,
       manageable: m.manageable,
+      avatar: m.avatar,
     })),
   );
   const [error, setError] = useState<string | null>(null);

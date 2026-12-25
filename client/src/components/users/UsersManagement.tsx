@@ -13,6 +13,7 @@ import { ListPagination } from "@/components/common/ListPagination";
 import { OptionSelect } from "@/components/common/OptionSelect";
 import { UserAssignmentDialog } from "@/components/users/UserAssignmentDialog";
 import { UserCreateDialog } from "@/components/users/UserCreateDialog";
+import { SetPasswordDialog } from "@/components/users/SetPasswordDialog";
 import { UserEditDialog } from "@/components/users/UserEditDialog";
 import {
   UserStatusDialog,
@@ -28,6 +29,7 @@ import {
   useListTeamsQuery,
   useListUsersQuery,
   useResendInviteMutation,
+  useSendPasswordResetLinkMutation,
 } from "@/store/api/usersApi";
 import { isApiError } from "@/lib/api-error";
 import type { ListUsersParams, UserStatusFilter, UserSummary } from "@/types";
@@ -59,6 +61,7 @@ type Dialog =
   | { kind: "edit"; user: UserSummary }
   | { kind: "assign"; user: UserSummary }
   | { kind: "move"; user: UserSummary }
+  | { kind: "password"; user: UserSummary }
   | { kind: "status"; user: UserSummary; mode: UserStatusMode };
 
 export function UsersManagement() {
@@ -112,6 +115,8 @@ export function UsersManagement() {
   const { data: roleData } = useListRoleOptionsQuery();
   const { data: teamData } = useListTeamsQuery({ limit: 100 }); // 100 is the API maximum
   const [resendInvite] = useResendInviteMutation();
+  const [sendResetLink] = useSendPasswordResetLinkMutation();
+  const [sendingLinkFor, setSendingLinkFor] = useState<string | null>(null);
 
   // Assignable roles plus any role present in the current results, so roles the
   // caller can see but not assign remain filterable.
@@ -144,6 +149,33 @@ export function UsersManagement() {
       toast.error(
         isApiError(err) ? err.message : "Something went wrong. Try again.",
       );
+    }
+  }
+
+  async function handleSendResetLink(user: UserSummary) {
+    if (sendingLinkFor) return;
+    setSendingLinkFor(user.id);
+    try {
+      const result = await sendResetLink(user.id).unwrap();
+      if (result.emailSent) {
+        toast.success(
+          `Password reset link sent to ${user.email}. It works for ${result.expiresInMinutes} minutes.`,
+        );
+      } else {
+        toast.warning(
+          "The email could not be sent. Try again in a minute, or use Set password.",
+        );
+      }
+    } catch (err) {
+      if (isApiError(err) && err.status === 404) {
+        toast.error("This user no longer exists.");
+      } else {
+        toast.error(
+          isApiError(err) ? err.message : "Something went wrong. Try again.",
+        );
+      }
+    } finally {
+      setSendingLinkFor(null);
     }
   }
 
@@ -269,6 +301,9 @@ export function UsersManagement() {
             onAssign={(user) => setDialog({ kind: "assign", user })}
             onStatus={(user, mode) => setDialog({ kind: "status", user, mode })}
             onResend={handleResend}
+            onSendResetLink={handleSendResetLink}
+            sendingLinkFor={sendingLinkFor}
+            onSetPassword={(user) => setDialog({ kind: "password", user })}
             onMove={
               canAssignAccounts ||
               canAssignContacts ||
@@ -309,6 +344,13 @@ export function UsersManagement() {
       ) : null}
       {dialog?.kind === "move" ? (
         <HandOverDialog
+          key={dialog.user.id}
+          user={dialog.user}
+          onClose={() => setDialog(null)}
+        />
+      ) : null}
+      {dialog?.kind === "password" ? (
+        <SetPasswordDialog
           key={dialog.user.id}
           user={dialog.user}
           onClose={() => setDialog(null)}

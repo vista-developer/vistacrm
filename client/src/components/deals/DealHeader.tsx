@@ -1,5 +1,6 @@
 "use client";
 
+import { PersonChip } from "@/components/common/PersonChip";
 import Link from "next/link";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
@@ -197,10 +198,7 @@ export function DealHeader({
           )}
         </Detail>
         <Detail label="Assigned to">
-          {deal.owner.name}
-          {deal.owner.isActive ? null : (
-            <span className="text-muted-foreground"> (inactive)</span>
-          )}
+          <PersonChip person={deal.owner} />
         </Detail>
         <Detail label="Expected close">
           {deal.expectedCloseDate ? (

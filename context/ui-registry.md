@@ -28,7 +28,7 @@ Paths follow the developer decision on `client/src/` (see `CLAUDE.md`).
 ### PasswordInput
 
 Files: `client/src/components/auth/PasswordInput.tsx`
-Last updated: 2026-12-14
+Last updated: 2026-12-25
 
 | Property | Class / primitive |
 | --- | --- |
@@ -40,7 +40,7 @@ Last updated: 2026-12-14
 | Feedback | Caps Lock hint is `role="status"` and linked through `aria-describedby` |
 | Accent | None |
 
-**Pattern notes:** Use for every password field (login, change password). It takes the same props as `Input` except `type`. Icons are Hugeicons `ViewIcon` / `ViewOffSlashIcon`. The toggle's `aria-label` stays "Show password" while `aria-pressed` changes, which is a known wording gap to fix in a later accessibility pass. Pass `capsLockHint={false}` to turn off the hint.
+**Pattern notes:** Use for every password field (login, change password). It takes the same props as `Input` except `type`. Icons are Hugeicons `ViewIcon` / `ViewOffSlashIcon`. The toggle's `aria-label` stays "Show password" while `aria-pressed` changes, which is a known wording gap to fix in a later accessibility pass. Pass `capsLockHint={false}` to turn off the hint. From 28e it can be controlled: pass `visible` and `onVisibleChange` (as `SetPasswordDialog` does, so the Generate button can reveal the password it made). Without `visible` it manages its own state, as before.
 
 ### LoginBrandPanel
 
@@ -132,7 +132,7 @@ Last updated: 2026-12-14
 ### PasswordRequirementList
 
 Files: `client/src/components/auth/PasswordRequirementList.tsx`
-Last updated: 2026-12-14
+Last updated: 2026-12-25
 
 | Property | Class / primitive |
 | --- | --- |
@@ -144,7 +144,9 @@ Last updated: 2026-12-14
 | Feedback | Met shows Hugeicons `Tick02Icon`, unmet shows `Cancel01Icon`, each with `aria-hidden`; a `sr-only` " (met)" or " (not met)" is added for screen readers. Rules are unmet until the field is touched |
 | Accent | Icon colour follows the text colour |
 
-**Pattern notes:** Takes `password`, `touched` and an optional `id`. Rule order comes from `PASSWORD_RULE_ORDER` and labels from `PASSWORD_RULE_LABELS` in `client/src/lib/password-policy.ts`; change them there, not here. Used by `ChangePasswordForm` and `ResetPasswordForm`. Client messages must match the server verbatim.
+**Pattern notes:** Takes `password`, `touched` and an optional `id`. Rule order comes from `PASSWORD_RULE_ORDER` and labels from `PASSWORD_RULE_LABELS` in `client/src/lib/password-policy.ts`; change them there, not here. Used by `ChangePasswordForm`, `ResetPasswordForm` and `SetPasswordDialog`. Client messages must match the server verbatim.
+
+The password generator sits beside the rules it follows: `generateStrongPassword(length = 16)` in `client/src/lib/password-policy.ts` (added 28e). It takes one character from each set, avoids look-alike characters, and draws from `crypto.getRandomValues` with rejection sampling (no modulo bias). Use it for any "Generate" button; do not write a second generator.
 
 ### AuthGate
 
@@ -166,11 +168,11 @@ Last updated: 2026-12-14
 ### ChangePasswordForm
 
 Files: `client/src/components/auth/ChangePasswordForm.tsx`
-Last updated: 2026-12-14
+Last updated: 2026-12-25
 
 | Property | Class / primitive |
 | --- | --- |
-| Background / border / radius | shadcn `Card` |
+| Background / border / radius | shadcn `Card` (`variant="card"`, the default); no card with `variant="plain"` (the same fields inside a `ContentSurface`, used on `/profile`) |
 | Primary text | `CardTitle` |
 | Secondary text | `CardDescription`; rule labels `text-muted-foreground` while unmet or untouched |
 | Spacing | `FieldGroup`; rule list `flex flex-col gap-1 text-sm` |
@@ -302,7 +304,7 @@ Last updated: 2026-12-14
 ### UserTable
 
 Files: `client/src/components/users/UserTable.tsx`
-Last updated: 2026-12-14
+Last updated: 2026-12-25
 
 | Property | Class / primitive |
 | --- | --- |
@@ -314,7 +316,26 @@ Last updated: 2026-12-14
 | Feedback | `lockReason` shown as a `DropdownMenuLabel` (`whitespace-normal`) inside the menu; status via `UserStatusBadge` |
 | Accent | None |
 
-**Pattern notes:** Users list table. Actions come from the server's `actions` flags (edit details, change role and team, resend invite, change status). The older shared list layout around it (labelled filter row, 5 `Skeleton h-10` rows with `aria-busy` while loading, empty state `rounded-xl bg-muted/40 p-6` with no border, destructive `Alert` with Retry on error, `ListPagination` below) is the same for `TeamTable`. Users and Teams still use this older layout. New and reworked lists follow the Companies pattern (`ListPageLayout`, see below); migrate Users and Teams when they are next touched. Keep the per-row `aria-label`. Do not show a lock reason as text in the row; it belongs in the menu.
+**Pattern notes:** Users list table. Actions come from the server's `actions` flags (edit details, change role and team, resend invite, change status). The older shared list layout around it (labelled filter row, 5 `Skeleton h-10` rows with `aria-busy` while loading, empty state `rounded-xl bg-muted/40 p-6` with no border, destructive `Alert` with Retry on error, `ListPagination` below) is the same for `TeamTable`. Users and Teams still use this older layout. New and reworked lists follow the Companies pattern (`ListPageLayout`, see below); migrate Users and Teams when they are next touched. Keep the per-row `aria-label`. Do not show a lock reason as text in the row; it belongs in the menu. From 28d the name cell shows the person's picture (`UserAvatar` at `sm`, initials when there is none).
+
+From 28e there are two more row actions, Send reset link and Set password (`SetPasswordDialog`). Both show only when the server's `actions` flags allow them. While a reset link is being sent for a row, its Send reset link item is disabled (`sendingLinkFor`), so a double click cannot send two links.
+
+### SetPasswordDialog
+
+Files: `client/src/components/users/SetPasswordDialog.tsx`
+Last updated: 2026-12-25
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Wide two-pane dialog: `ScrollDialogContent` with `md:max-w-3xl`; "What happens next" panel `flex flex-col gap-3 rounded-xl bg-muted/40 p-4 text-sm`; footer `sticky bottom-0 -mx-6 -mb-6 rounded-b-4xl border-t border-border/60 bg-popover px-6 py-4` |
+| Primary text | Title through `DialogTitle`; panel heading `font-medium`; field labels (shadcn `FieldLabel`) |
+| Secondary text | Person line `DialogDescription` with `UserAvatar size="sm" decorative`; panel list `text-muted-foreground` |
+| Spacing | Form `grid gap-6`; panel and fields `md:grid-cols-[minmax(0,1fr)_18rem]` (one column on phones); Generate and Copy row `flex flex-wrap gap-2` |
+| Interactive states | Generate and Copy are `variant="outline" size="sm"` with `max-md:h-11`; Copy is disabled until a password is typed; the close button is hidden and Cancel is disabled while saving (`showCloseButton={!isLoading}`); submit shows "Saving…" |
+| Feedback | Server error in `Alert variant="destructive"` inside an `aria-live="polite"` wrapper; field errors `FieldError role="alert"`; live rules through `PasswordRequirementList`; success is a sonner `toast.success`; a 404 shows "This user no longer exists." and closes |
+| Accent | Primary "Set password" submit button |
+
+**Pattern notes:** An admin sets another person's password (USERS Configure, shown from the server's row flags). Use the password rules from `client/src/lib/password-policy.ts` through `newPasswordSchema`; the server checks them again. Generate fills both fields and reveals the password (controlled `PasswordInput`). The dialog mounts only while open, so the typed password leaves state on close; do not keep it mounted. The panel is the only place that explains the effects (signed out everywhere, links stop working, not emailed), so keep the wording in step with the server. Do not put a reset link in this dialog; that is the row's other action.
 
 ### TeamTable
 
@@ -525,7 +546,7 @@ Last updated: 2026-12-22
 ### UserMenu
 
 Files: `client/src/components/layout/UserMenu.tsx`
-Last updated: 2026-12-22
+Last updated: 2026-12-25
 
 | Property | Class / primitive |
 | --- | --- |
@@ -537,7 +558,7 @@ Last updated: 2026-12-22
 | Feedback | None |
 | Accent | Super Admin badge (shadcn `Badge`) |
 
-**Pattern notes:** The user's identity and sign-out in the header. Sign-out uses `useSignOut` (`client/src/hooks/useSignOut.ts`), which calls the logout mutation and then goes to `/login` with no `next`, matching `AuthGate`. Keep the two in sync. The old `SignOutButton` is gone.
+**Pattern notes:** The user's identity and sign-out in the header. Sign-out uses `useSignOut` (`client/src/hooks/useSignOut.ts`), which calls the logout mutation and then goes to `/login` with no `next`, matching `AuthGate`. Keep the two in sync. The old `SignOutButton` is gone. From 28d the trigger and the menu label show the picture through `UserAvatar` (`lg` on the trigger, `default` in the label), with initials when there is none.
 
 ### ThemeToggle
 
@@ -2143,7 +2164,7 @@ Last updated: 2026-12-17
 ### PersonSelect
 
 Files: `client/src/components/common/PersonSelect.tsx`
-Last updated: 2026-12-17
+Last updated: 2026-12-25
 
 | Property | Class / primitive |
 | --- | --- |
@@ -2155,7 +2176,7 @@ Last updated: 2026-12-17
 | Feedback | The empty text says why nothing shows; typed text goes to `onSearchChange` |
 | Accent | None |
 
-**Pattern notes:** The single-person picker with server search (`filter={null}`). The caller debounces the text, asks the server and passes the answer as `items`. Built on by `OwnerSelect` and `FollowUpAssigneeSelect`. Filters use `OwnerFilterSelect` instead. Do not add client-side filtering.
+**Pattern notes:** The single-person picker with server search (`filter={null}`). The caller debounces the text, asks the server and passes the answer as `items`. Built on by `OwnerSelect` and `FollowUpAssigneeSelect`. Filters use `OwnerFilterSelect` instead. Do not add client-side filtering. From 28d each option row shows the picture (`UserAvatar` at `sm`, `PersonChip` style) before the name; the closed field shows the name only.
 
 ### FollowUpDateBadge
 
@@ -2271,7 +2292,7 @@ Last updated: 2026-12-18
 | Secondary text | None |
 | Spacing | Popover header `flex items-center justify-between gap-2 px-4 py-2`; the list sits under `border-t border-border/60` |
 | Interactive states | Trigger `aria-label` is "Notifications" or "Notifications, N unread"; "Mark all as read" is `ghost sm`, disabled at 0 unread or while saving |
-| Feedback | Count `Badge` on the corner (`absolute -end-0.5 -top-0.5 h-4 min-w-4 px-1 text-[0.625rem] tabular-nums`, `aria-hidden`), "9+" above 9. The count is polled every 60 s (`skipPollingIfUnfocused`) and refetched on focus. A sonner toast with an "Open" action when a new one arrives while the popover is closed; nothing on the first answer, so a reload replays nothing |
+| Feedback | Count `Badge` on the corner (`absolute -end-0.5 -top-0.5 h-4 min-w-4 px-1 text-[0.625rem] tabular-nums`, `aria-hidden`), "9+" above 9. The count arrives live over Socket.IO (feature 28c, via `LiveNotifications`); as a fallback it is polled every 5 min while the socket is connected and every 60 s while not (`skipPollingIfUnfocused`), and refetched on focus. A sonner toast with an "Open" action when a new one arrives while the popover is closed; nothing on the first answer, so a reload replays nothing |
 | Accent | Solid `Badge` (primary) on the count |
 
 **Pattern notes:** The header bell, mounted once in `AppHeader`. The count comes from `useGetUnreadNotificationsQuery`; the list is `NotificationList`. Opening one notification marks it read and follows its link. Do not add a second bell or a second count.
@@ -3480,7 +3501,7 @@ Last updated: 2026-12-21
 ### SendDocumentForm and SendOptionsGate
 
 Files: `client/src/components/documents/SendDocumentForm.tsx` (used by `SendProformaDialog` and `SendQuotationDialog`)
-Last updated: 2026-12-21
+Last updated: 2026-12-25
 
 | Property | Class / primitive |
 | --- | --- |
@@ -3492,7 +3513,7 @@ Last updated: 2026-12-21
 | Feedback | Field errors are linked with `aria-invalid` and `aria-describedby` and shown with `role="alert"`; other errors sit in an `aria-live="polite"` wrapper as a destructive `Alert`; `SendOptionsGate` shows `Skeleton`s with `aria-busy` and `aria-label="Loading send options"`, and a destructive `Alert` with Close when the options fail to load |
 | Accent | Send is the primary button; Cancel, Download PDF and Mark as sent are outline |
 
-**Pattern notes:** The shared body of every "Send" dialog. The caller makes the request in `onSend`, shows its own success toast, and wraps the form in `SendOptionsGate`. Keep one thin dialog per document type (`SendQuotationDialog`, `SendProformaDialog`), and do not copy the form. Feature 22 added two optional props, `offerCopy` (the "Send me a copy" line) and `markSentLabel` (the mark-as-sent label).
+**Pattern notes:** The shared body of every "Send" dialog. The caller makes the request in `onSend`, shows its own success toast, and wraps the form in `SendOptionsGate`. Keep one thin dialog per document type (`SendQuotationDialog`, `SendProformaDialog`), and do not copy the form. Feature 22 added two optional props, `offerCopy` (the "Send me a copy" line) and `markSentLabel` (the mark-as-sent label). From 28d the form shows `YourSignatureBlock` under the message; the signature itself is added by the server at send time.
 
 ### NumberingFields
 
@@ -5560,6 +5581,227 @@ Last updated: 2026-12-24
 | Accent | None |
 
 **Pattern notes:** Maps modules that are always company-wide to the actions they allow: AUDIT_LOG is view only; INTEGRATIONS is view and configure. `isCompanyOnlyModule` tells `PermissionMatrixTable` which modules to lock to Company scope (it also sets the scope in `permission-modules.ts`). Replaces `VIEW_ONLY_COMPANY_MODULES`, which is gone from the client. Keep the server rule in step with this list; the server refuses other actions for AUDIT_LOG (see `RolesService`).
+
+### UserAvatar
+
+Files: `client/src/components/common/UserAvatar.tsx`
+Last updated: 2026-12-25
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `Avatar` (round). The picture is `AvatarImage`; the initials are `AvatarFallback` |
+| Primary text | Initials from `lib/initials` when there is no picture |
+| Secondary text | None |
+| Spacing | `size` is the shadcn Avatar size: `sm`, `default`, `lg`. `xl` uses `lg` with `size-24` on the root and `text-2xl font-medium` on the initials (size only; the shape does not change) |
+| Interactive states | None (not a control) |
+| Feedback | A missing or failed picture shows the initials, with no message |
+| Accent | None |
+
+**Pattern notes:** A person's picture or initials. Props: `person: { name, avatar? }`, `size`, `decorative`. `decorative` sets `aria-hidden` when the name is shown next to it; otherwise the image `alt` is the name. The picture URL comes from `useUserAvatarContentQuery(avatar.id)`, which is skipped without an id. In lists and headers use `PersonChip`, which wraps this. Do not add a second avatar component.
+
+### PersonChip
+
+Files: `client/src/components/common/PersonChip.tsx`
+Last updated: 2026-12-25
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None (inline) |
+| Primary text | Name in a `truncate` span |
+| Secondary text | " (inactive)" in `text-muted-foreground`, when `isActive` is false |
+| Spacing | `flex min-w-0 items-center gap-1.5`; the picture is `UserAvatar` at `sm` |
+| Interactive states | None; `title` shows the full name |
+| Feedback | The inactive suffix only |
+| Accent | None |
+
+**Pattern notes:** A small picture and a name on one line, so a dense list row keeps its height (`h-10`). Used by `ServiceAssignee` (the look stays as it was) and by the owner and assignee columns and record headers in plan 28d section 6.5. The surfaces still without a picture are listed in `progress-tracker.md` (2026-12-25 Feature 28d). Do not add a second person-with-picture component.
+
+### AvatarField
+
+Files: `client/src/components/profile/AvatarField.tsx`
+Last updated: 2026-12-25
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None of its own; the preview is `UserAvatar` (`lg` or `xl`) |
+| Primary text | Buttons "Upload picture" or "Replace picture" (`outline`) and "Remove" (`ghost`, `text-destructive`) |
+| Secondary text | "PNG, JPEG or WebP. You can move and zoom it before saving." `text-xs text-muted-foreground` |
+| Spacing | `flex flex-col gap-4 sm:flex-row sm:items-center`; `stacked` gives `flex-col items-start`. Buttons `flex flex-wrap gap-2` |
+| Interactive states | The file input is visually hidden (`sr-only`, not in the tab order) and opened by the Upload button. Buttons are disabled while busy. Remove opens an `AlertDialog` ("Remove the picture?") |
+| Feedback | `Progress` "Uploading" while the upload runs (not while the crop dialog is open); server messages in `role="alert"`; toasts "Picture saved" and "Picture removed" |
+| Accent | None |
+
+**Pattern notes:** Shared by `/profile` and the admin edit dialog. Props: `person`, `onUpload(file, progressKey)`, `onRemove()`, `disabled`, `size` (`lg` or `xl`), `idPrefix`, `stacked`. The caller decides whose picture it is, and `onUpload` and `onRemove` must throw when the server refuses; the field shows the message. Choosing a file opens `AvatarCropDialog`, and saving there uploads at once (not with a form's Save). The client checks type and size only to give a quick message (`checkAvatarSource`); the server decides. Progress comes from `registerUploadProgress` in `lib/upload-fetch.ts`.
+
+### AvatarCropDialog
+
+Files: `client/src/components/profile/AvatarCropDialog.tsx`
+Last updated: 2026-12-25
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `Dialog` `sm:max-w-lg`. Stage: 280 px square, `rounded-2xl bg-muted`, `touch-action: none`. Round mask: `rounded-full ring-2 ring-primary` with the area outside dimmed |
+| Primary text | Title "Position your picture" (`DialogTitle`) |
+| Secondary text | Description: the file name and size, then "Drag to move and use the slider to zoom."; the label "Zoom" |
+| Spacing | Content `flex flex-col items-center gap-4`; the zoom slider `grid max-w-xs` |
+| Interactive states | Drag (pointer events) or arrow keys move by 12 px; `+` and `-` zoom by 0.25; the `Slider` runs from 1x to 4x (step 0.05). Cancel (`secondary`) and "Save picture" (primary) are disabled while busy. Closing is blocked while busy |
+| Feedback | Errors in `role="alert"` `text-sm text-destructive`; "Saving…" while saving |
+| Accent | Primary save button; the ring is `ring-primary` |
+
+**Pattern notes:** Positions a picture in a round frame and makes a square JPEG in the browser (canvas, 512 px, quality 0.92, file name `avatar.jpg`, white behind transparent pixels). No library. The server centre-crops and re-encodes again, so this step is for the user's choice, not for the stored result. Do not reuse it for non-square outputs. Uses the shadcn `Slider` (below).
+
+### EmailSignatureField
+
+Files: `client/src/components/profile/EmailSignatureField.tsx`
+Last updated: 2026-12-25
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | The preview is `rounded-xl bg-muted/40 p-4 text-sm`; the editor has no surface of its own |
+| Primary text | Label "Signature"; the preview's sign-off and signature in `whitespace-pre-line text-sm` |
+| Secondary text | Help text `text-xs text-muted-foreground`; counter "N / 500 characters · N / 8 lines" `text-xs` |
+| Spacing | Grid `gap-6`. `split` uses `xl:grid-cols-2` (editor left, preview right); `stacked` is one column |
+| Interactive states | `Textarea` `min-h-40`, `aria-invalid` over a limit. "Save signature" (primary; disabled unless changed and valid) and "Clear" (ghost). Both hidden with `showSave={false}` |
+| Feedback | The counter turns `text-destructive` with `role="alert"` over 500 characters or 8 lines; a server error in `role="alert"`; "No signature yet" in muted text in the preview |
+| Accent | Save is the primary button |
+
+**Pattern notes:** Plain-text signature, at most 500 characters and 8 lines. `normalizeSignature` (from `lib/email-signature`) cleans the text the same way the server does, and `onSave` gets the cleaned text or null. The preview shows "Kind regards," and the sender's name above the signature, as the email will. Never render the signature as HTML. The admin edit dialog uses `showSave={false}` with `onDraftChange`, so its one Save covers name, email and signature.
+
+### YourSignatureBlock
+
+Files: `client/src/components/profile/YourSignatureBlock.tsx`
+Last updated: 2026-12-25
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | The signature sits on `rounded-xl bg-muted/40 p-3`. Renders nothing until the profile loads |
+| Primary text | "Your signature" `text-sm font-medium` |
+| Secondary text | "No email signature. Add one in your profile." `text-sm text-muted-foreground` |
+| Spacing | `grid gap-1.5`; the heading row is `justify-between` |
+| Interactive states | "Change in your profile" link to `/profile#signature`, opened in a new tab (`rel="noopener noreferrer"`); `text-xs text-primary` |
+| Feedback | Renders nothing while the profile loads or fails, so a send is never blocked |
+| Accent | The link is `text-primary` |
+
+**Pattern notes:** Read-only, shown under the message in the send dialogs (plan 28d 6.4). The server reads the signature from the database at send time, so the dialog never sends it. Do not add an editor here.
+
+### UserEditDialog
+
+Files: `client/src/components/users/UserEditDialog.tsx`
+Last updated: 2026-12-25
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `ScrollDialogContent`, `sm:max-w-4xl`, pinned footer. Left column 18rem: `AvatarField`. Right: the Name and Email form and `EmailSignatureField layout="stacked"` |
+| Primary text | Title "Edit {name}" |
+| Secondary text | Field help text from the form |
+| Spacing | Two panes side by side on wide screens; stacks on phones (plan 28d 6.4) |
+| Interactive states | One Save sends only the changed fields (name, email, signature). The picture saves on its own through `uploadUserAvatar` and `removeUserAvatar` |
+| Feedback | Save is blocked while the signature is over a limit, and the signature error shows inline |
+| Accent | Save is the primary button |
+
+**Pattern notes:** Opened from "Edit details" only when the row's `actions.editDetails` is set. The wide two-pane layout follows the wide-dialog rule (many fields, use the width). Whether the Super Admin row offers the action is not checked (plan 28d section 8 step 10 is untested).
+
+### Slider (shadcn)
+
+Files: `client/src/components/ui/slider.tsx` (added with the shadcn CLI; no edits reported)
+Last updated: 2026-12-25
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn default |
+| Primary text | None |
+| Secondary text | None |
+| Spacing | Caller sets the width (`max-w-xs` in the crop dialog) |
+| Interactive states | shadcn defaults; the caller uses `disabled` while busy |
+| Feedback | None |
+| Accent | shadcn default |
+
+**Pattern notes:** First use is the zoom in `AvatarCropDialog`. Label it with `aria-labelledby` pointing at a visible `Label`. Do not edit `components/ui/*`.
+
+### LiveNotifications
+
+Files: `client/src/components/notifications/LiveNotifications.tsx` (wraps the content in `client/src/components/layout/AppShell.tsx`)
+Last updated: 2026-12-25
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None; renders its children only |
+| Primary text | None |
+| Secondary text | None |
+| Spacing | None |
+| Interactive states | None; exposes `useLiveStatus()` (connecting, connected, offline) and `useCloseLive()` |
+| Feedback | Writes to the RTK Query cache, so the bell and lists update at once; a console warning if push sync fails |
+| Accent | None |
+
+**Pattern notes:** Keeps one Socket.IO connection while someone is signed in (the server namespace is `/notifications`). It writes incoming notices into the cache (`getUnreadNotifications`, `listNotifications`, and the `Notification` list tag; lead notices also invalidate `Lead` and `Dashboard`) and holds no server data in a slice. It also syncs this browser's push registration once per page load and opens a link when a system notification is clicked in an open tab. The toast for a new notice is in `NotificationBell`, not here. Do not open a second socket; `useSignOut` calls `useCloseLive()` before the sign-out request.
+
+### NotificationSettings
+
+Files: `client/src/components/notifications/NotificationSettings.tsx` (on `/profile`, anchor `id="notifications"`)
+Last updated: 2026-12-25
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | `ContentSurface` with `id="notifications" className="scroll-mt-20"` |
+| Primary text | Panel heading `text-base font-semibold`; block titles `text-sm font-semibold` |
+| Secondary text | Intro and block hints `text-sm text-muted-foreground` |
+| Spacing | Two columns `grid gap-6 lg:grid-cols-2`; left column `gap-6`; each block `gap-3` |
+| Interactive states | None on the panel; the children carry their own |
+| Feedback | None on the panel; children show their own states |
+| Accent | None |
+
+**Pattern notes:** Three blocks: "This device" (`PushDeviceSwitch`), "Your devices" (`PushDeviceList`) and "Which notices" (`NotificationKindTable`). Keep the `id="notifications"` anchor; it is the target of `/profile#notifications`. Stacks to one column below `lg`. The `Block` helper is local to this file.
+
+### PushDeviceSwitch
+
+Files: `client/src/components/notifications/PushDeviceSwitch.tsx`
+Last updated: 2026-12-25
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | None (sits in the panel) |
+| Primary text | `Label text-sm font-medium` "Push on this device" |
+| Secondary text | Status note `text-sm text-muted-foreground` (linked with `aria-describedby`) |
+| Spacing | `flex flex-col gap-3`; switch row `flex items-start gap-3`, switch `mt-1` |
+| Interactive states | shadcn `Switch` (`id="push-this-device"`), disabled while busy or when push cannot work here; "Send a test" is `secondary` `Button`, shown only when on |
+| Feedback | Note states the cause (iPhone and iPad need the Home Screen, unsupported browser, not set up on the server, blocked in the browser settings); failures in `role="alert"` `text-destructive` and a sonner `toast.error` |
+| Accent | shadcn `Switch` default; no custom colour |
+
+**Pattern notes:** Push on or off for this browser. Turning it on asks the browser for permission, so the call must start straight from the click. The state and the subscription logic are in `usePushDevice` (`client/src/hooks/usePushDevice.ts`); keep them there. Used only by `NotificationSettings`.
+
+### PushDeviceList
+
+Files: `client/src/components/notifications/PushDeviceList.tsx`
+Last updated: 2026-12-25
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `Table` (no extra surface) |
+| Primary text | Device label `font-medium` |
+| Secondary text | Added and last-delivered times `text-muted-foreground`; "Push is not on for any device." `text-sm text-muted-foreground` |
+| Spacing | Table defaults; Actions column `w-24 text-end` |
+| Interactive states | "Remove" is `ghost sm` per row; confirmation in an `AlertDialog`; busy disables Cancel and Remove |
+| Feedback | "This device" `secondary` Badge; "Not delivering" `outline` Badge; load failure in a destructive `Alert` with Retry; `Skeleton h-9` rows while loading; sonner toast on remove |
+| Accent | `secondary` Badge on this device's row |
+
+**Pattern notes:** The person's own push devices. Removing this browser's own row calls `turnOff`, which unsubscribes the browser and deletes the row. Removing another browser's row only deletes it, and that browser may register again on its next load (plan 28c 6.6). Times use the company time zone (`useCompanyTimeZone`, `formatNotificationTime`).
+
+### NotificationKindTable
+
+Files: `client/src/components/notifications/NotificationKindTable.tsx`
+Last updated: 2026-12-25
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | shadcn `Table`; group rows `bg-muted/40 hover:bg-muted/40` |
+| Primary text | Notice label (`NOTIFICATION_KIND_LABELS`) |
+| Secondary text | Group title `text-xs font-medium uppercase tracking-wide text-muted-foreground`; pop-up note `text-sm text-muted-foreground` |
+| Spacing | Switch columns `w-20 text-center`; pop-up block `flex items-start gap-3` |
+| Interactive states | One shadcn `Switch` for Bell and one for Push per kind, each saved at once and disabled while its own save runs; a bell the bell cannot lose is on and disabled, with the tooltip "Always shown"; the pop-up switch is stored on this device |
+| Feedback | Failed save shows a sonner `toast.error`; `Skeleton h-9` rows while loading; load failure in a destructive `Alert` with Retry |
+| Accent | shadcn `Switch` default |
+
+**Pattern notes:** The notice settings grid, grouped by `PREFERENCE_GROUPS` and filtered by `kindApplies(me, kind)`, so a person only sees kinds that reach them. Labels and groups come from `client/src/lib/notifications.ts`; change them there. The pop-up choice (`notifications.popups`, `useStoredChoice`) is saved on this device only, not on the server. Used only by `NotificationSettings`.
 
 ## Planned patterns (register when built)
 

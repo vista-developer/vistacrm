@@ -1,5 +1,6 @@
 "use client";
 
+import { PersonChip } from "@/components/common/PersonChip";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { MoreHorizontalIcon } from "@hugeicons/core-free-icons";
 import { Button } from "@/components/ui/button";
@@ -51,10 +52,7 @@ export function TeamTable({
               <TableRow key={team.id}>
                 <TableCell className="font-medium">{team.name}</TableCell>
                 <TableCell>
-                  {team.manager.name}
-                  {team.manager.isActive ? null : (
-                    <span className="text-muted-foreground"> (inactive)</span>
-                  )}
+                  <PersonChip person={team.manager} />
                 </TableCell>
                 <TableCell className="text-end tabular-nums">
                   {team.memberCount}

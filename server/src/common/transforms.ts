@@ -84,3 +84,37 @@ export function emptyToNullUpper({ value }: { value: unknown }): unknown {
   const trimmed = value.trim();
   return trimmed === '' ? null : trimmed.toUpperCase();
 }
+
+/** Control (except newline), zero-width and text-direction characters. */
+const SIGNATURE_REMOVED_CHARS =
+  /[\p{Cc}\u061c\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/gu;
+
+/**
+ * Plain-text email signature (plan 28d, 5.5): line breaks to `\n`, tabs to a
+ * space, invisible and control characters removed, line ends trimmed, blank
+ * lines at the edges dropped, at most one blank line in a row. Empty becomes
+ * null so a signature can be cleared. Non-strings are left for validation.
+ */
+export function normalizeSignatureText(value: string): string | null {
+  const lines = value
+    .normalize('NFC')
+    .replace(/\r\n?/g, '\n')
+    .replace(/\t/g, ' ')
+    .replace(/[^\S\n]/gu, (char) => (char === ' ' ? char : ' '))
+    .replace(SIGNATURE_REMOVED_CHARS, (char) => (char === '\n' ? char : ''))
+    .split('\n')
+    .map((line) => line.trimEnd());
+  const kept: string[] = [];
+  for (const line of lines) {
+    if (line === '' && (kept.length === 0 || kept[kept.length - 1] === '')) {
+      continue;
+    }
+    kept.push(line);
+  }
+  while (kept.length > 0 && kept[kept.length - 1] === '') kept.pop();
+  return kept.length === 0 ? null : kept.join('\n');
+}
+
+export function normalizeSignature({ value }: { value: unknown }): unknown {
+  return typeof value === 'string' ? normalizeSignatureText(value) : value;
+}

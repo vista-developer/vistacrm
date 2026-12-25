@@ -170,7 +170,7 @@ Kanban drag-and-drop uses optimistic cache updates with rollback on error.
 | `LINK_SECRET` | `server` — signs customer quotation links. 32+ characters, required in production; elsewhere derived from `JWT_ACCESS_SECRET`. Changing it ends every link |
 | `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` | `server` — online payment. Set together; without them online payment is off. A live key needs `NODE_ENV=production` |
 | `META_APP_ID` / `META_APP_SECRET` / `META_LOGIN_CONFIG_ID` / `META_WEBHOOK_VERIFY_TOKEN` / `INTEGRATIONS_ENCRYPTION_KEY` | `server` — Meta lead ads (feature 28). All five or none; without them the integration is off. App id and config id digits, secret 32 hex, verify token 16–200 chars, key 32 bytes base64 (encrypts Facebook tokens; changing it means reconnecting) |
-| `META_APP_ID` / `META_APP_SECRET` / `META_LOGIN_CONFIG_ID` / `META_WEBHOOK_VERIFY_TOKEN` / `INTEGRATIONS_ENCRYPTION_KEY` | `server` — Meta lead ads (feature 28). All five or none; without them the integration is off. App id and config id digits, secret 32 hex, verify token 16–200 chars, key 32 bytes base64 (encrypts Facebook tokens; changing it means reconnecting) |
+| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` | `server` — browser push (feature 28c). All three or none; none = push off. Keys from `npx web-push generate-vapid-keys`; subject a `mailto:` or `https:` URL. The client reads the public key from `GET /notifications/push/config` (no `NEXT_PUBLIC_*`) |
 | `PUPPETEER_CACHE_DIR` / `PUPPETEER_EXECUTABLE_PATH` / `PDF_CHROMIUM_NO_SANDBOX` | `server` — optional; Chromium for PDFs |
 | `PORT`                     | `server` — HTTP port (4000 in dev) |
 | `NODE_ENV`                 | `server` — `production` turns on Secure cookies |
@@ -222,13 +222,14 @@ Before installing anything: does shadcn/ui, NestJS or Next.js already cover it? 
 - `cookie-parser` with `@types/cookie-parser` (httpOnly auth cookies), `@nestjs/throttler` (auth rate limiting; in-memory until Redis-backed storage in feature 30 Hardening)
 - `class-validator`, `class-transformer`
 - `bullmq`, `@nestjs/bullmq`, `ioredis` (installed, unused: reminders use a database-polled timer since feature 17; for imports or more servers later)
-- `@nestjs/platform-socket.io`, `socket.io` (live notifications, later; the bell polls every minute today)
+- `@nestjs/platform-socket.io`, `socket.io` (live notifications, feature 28c: namespace `/notifications`, one server process, no Redis adapter until 30; the bell polls every 5 min while connected, every minute while not)
 - `date-fns`
 - `exceljs` (Excel .xlsx export with formats, frozen header, filters and data validation lists, and .xlsx import; server only; developer decision, 2026-12-24, feature 27)
 - `csv-parse` (CSV import), `google-libphonenumber` with `@types/google-libphonenumber` (phone validation and E.164 normalization, server and client; developer decision, 2026-12-15)
 - `@nestjs/event-emitter` (domain events; installed, unused until a feature needs it)
 - `nodemailer` with `@types/nodemailer` (SMTP email)
 - `puppeteer` (headless Chromium: renders the HTML quotation templates to PDF, so the PDF and the customer's online page share one template; developer decision, 2026-12-19, feature 19a)
+- `web-push` with `@types/web-push` (browser push notifications with VAPID keys; imported only by `notifications/push/push.service.ts`; developer decision, 2026-12-25, feature 28c)
 - `stripe` (Stripe server SDK: hosted Checkout for online quotation payments; imported only by `online-payments/stripe.gateway.ts`; developer decision, 2026-12-21, feature 19b)
 
 **Frontend (`client`)**

@@ -39,6 +39,7 @@ function build(): {
     {} as never,
     { wonWhere } as never,
     {} as never,
+    {} as never,
   );
   return { service, groupBy, count, wonWhere };
 }

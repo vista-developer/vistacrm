@@ -8,7 +8,7 @@ import type {
 import type { StageRef } from '../pipelines/pipelines.types';
 import type { MoneyByInterval, StageSummary } from './pipeline-summary';
 import type { TagRef } from '../tags/tags.types';
-import type { UserRef } from '../users/users.types';
+import type { PersonRef, UserRef } from '../users/users.types';
 
 export type { Paginated } from '../common/types/paginated';
 export type { MoneyByInterval, StageSummary };
@@ -59,7 +59,7 @@ export type DealListItem = {
   lostReason: DealLostReason | null;
   lostNote: string | null;
   closedAt: string | null;
-  owner: UserRef;
+  owner: PersonRef;
   tags: TagRef[];
   archivedAt: string | null;
   createdAt: string;

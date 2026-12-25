@@ -24,9 +24,13 @@ import { FORBIDDEN_MESSAGE } from '../common/guards/permission.guard';
 import {
   BCRYPT_ROUNDS,
   PASSWORD_RESET_EMAIL_COOLDOWN_SECONDS,
+  PASSWORD_RESET_TOKEN_TTL_MINUTES,
   REPORTING_CHAIN_MAX_DEPTH,
 } from '../common/constants';
-import { describeError } from '../common/errors/describe-error';
+import {
+  describeError,
+  describeMailError,
+} from '../common/errors/describe-error';
 import { fieldError } from '../common/errors/field-error';
 import { RetryAfterException } from '../common/errors/retry-after.exception';
 import type { AuthUser } from '../common/types/auth-user';
@@ -36,23 +40,30 @@ import {
   Prisma,
   SystemRole,
 } from '../generated/prisma/client';
+import { MailService } from '../mail/mail.service';
+import { passwordSetNoticeEmail } from '../mail/templates/password-set-notice.template';
+import { PERSON_REF_SELECT } from '../common/person-ref';
 import { PrismaService } from '../prisma/prisma.service';
 import type { PermissionAction } from '../common/authorization/permission-action';
 import { RolesService } from '../roles/roles.service';
 import type { CreateUserDto } from './dto/create-user.dto';
 import type { ListUsersDto, UserSort } from './dto/list-users.dto';
+import type { SetUserPasswordDto } from './dto/set-user-password.dto';
 import type { UpdateUserAssignmentDto } from './dto/update-user-assignment.dto';
 import type { UpdateUserDto } from './dto/update-user.dto';
 import type { AssigneeOptionsDto } from './dto/assignee-options.dto';
 import type { OwnerOptionsDto } from './dto/owner-options.dto';
 import type { UserOptionsDto } from './dto/user-options.dto';
 import { UsersAccessService, type ManageAccess } from './users-access.service';
+import { UserAvatarsService } from './user-avatars.service';
+import type { UploadedAvatarFile } from './users-avatar.types';
 import { hasCode, lockCompany, p2002Targets } from '../common/db-helpers';
 import type {
   AssigneeOption,
   ImportAssignee,
   OwnerOption,
   Paginated,
+  PasswordResetLinkResult,
   Recipient,
   RoleOption,
   UserDetail,
@@ -82,13 +93,20 @@ const MSG_ASSIGNEE_INVALID = 'Choose an active person you can assign these to';
 const MSG_WORK_ASSIGNEE_INVALID = 'Choose someone who can sign in';
 const MSG_CANNOT_OPEN =
   "This person can't open this record. Choose someone else, or reassign the record first";
+const MSG_OWN_PASSWORD = 'Change your own password on your profile page.';
+const MSG_INACTIVE_PASSWORD = 'This user is inactive. Reactivate them first.';
+const MSG_NO_PASSWORD_YET =
+  "This person hasn't set a password yet. Use Resend invite instead.";
+const MSG_MAIL_OFF =
+  "Email isn't set up, so no link can be sent. Use Set password instead.";
 const MSG_SAVE_FAILED = 'Failed to save user';
 const MSG_LOAD_FAILED = 'Failed to load users';
 
 const USER_INCLUDE = {
   companyRole: { select: { id: true, name: true, systemRole: true } },
   team: { select: { id: true, name: true } },
-  reportingManager: { select: { id: true, name: true, isActive: true } },
+  avatar: { select: { id: true } },
+  reportingManager: { select: PERSON_REF_SELECT },
   managedTeams: {
     select: { id: true, name: true },
     orderBy: { name: 'asc' },
@@ -127,6 +145,8 @@ export class UsersService {
     private readonly invites: InviteService,
     private readonly access: UsersAccessService,
     private readonly audit: AuditService,
+    private readonly avatars: UserAvatarsService,
+    private readonly mail: MailService,
   ) {}
 
   /**
@@ -142,7 +162,7 @@ export class UsersService {
   ): Promise<Recipient | null> {
     const row = await db.user.findFirst({
       where: { id: userId, companyId },
-      select: AUTH_USER_SELECT,
+      select: { ...AUTH_USER_SELECT, emailSignature: true },
     });
     if (row === null || row.companyRole.companyId !== row.companyId) {
       return null;
@@ -154,6 +174,7 @@ export class UsersService {
       name: row.name,
       email: row.email,
       isActive: row.isActive,
+      emailSignature: row.emailSignature,
       timeZone: row.company.timezone,
       access: {
         id: row.id,
@@ -163,6 +184,24 @@ export class UsersService {
         teamScopeUserIds: access.teamScopeUserIds,
       },
     };
+  }
+
+  /**
+   * The person's email signature (plan 28d, 5.9), read at send time and never
+   * cached. Null when none is set, the person is not in this company, or the
+   * read fails: a signature never stops an email.
+   */
+  async signatureOf(companyId: string, userId: string): Promise<string | null> {
+    try {
+      const row = await this.prisma.user.findFirst({
+        where: { id: userId, companyId },
+        select: { emailSignature: true },
+      });
+      return row?.emailSignature ?? null;
+    } catch (error) {
+      this.logger.warn(`[users:signatureOf] ${describeError(error)}`);
+      return null;
+    }
   }
 
   /**
@@ -360,7 +399,12 @@ export class UsersService {
           where,
           orderBy: [{ name: 'asc' }, { id: 'asc' }],
           take: query.limit,
-          select: { id: true, name: true, email: true },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            avatar: { select: { id: true } },
+          },
         }),
       ]);
       return { items: rows, total, page: 1, limit: query.limit };
@@ -394,7 +438,7 @@ export class UsersService {
           where,
           orderBy: [{ isActive: 'desc' }, { name: 'asc' }, { id: 'asc' }],
           take: query.limit,
-          select: { id: true, name: true, isActive: true },
+          select: PERSON_REF_SELECT,
         }),
       ]);
       return { items: rows, total, page: 1, limit: query.limit };
@@ -634,6 +678,7 @@ export class UsersService {
             name: true,
             passwordSetAt: true,
             companyRole: { select: { name: true } },
+            avatar: { select: { id: true } },
           },
         }),
       ]);
@@ -643,6 +688,7 @@ export class UsersService {
           name: row.name,
           roleName: row.companyRole.name,
           invited: row.passwordSetAt === null,
+          avatar: row.avatar,
         })),
         total,
         page: 1,
@@ -962,7 +1008,11 @@ export class UsersService {
     id: string,
     dto: UpdateUserDto,
   ): Promise<UserDetail> {
-    if (dto.name === undefined && dto.email === undefined) {
+    if (
+      dto.name === undefined &&
+      dto.email === undefined &&
+      dto.emailSignature === undefined
+    ) {
       throw new BadRequestException(MSG_NOTHING);
     }
     try {
@@ -986,6 +1036,13 @@ export class UsersService {
           data.email = dto.email;
           changes.push('email');
         }
+        if (
+          dto.emailSignature !== undefined &&
+          dto.emailSignature !== target.emailSignature
+        ) {
+          data.emailSignature = dto.emailSignature;
+          changes.push('emailSignature');
+        }
         if (changes.length === 0) return this.toDetail(user, access, target);
 
         const updated = await tx.user.update({
@@ -998,9 +1055,10 @@ export class UsersService {
             sessions: false,
           });
         }
-        const diff = diffFields(['name', 'email'], target, {
+        const diff = diffFields(['name', 'email', 'emailSignature'], target, {
           name: data.name,
           email: data.email,
+          emailSignature: data.emailSignature,
         });
         if (diff) {
           await this.audit.record(tx, this.actor(user), [
@@ -1015,6 +1073,67 @@ export class UsersService {
       return detail;
     } catch (error) {
       throw this.fail('update', error, MSG_SAVE_FAILED);
+    }
+  }
+
+  /**
+   * Another person's picture (plan 28d, 4.3): the same scope and
+   * "could manage this role" rules as editing their details. The target is
+   * checked before anything is stored and again under the row lock.
+   */
+  async uploadAvatar(
+    user: AuthUser,
+    id: string,
+    file: UploadedAvatarFile | undefined,
+  ): Promise<UserDetail> {
+    let access: ManageAccess;
+    try {
+      access = await this.access.getAccess(user);
+      this.assertManageable(
+        access,
+        await this.loadTarget(this.prisma, user, id),
+      );
+    } catch (error) {
+      throw this.fail('uploadAvatar', error, MSG_SAVE_FAILED);
+    }
+    const prepared = await this.avatars.prepare(user.companyId, id, file);
+    try {
+      const oldKey = await this.prisma.$transaction(async (tx) => {
+        await this.lockUser(tx, user, id);
+        const target = await this.loadTarget(tx, user, id);
+        this.assertManageable(access, target);
+        return this.avatars.replaceWithin(tx, this.actor(user), prepared);
+      });
+      await this.avatars.removeContent(oldKey);
+      this.logger.log(
+        `[users:uploadAvatar] actor=${user.id} user=${id} changed`,
+      );
+      return await this.get(user, id);
+    } catch (error) {
+      const survivor = await this.avatars.abandon(user.companyId, prepared);
+      if (survivor !== null) return await this.get(user, id);
+      throw this.fail('uploadAvatar', error, MSG_SAVE_FAILED);
+    }
+  }
+
+  async removeAvatar(user: AuthUser, id: string): Promise<UserDetail> {
+    try {
+      const access = await this.access.getAccess(user);
+      const oldKey = await this.prisma.$transaction(async (tx) => {
+        await this.lockUser(tx, user, id);
+        const target = await this.loadTarget(tx, user, id);
+        this.assertManageable(access, target);
+        return this.avatars.removeWithin(tx, this.actor(user), target.id);
+      });
+      await this.avatars.removeContent(oldKey);
+      if (oldKey !== null) {
+        this.logger.log(
+          `[users:removeAvatar] actor=${user.id} user=${id} removed`,
+        );
+      }
+      return await this.get(user, id);
+    } catch (error) {
+      throw this.fail('removeAvatar', error, MSG_SAVE_FAILED);
     }
   }
 
@@ -1233,6 +1352,106 @@ export class UsersService {
     }
   }
 
+  /**
+   * Plan 28e, 5.2: emails the person the standard reset link. Scope,
+   * manageability, self, inactive, no-password and mail checks run before
+   * anything is written. The link and token are never logged or returned.
+   */
+  async sendPasswordResetLink(
+    user: AuthUser,
+    id: string,
+  ): Promise<PasswordResetLinkResult> {
+    try {
+      const access = await this.access.getAccess(user);
+      const target = await this.loadTarget(this.prisma, user, id);
+      this.assertResettable(access, user, target);
+      if (target.passwordSetAt === null) {
+        throw new ConflictException(MSG_NO_PASSWORD_YET);
+      }
+      if (!this.mail.isConfigured()) {
+        throw new ConflictException(MSG_MAIL_OFF);
+      }
+      const result = await this.invites.sendResetLink(
+        {
+          id: target.id,
+          companyId: target.companyId,
+          name: target.name,
+          email: target.email,
+        },
+        { companyId: user.companyId, id: user.id, name: user.name },
+      );
+      if (result.unavailable) {
+        throw new ConflictException(MSG_INACTIVE_PASSWORD);
+      }
+      if (result.retryAfterSeconds !== undefined) {
+        throw new RetryAfterException(
+          'A reset link was sent less than a minute ago.',
+          result.retryAfterSeconds || PASSWORD_RESET_EMAIL_COOLDOWN_SECONDS,
+        );
+      }
+      this.logger.log(
+        `[users:sendPasswordResetLink] actor=${user.id} user=${target.id} emailSent=${String(result.emailSent)}`,
+      );
+      return {
+        emailSent: result.emailSent,
+        expiresInMinutes: PASSWORD_RESET_TOKEN_TTL_MINUTES,
+      };
+    } catch (error) {
+      throw this.fail('sendPasswordResetLink', error, MSG_SAVE_FAILED);
+    }
+  }
+
+  /**
+   * Plan 28e, 5.3: an admin sets the person's password. Checked on a plain
+   * read first (no bcrypt work for a refused request), hashed outside the
+   * transaction, then checked again under the user row lock. Ends every
+   * session and voids every reset and invite link. The password is never
+   * logged, audited or returned.
+   */
+  async setPassword(
+    user: AuthUser,
+    id: string,
+    dto: SetUserPasswordDto,
+  ): Promise<UserDetail> {
+    try {
+      const access = await this.access.getAccess(user);
+      this.assertResettable(
+        access,
+        user,
+        await this.loadTarget(this.prisma, user, id),
+      );
+      const passwordHash = await this.auth.hashPassword(dto.newPassword);
+      const now = new Date();
+      const changed = await this.prisma.$transaction(async (tx) => {
+        await this.lockUser(tx, user, id);
+        const target = await this.loadTarget(tx, user, id);
+        this.assertResettable(access, user, target);
+        await this.auth.replacePassword(tx, {
+          userId: target.id,
+          passwordHash,
+          now,
+          markSet: target.passwordSetAt === null,
+        });
+        await this.audit.record(tx, this.actor(user), [
+          { action: 'user.password_set', entityId: target.id },
+        ]);
+        const updated = await tx.user.findFirst({
+          where: { id: target.id, companyId: user.companyId },
+          include: USER_INCLUDE,
+        });
+        if (!updated) throw new NotFoundException(MSG_USER_NOT_FOUND);
+        return updated;
+      });
+      this.logger.log(
+        `[users:setPassword] actor=${user.id} user=${changed.id} changes=password`,
+      );
+      await this.sendPasswordSetNotice(user, changed, now);
+      return this.toDetail(user, access, changed);
+    } catch (error) {
+      throw this.fail('setPassword', error, MSG_SAVE_FAILED);
+    }
+  }
+
   // --- helpers -------------------------------------------------------------
 
   private actor(user: AuthUser): { companyId: string; id: string } {
@@ -1268,6 +1487,41 @@ export class UsersService {
       systemRole: target.companyRole.systemRole,
     });
     if (reason) throw new ForbiddenException(reason);
+  }
+
+  /** Plan 28e, 5.1: manageable, not yourself, active. Used before and under the row lock. */
+  private assertResettable(
+    access: ManageAccess,
+    user: AuthUser,
+    target: UserRecord,
+  ): void {
+    this.assertManageable(access, target);
+    if (target.id === user.id) throw new ForbiddenException(MSG_OWN_PASSWORD);
+    if (!target.isActive) {
+      throw new ConflictException(MSG_INACTIVE_PASSWORD);
+    }
+  }
+
+  /** Plan 28e, Q6: best effort, no password and no link; never fails the request. */
+  private async sendPasswordSetNotice(
+    user: AuthUser,
+    target: UserRecord,
+    changedAt: Date,
+  ): Promise<void> {
+    if (!this.mail.isConfigured()) return;
+    try {
+      const content = passwordSetNoticeEmail({
+        name: target.name,
+        changedByName: user.name,
+        changedAt,
+        timeZone: user.company.timezone,
+      });
+      await this.mail.send({ to: target.email, ...content });
+    } catch (error) {
+      this.logger.error(
+        `[users:setPassword] notice failed: ${describeMailError(error)}`,
+      );
+    }
   }
 
   private async assertEmailFree(
@@ -1396,10 +1650,16 @@ export class UsersService {
       hasPermission(user, PermissionModule.USERS, 'edit') &&
       manageReason === null;
     const isSelf = record.id === user.id;
+    const canReset =
+      hasPermission(user, PermissionModule.USERS, 'configure') &&
+      manageReason === null &&
+      !isSelf &&
+      record.isActive;
     return {
       id: record.id,
       name: record.name,
       email: record.email,
+      avatar: record.avatar,
       status: statusOf(record),
       role: {
         id: record.companyRole.id,
@@ -1412,6 +1672,7 @@ export class UsersService {
             id: record.reportingManager.id,
             name: record.reportingManager.name,
             isActive: record.reportingManager.isActive,
+            avatar: record.reportingManager.avatar,
           }
         : null,
       createdAt: record.createdAt.toISOString(),
@@ -1421,6 +1682,8 @@ export class UsersService {
         changeStatus: canEdit && !isSelf,
         resendInvite:
           canEdit && record.isActive && record.passwordSetAt === null,
+        sendResetLink: canReset && record.passwordSetAt !== null,
+        setPassword: canReset,
       },
       lockReason: manageReason,
     };
@@ -1433,6 +1696,7 @@ export class UsersService {
   ): UserDetail {
     return {
       ...this.toSummary(user, access, record),
+      emailSignature: record.emailSignature,
       managedTeams: record.managedTeams.map((team) => ({
         id: team.id,
         name: team.name,

@@ -26,6 +26,8 @@ export type DocumentRequestEmailInput = {
   company: string;
   /** The staff member who asked. */
   requester: string;
+  /** The requester's own signature (plan 28d), plain text; null for none. */
+  signature?: string | null;
   /** The contact's name when the email goes to one person; null for several. */
   name: string | null;
   block: Pick<DocumentEmailBlock, 'service' | 'period' | 'message' | 'sendBy'>;
@@ -111,7 +113,9 @@ export function documentRequestEmail(input: DocumentRequestEmailInput): {
       sendByLine(block.sendBy),
       DOCUMENT_EMAIL_REPLY_LINE,
       DOCUMENT_EMAIL_FOOTER,
-      `${input.requester}\n${input.company}`,
+      [input.requester, input.signature ?? null, input.company]
+        .filter((line): line is string => line !== null)
+        .join('\n'),
     ]),
   );
 }

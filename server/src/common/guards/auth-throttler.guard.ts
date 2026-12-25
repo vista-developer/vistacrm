@@ -1,22 +1,26 @@
 import { ExecutionContext, Injectable } from '@nestjs/common';
+import { ThrottlerGuard, type ThrottlerLimitDetail } from '@nestjs/throttler';
+import { rejectThrottled } from './throttle-rejection';
 import {
-  ThrottlerException,
-  ThrottlerGuard,
-  type ThrottlerLimitDetail,
-} from '@nestjs/throttler';
-import { isPublicThrottler } from './throttler-names';
+  isAdminPasswordThrottler,
+  isPublicThrottler,
+  isPushTestThrottler,
+} from './throttler-names';
 
 /**
  * Throttler guard for auth routes. Emits a plain `Retry-After` header (the
  * library only emits suffixed per-throttler names) and a message with the
- * remaining block time. It keeps every limit except the public quotation ones.
+ * remaining block time. It keeps every limit except the public quotation, admin password and test-push ones.
  */
 @Injectable()
 export class AuthThrottlerGuard extends ThrottlerGuard {
   override async onModuleInit(): Promise<void> {
     await super.onModuleInit();
     this.throttlers = this.throttlers.filter(
-      (throttler) => !isPublicThrottler(throttler.name),
+      (throttler) =>
+        !isPublicThrottler(throttler.name) &&
+        !isAdminPasswordThrottler(throttler.name) &&
+        !isPushTestThrottler(throttler.name),
     );
   }
 
@@ -24,15 +28,6 @@ export class AuthThrottlerGuard extends ThrottlerGuard {
     context: ExecutionContext,
     detail: ThrottlerLimitDetail,
   ): Promise<void> {
-    const seconds = Math.max(1, Math.ceil(detail.timeToBlockExpire));
-    const res = context.switchToHttp().getResponse<{
-      setHeader: (name: string, value: string) => void;
-    }>();
-    res.setHeader('Retry-After', String(seconds));
-    return Promise.reject(
-      new ThrottlerException(
-        `Too many attempts. Try again in ${seconds} seconds.`,
-      ),
-    );
+    return rejectThrottled(context, detail);
   }
 }

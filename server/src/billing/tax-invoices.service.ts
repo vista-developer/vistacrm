@@ -1,3 +1,4 @@
+import { UsersService } from '../users/users.service';
 import {
   BadGatewayException,
   ConflictException,
@@ -184,6 +185,7 @@ export class TaxInvoicesService implements OnModuleInit {
     private readonly accounting: AccountingProvider,
     @Inject(STORAGE_PROVIDER) private readonly storage: StorageProvider,
     private readonly names: BillingExportNames,
+    private readonly users: UsersService,
   ) {}
 
   onModuleInit(): void {
@@ -727,7 +729,8 @@ export class TaxInvoicesService implements OnModuleInit {
         }
         throw error;
       }
-      const email = taxInvoiceEmail(subject, message);
+      const signature = await this.users.signatureOf(user.companyId, user.id);
+      const email = taxInvoiceEmail(subject, message, signature);
       try {
         await this.mail.send({
           to: found.map((option) => option.email).join(', '),

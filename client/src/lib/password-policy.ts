@@ -53,6 +53,41 @@ export function checkPasswordPolicy(password: string): PasswordRule[] {
   return failed;
 }
 
+const UPPER = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+const LOWER = "abcdefghijkmnopqrstuvwxyz";
+const DIGITS = "23456789";
+const SYMBOLS = "!@#$%^&*-_=+?";
+const ALL_CHARS = UPPER + LOWER + DIGITS + SYMBOLS;
+
+/** Uniform random integer in [0, max) from crypto.getRandomValues, by rejection sampling (no modulo bias). */
+function randomBelow(max: number): number {
+  const limit = Math.floor(0x100000000 / max) * max;
+  const buffer = new Uint32Array(1);
+  for (;;) {
+    crypto.getRandomValues(buffer);
+    if (buffer[0] < limit) return buffer[0] % max;
+  }
+}
+
+function pick(set: string): string {
+  return set.charAt(randomBelow(set.length));
+}
+
+/** A strong random password that meets the policy: one of each character set, no look-alikes. */
+export function generateStrongPassword(length = 16): string {
+  const size = Math.max(length, 4);
+  for (;;) {
+    const chars = [pick(UPPER), pick(LOWER), pick(DIGITS), pick(SYMBOLS)];
+    while (chars.length < size) chars.push(pick(ALL_CHARS));
+    for (let i = chars.length - 1; i > 0; i--) {
+      const j = randomBelow(i + 1);
+      [chars[i], chars[j]] = [chars[j], chars[i]];
+    }
+    const password = chars.join("");
+    if (checkPasswordPolicy(password).length === 0) return password;
+  }
+}
+
 export const newPasswordSchema = z.string().superRefine((value, ctx) => {
   for (const rule of checkPasswordPolicy(value)) {
     ctx.addIssue({

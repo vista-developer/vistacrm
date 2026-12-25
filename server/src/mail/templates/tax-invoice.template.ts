@@ -3,6 +3,7 @@
  * member's own message is the body; the shared document email adds the
  * footer. No link: the PDF is attached.
  */
+import { BRAND_NAME } from '../../common/constants';
 import { documentEmail } from './quotation.template';
 
 /** The placeholders a tax invoice subject or message may use. */
@@ -36,6 +37,7 @@ export function fillTaxInvoicePlaceholders(
 export function taxInvoiceEmail(
   subject: string,
   message: string,
+  signature: string | null = null,
 ): { subject: string; text: string; html: string } {
-  return documentEmail(subject, message, null, '');
+  return documentEmail(subject, message, null, '', BRAND_NAME, signature);
 }

@@ -8,16 +8,28 @@ import {
   Patch,
   Post,
   Query,
+  UploadedFile,
+  UseGuards,
+  UseInterceptors,
+  Delete,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { EmptyBodyDto } from '../auth/dto/empty-body.dto';
 import { AuthenticatedOnly } from '../common/decorators/authenticated-only.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { RequirePermission } from '../common/decorators/require-permission.decorator';
 import type { AuthUser } from '../common/types/auth-user';
+import { AdminPasswordThrottlerGuard } from '../common/guards/admin-password-throttler.guard';
 import { PermissionModule } from '../generated/prisma/client';
+import {
+  AVATAR_UPLOAD_OPTIONS,
+  AvatarTooLargeInterceptor,
+} from './avatar-upload';
+import type { UploadedAvatarFile } from './users-avatar.types';
 import { AssigneeOptionsDto } from './dto/assignee-options.dto';
 import { CreateUserDto } from './dto/create-user.dto';
 import { ListUsersDto } from './dto/list-users.dto';
+import { SetUserPasswordDto } from './dto/set-user-password.dto';
 import { UpdateUserAssignmentDto } from './dto/update-user-assignment.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { OwnerOptionsDto } from './dto/owner-options.dto';
@@ -27,6 +39,7 @@ import type {
   AssigneeOption,
   OwnerOption,
   Paginated,
+  PasswordResetLinkResult,
   RoleOption,
   UserDetail,
   UserOption,
@@ -107,6 +120,34 @@ export class UsersController {
     return this.users.update(user, id, dto);
   }
 
+  @Post(':id/avatar')
+  @HttpCode(200)
+  @RequirePermission(PermissionModule.USERS, 'edit')
+  @UseInterceptors(
+    AvatarTooLargeInterceptor,
+    FileInterceptor('file', AVATAR_UPLOAD_OPTIONS),
+  )
+  uploadAvatar(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() _dto: EmptyBodyDto,
+    @UploadedFile() file: UploadedAvatarFile | undefined,
+  ): Promise<UserDetail> {
+    return this.users.uploadAvatar(user, id, file);
+  }
+
+  @Delete(':id/avatar')
+  @HttpCode(200)
+  @RequirePermission(PermissionModule.USERS, 'edit')
+  removeAvatar(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: EmptyBodyDto,
+  ): Promise<UserDetail> {
+    void dto;
+    return this.users.removeAvatar(user, id);
+  }
+
   @Patch(':id/assignment')
   @RequirePermission(PermissionModule.USERS, 'edit')
   updateAssignment(
@@ -148,5 +189,31 @@ export class UsersController {
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<{ inviteEmailSent: boolean }> {
     return this.users.resendInvite(user, id);
+  }
+
+  /** Plan 28e, 4.1: emails the person the standard 30-minute reset link. */
+  @Post(':id/password-reset-link')
+  @HttpCode(200)
+  @RequirePermission(PermissionModule.USERS, 'configure')
+  @UseGuards(AdminPasswordThrottlerGuard)
+  sendPasswordResetLink(
+    @CurrentUser() user: AuthUser,
+    @Body() _dto: EmptyBodyDto,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<PasswordResetLinkResult> {
+    return this.users.sendPasswordResetLink(user, id);
+  }
+
+  /** Plan 28e, 4.2: an admin sets the person's password; they are signed out everywhere. */
+  @Post(':id/password')
+  @HttpCode(200)
+  @RequirePermission(PermissionModule.USERS, 'configure')
+  @UseGuards(AdminPasswordThrottlerGuard)
+  setPassword(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SetUserPasswordDto,
+  ): Promise<UserDetail> {
+    return this.users.setPassword(user, id, dto);
   }
 }

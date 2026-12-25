@@ -9,7 +9,8 @@ import {
   type CursorBound,
   type TimelineCursor,
 } from '../common/timeline-page';
-import type { UserRef } from '../users/users.types';
+import { PERSON_REF_SELECT } from '../common/person-ref';
+import type { PersonRef } from '../users/users.types';
 import {
   collectHistoryRefs,
   toHistoryItems,
@@ -308,7 +309,7 @@ export class AuditService {
     entityId: string,
     cursor: TimelineCursor | null,
     take: number,
-  ): Promise<{ rows: WorkHistoryRow[]; users: Map<string, UserRef> }> {
+  ): Promise<{ rows: WorkHistoryRow[]; users: Map<string, PersonRef> }> {
     const bound = afterCursor('H', cursor);
     const rows = await this.prisma.auditLog.findMany({
       where: {
@@ -374,11 +375,11 @@ export class AuditService {
   private async loadUsers(
     companyId: string,
     ids: string[],
-  ): Promise<Map<string, UserRef>> {
+  ): Promise<Map<string, PersonRef>> {
     if (ids.length === 0) return new Map();
     const rows = await this.prisma.user.findMany({
       where: { companyId, id: { in: ids } },
-      select: { id: true, name: true, isActive: true },
+      select: PERSON_REF_SELECT,
     });
     return new Map(rows.map((row) => [row.id, row]));
   }

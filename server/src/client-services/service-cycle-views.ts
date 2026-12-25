@@ -4,6 +4,7 @@
  * caller passes those names in `clientNames`, so a hidden company is `null` and
  * never leaks through a join.
  */
+import { PERSON_REF_SELECT } from '../common/person-ref';
 import { companyDay } from '../common/company-time';
 import type { Prisma, ServiceCycleStatus } from '../generated/prisma/client';
 import { dateOnly } from '../sales-documents/dates';
@@ -21,7 +22,7 @@ import {
 } from './document-request-views';
 import { isOpenStatus, isOverdue } from './service-cycle-rules';
 
-export const PERSON_SELECT = { id: true, name: true, isActive: true } as const;
+export const PERSON_SELECT = PERSON_REF_SELECT;
 
 export const WORK_SELECT = {
   id: true,
@@ -143,6 +144,7 @@ export function toCard(row: WorkRow, ctx: WorkViewContext): ServiceWorkCard {
       id: row.assignee.id,
       name: row.assignee.name,
       isActive: row.assignee.isActive,
+      avatar: row.assignee.avatar,
     },
     referenceNumber: row.referenceNumber,
     hasNote: row.note !== null,
@@ -299,6 +301,7 @@ export function toClientServiceItem(
             id: row.assignee.id,
             name: row.assignee.name,
             isActive: row.assignee.isActive,
+            avatar: row.assignee.avatar,
           },
     openWork: extras.openWork,
     nextDue:

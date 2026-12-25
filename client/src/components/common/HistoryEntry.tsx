@@ -1,5 +1,6 @@
 "use client";
 
+import { UserAvatar } from "@/components/common/UserAvatar";
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { TimelineRow } from "@/components/activities/TimelineRow";
@@ -230,6 +231,14 @@ export function HistoryEntry({
       marker={marker}
       title={
         <p className="wrap-anywhere">
+          {row.actor ? (
+            <UserAvatar
+              person={row.actor}
+              size="sm"
+              decorative
+              className="mr-1.5 inline-flex align-middle"
+            />
+          ) : null}
           <span className="font-medium">{actor}</span> {verb}
         </p>
       }

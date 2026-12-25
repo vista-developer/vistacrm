@@ -131,3 +131,39 @@ describe('documentReminderEmail', () => {
     expect(mail.text.match(/Please send them by/g)).toHaveLength(1);
   });
 });
+
+describe('documentRequestEmail signature (plan 28d)', () => {
+  const input = {
+    company: 'Vista Accounting LLC',
+    requester: 'Sara Ahmed',
+    name: 'Omar',
+    block,
+  };
+
+  it('puts the signature between the requester and the company, escaped in HTML', () => {
+    const mail = documentRequestEmail({
+      ...input,
+      signature: 'Tax <Manager>\nDirect: 050',
+    });
+    expect(
+      mail.text.endsWith(
+        'Sara Ahmed\nTax <Manager>\nDirect: 050\nVista Accounting LLC',
+      ),
+    ).toBe(true);
+    expect(mail.html).toContain(
+      'Sara Ahmed<br>Tax &lt;Manager&gt;<br>Direct: 050<br>Vista Accounting LLC',
+    );
+    expect(mail.html).not.toContain('<Manager>');
+  });
+
+  it('is unchanged without a signature, and reminders never have one', () => {
+    expect(documentRequestEmail({ ...input, signature: null })).toEqual(
+      documentRequestEmail(input),
+    );
+    const reminder = documentReminderEmail(
+      { company: 'Vista Accounting LLC', blocks: [block] },
+      'Omar',
+    );
+    expect(reminder.text.endsWith('Vista Accounting LLC')).toBe(true);
+  });
+});

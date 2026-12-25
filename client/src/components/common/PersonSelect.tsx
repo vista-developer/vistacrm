@@ -1,5 +1,6 @@
 "use client";
 
+import { UserAvatar } from "@/components/common/UserAvatar";
 import {
   Combobox,
   ComboboxContent,
@@ -84,6 +85,7 @@ export function PersonSelect({
         <ComboboxList>
           {(person: AssigneeOption) => (
             <ComboboxItem key={person.id} value={person}>
+              <UserAvatar person={person} size="sm" decorative />
               <span className="flex min-w-0 flex-col">
                 <span className="truncate">{person.name}</span>
                 <span className="truncate text-xs text-muted-foreground">

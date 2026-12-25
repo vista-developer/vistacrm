@@ -1,5 +1,6 @@
 "use client";
 
+import { PersonChip } from "@/components/common/PersonChip";
 import Link from "next/link";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Archive02Icon, MoreHorizontalIcon } from "@hugeicons/core-free-icons";
@@ -108,8 +109,11 @@ export function LeadHeader({
             >
               {relativeTime(lead.createdAt)}
             </time>
-            {" · "}Assigned to {lead.owner.name}
-            {lead.owner.isActive ? "" : " (inactive)"}
+            {" · "}Assigned to{" "}
+            <PersonChip
+              person={lead.owner}
+              className="inline-flex align-middle"
+            />
           </p>
           <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs wrap-anywhere text-muted-foreground">
             {lead.createdBy

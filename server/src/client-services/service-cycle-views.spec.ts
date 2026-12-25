@@ -25,7 +25,7 @@ function row(change: Partial<WorkRow> = {}): WorkRow {
     createdAt: new Date('2027-01-01T00:00:00.000Z'),
     updatedAt: new Date('2027-01-03T00:00:00.000Z'),
     service: { id: 's1', name: 'Bookkeeping' },
-    assignee: { id: 'u1', name: 'Asha', isActive: true },
+    assignee: { id: 'u1', name: 'Asha', isActive: true, avatar: null },
     completedBy: null,
     clientService: { frequency: 'MONTHLY', status: 'ACTIVE' },
     account: { status: 'ACTIVE', archivedAt: null },

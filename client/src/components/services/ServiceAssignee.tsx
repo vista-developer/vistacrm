@@ -1,24 +1,17 @@
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { UserAvatar } from "@/components/common/UserAvatar";
 import { NOT_ASSIGNED } from "@/lib/service-work";
 import { cn } from "@/lib/utils";
-import type { UserRef } from "@/types";
-
-function initialsOf(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  const first = parts[0]?.[0] ?? "";
-  const last = parts.length > 1 ? (parts[parts.length - 1]?.[0] ?? "") : "";
-  return (first + last).toUpperCase();
-}
+import type { PersonRef, UserRef } from "@/types";
 
 /**
- * Who does the work: a small round initials badge and the name. No one: "Not assigned" in muted
- * text. An inactive person shows "(inactive)" until an admin reassigns the work.
+ * Who does the work: a small round picture (or initials) and the name. No one: "Not assigned" in
+ * muted text. An inactive person shows "(inactive)" until an admin reassigns the work.
  */
 export function ServiceAssignee({
   person,
   className,
 }: {
-  person: UserRef | null;
+  person: (UserRef & Partial<Pick<PersonRef, "avatar">>) | null;
   className?: string;
 }) {
   if (!person) {
@@ -33,9 +26,7 @@ export function ServiceAssignee({
       className={cn("flex min-w-0 items-center gap-1.5 text-xs", className)}
       title={person.name}
     >
-      <Avatar size="sm" aria-hidden>
-        <AvatarFallback>{initialsOf(person.name)}</AvatarFallback>
-      </Avatar>
+      <UserAvatar person={person} size="sm" decorative />
       <span className="truncate text-muted-foreground">
         <span className="sr-only">Done by </span>
         {person.name}

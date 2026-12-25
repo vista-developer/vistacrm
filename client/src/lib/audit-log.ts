@@ -131,6 +131,10 @@ const ACTION_LABEL: Record<string, string> = {
   "importjob.finished": "Import finished",
   "importjob.cancelled": "Import stopped",
   "setting.updated": "Setting changed",
+  "user.avatar_changed": "Picture changed",
+  "user.avatar_removed": "Picture removed",
+  "user.password_set": "Password set by an admin",
+  "user.password_reset_link_sent": "Password reset link sent",
 };
 
 function sentence(text: string): string {
@@ -172,6 +176,11 @@ export const AUDIT_FIELD_LABEL: Record<string, string> = {
   sourceId: "Source",
   stageId: "Deal stage",
   name: "Name",
+  emailSignature: "Email signature",
+  avatarId: "Picture",
+  sha256: "Picture checksum",
+  byteSize: "Size in bytes",
+  contentType: "Picture type",
   title: "Title",
   email: "Email",
   phone: "Phone",

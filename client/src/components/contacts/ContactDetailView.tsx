@@ -1,5 +1,6 @@
 "use client";
 
+import { PersonChip } from "@/components/common/PersonChip";
 import { Activity, useEffect, useState } from "react";
 import Link from "next/link";
 import { format } from "date-fns";
@@ -101,10 +102,7 @@ function Summary({ contact }: { contact: ContactDetail }) {
           )}
         </Detail>
         <Detail label="Assigned to">
-          {contact.owner.name}
-          {contact.owner.isActive ? null : (
-            <span className="text-muted-foreground"> (inactive)</span>
-          )}
+          <PersonChip person={contact.owner} />
         </Detail>
         <Detail label="Created by">
           {contact.createdBy.name}

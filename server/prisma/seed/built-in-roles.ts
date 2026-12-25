@@ -105,7 +105,7 @@ const ADMIN: Record<PermissionModule, PermissionDefault> = {
   ACTIVITIES: p('COMPANY', 'V C E D Ex As'),
   TASKS: p('COMPANY', 'V C E D Ex As'),
   REPORTS: p('COMPANY', 'V Ex'),
-  USERS: p('COMPANY', 'V C E As'),
+  USERS: p('COMPANY', 'V C E As Cf'),
   ROLES: NONE,
   SETTINGS: p('COMPANY', 'V'),
   IMPORTS: p('COMPANY', 'V C Im'),

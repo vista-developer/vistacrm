@@ -1,5 +1,6 @@
 "use client";
 
+import { PersonChip } from "@/components/common/PersonChip";
 import Link from "next/link";
 import { formatDistanceToNowStrict } from "date-fns";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -292,18 +293,7 @@ export function DealTable({
                 ) : null}
                 {isVisible("owner") ? (
                   <TableCell className="py-0">
-                    <span
-                      className="block max-w-40 truncate"
-                      title={deal.owner.name}
-                    >
-                      {deal.owner.name}
-                      {deal.owner.isActive ? null : (
-                        <span className="text-muted-foreground">
-                          {" "}
-                          (inactive)
-                        </span>
-                      )}
-                    </span>
+                    <PersonChip person={deal.owner} className="max-w-40" />
                   </TableCell>
                 ) : null}
                 {isVisible("tags") ? (

@@ -1,5 +1,6 @@
 "use client";
 
+import { PersonChip } from "@/components/common/PersonChip";
 import Link from "next/link";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { useRowSelection } from "@/hooks/useRowSelection";
@@ -269,15 +270,7 @@ export function ContactTable({
                 ) : null}
                 {isVisible("owner") ? (
                   <TableCell className="py-0">
-                    <span
-                      className="block max-w-40 truncate"
-                      title={contact.owner.name}
-                    >
-                      {contact.owner.name}
-                    </span>
-                    {contact.owner.isActive ? null : (
-                      <span className="text-muted-foreground"> (inactive)</span>
-                    )}
+                    <PersonChip person={contact.owner} className="max-w-40" />
                   </TableCell>
                 ) : null}
                 {isVisible("tags") ? (

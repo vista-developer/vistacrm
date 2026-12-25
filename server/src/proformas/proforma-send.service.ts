@@ -1,3 +1,4 @@
+import { UsersService } from '../users/users.service';
 import {
   BadGatewayException,
   ConflictException,
@@ -167,6 +168,7 @@ export class ProformaSendService {
     private readonly payments: OnlinePaymentsService,
     private readonly links: ProformaLinksService,
     @Inject(STORAGE_PROVIDER) private readonly storage: StorageProvider,
+    private readonly users: UsersService,
   ) {}
 
   async sendOptions(user: AuthUser, id: string): Promise<ProformaSendOptions> {
@@ -610,7 +612,14 @@ export class ProformaSendService {
     link: string | null,
     payOnline: boolean,
   ): Promise<void> {
-    const message = proformaEmail(dto.subject, dto.message, link, payOnline);
+    const signature = await this.users.signatureOf(user.companyId, user.id);
+    const message = proformaEmail(
+      dto.subject,
+      dto.message,
+      link,
+      payOnline,
+      signature,
+    );
     try {
       await this.mail.send({
         to: to.join(', '),

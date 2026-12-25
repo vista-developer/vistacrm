@@ -3,6 +3,8 @@ import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { normalizeIp, ThrottlerModule } from '@nestjs/throttler';
 import {
+  ADMIN_PASSWORD_LIMIT,
+  ADMIN_PASSWORD_WINDOW_SECONDS,
   FORGOT_ACCOUNT_LIMIT,
   FORGOT_IP_LIMIT,
   FORGOT_WINDOW_SECONDS,
@@ -19,6 +21,7 @@ import {
   PUBLIC_READ_WINDOW_SECONDS,
   REFRESH_IP_LIMIT,
   RESET_IP_LIMIT,
+  PUSH_TEST_THROTTLE,
   RESET_WINDOW_SECONDS,
 } from '../common/constants';
 import { validateEnv } from '../common/config/env';
@@ -116,6 +119,22 @@ function userTracker(req: TrackerRequest): string {
           limit: RESET_IP_LIMIT,
           ttl: RESET_WINDOW_SECONDS * MS_PER_SECOND,
           getTracker: ipTracker,
+        },
+        // Admin password routes (plan 28e, 5.8). Only AdminPasswordThrottlerGuard
+        // keeps it; AuthThrottlerGuard drops every adminPassword* name.
+        {
+          name: 'adminPassword',
+          limit: ADMIN_PASSWORD_LIMIT,
+          ttl: ADMIN_PASSWORD_WINDOW_SECONDS * MS_PER_SECOND,
+          getTracker: userTracker,
+        },
+        // The test-push route (plan 28c, 4.2). Only PushTestThrottlerGuard keeps
+        // it; AuthThrottlerGuard drops it.
+        {
+          name: 'pushTest',
+          limit: PUSH_TEST_THROTTLE.limit,
+          ttl: PUSH_TEST_THROTTLE.ttl,
+          getTracker: userTracker,
         },
         // The public quotation page. AuthThrottlerGuard drops every public*
         // name and PublicThrottlerGuard keeps only these (plan 19b, 5.10).

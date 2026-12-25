@@ -5,7 +5,7 @@ import type {
   LeadUnqualifiedReason,
 } from '../generated/prisma/client';
 import type { TagRef } from '../tags/tags.types';
-import type { UserRef } from '../users/users.types';
+import type { PersonRef, UserRef } from '../users/users.types';
 
 export type { Paginated } from '../common/types/paginated';
 export type {
@@ -27,7 +27,7 @@ export type LeadListItem = {
   phone: string | null;
   status: LeadStatus;
   source: LeadSourceOption | null;
-  owner: UserRef;
+  owner: PersonRef;
   tags: TagRef[];
   archivedAt: string | null;
   createdAt: string;

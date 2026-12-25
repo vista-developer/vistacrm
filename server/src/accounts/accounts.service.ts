@@ -1,3 +1,4 @@
+import { PERSON_REF_SELECT } from '../common/person-ref';
 import {
   BadRequestException,
   ConflictException,
@@ -119,7 +120,7 @@ const MSG_LOAD_FAILED = 'Failed to load companies';
 const USER_REF_SELECT = { id: true, name: true, isActive: true } as const;
 
 const LIST_INCLUDE = {
-  owner: { select: USER_REF_SELECT },
+  owner: { select: PERSON_REF_SELECT },
   tags: {
     select: { tag: { select: { id: true, name: true, color: true } } },
     orderBy: { tag: { name: 'asc' } },
