@@ -44,7 +44,8 @@ function publicPageHeaders() {
 }
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // Self-contained server for the Docker image (client/Dockerfile).
+  output: "standalone",
   cacheComponents: true,
   partialPrefetching: true,
   reactCompiler: true,

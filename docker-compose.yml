@@ -1,0 +1,111 @@
+# Vista CRM on the Hostinger VPS (see context/deploy.md).
+# Nginx Proxy Manager (already running, owns ports 80/443) reaches the app on the external
+# `proxy` network by container name:
+#   vgcgcrm.vistataxation.com      -> http://vgcgcrm-client:3000
+#   vgcgcrm-api.vistataxation.com  -> http://vgcgcrm-server:8000
+# Nothing here publishes a host port. Values come from ./.env (template: deploy/env.production.example).
+name: vgcgcrm
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: vgcgcrm-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: vistacrm
+      POSTGRES_USER: vistacrm
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    volumes:
+      # Postgres 18 images keep data under /var/lib/postgresql/18/docker.
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vistacrm -d vistacrm"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - internal
+
+  server:
+    build:
+      context: ./server
+    image: vgcgcrm-server
+    container_name: vgcgcrm-server
+    restart: unless-stopped
+    init: true # reaps Chromium child processes
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 8000
+      DATABASE_URL: postgresql://vistacrm:${POSTGRES_PASSWORD}@postgres:5432/vistacrm?schema=public
+      CLIENT_URL: https://${APP_HOST:?APP_HOST is required}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET is required}
+      LINK_SECRET: ${LINK_SECRET:?LINK_SECRET is required}
+      TRUST_PROXY_HOPS: 1 # Nginx Proxy Manager
+      STORAGE_PATH: /app/private-uploads
+      RUN_MIGRATIONS: ${RUN_MIGRATIONS:-true}
+      # Chromium runs without its own sandbox inside the container (Docker's seccomp profile blocks
+      # it); the PDF pool already blocks every network request and renders only the app's own HTML.
+      PDF_CHROMIUM_NO_SANDBOX: "true"
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      META_APP_ID: ${META_APP_ID:-}
+      META_APP_SECRET: ${META_APP_SECRET:-}
+      META_LOGIN_CONFIG_ID: ${META_LOGIN_CONFIG_ID:-}
+      META_WEBHOOK_VERIFY_TOKEN: ${META_WEBHOOK_VERIFY_TOKEN:-}
+      INTEGRATIONS_ENCRYPTION_KEY: ${INTEGRATIONS_ENCRYPTION_KEY:-}
+      # Only read by `npx prisma db seed`; leave blank after the first seed.
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
+      SEED_ADMIN_NAME: ${SEED_ADMIN_NAME:-}
+      SEED_COMPANY_NAME: ${SEED_COMPANY_NAME:-}
+      SEED_COMPANY_TIMEZONE: ${SEED_COMPANY_TIMEZONE:-}
+    volumes:
+      - uploads_data:/app/private-uploads
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+    expose:
+      - "8000"
+    networks:
+      - internal
+      - proxy
+
+  client:
+    build:
+      context: ./client
+      args:
+        NEXT_PUBLIC_API_BASE_URL: https://${API_HOST:?API_HOST is required}
+    image: vgcgcrm-client
+    container_name: vgcgcrm-client
+    restart: unless-stopped
+    depends_on:
+      - server
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      HOSTNAME: 0.0.0.0
+    expose:
+      - "3000"
+    networks:
+      - proxy
+
+volumes:
+  postgres_data:
+  uploads_data:
+
+networks:
+  internal:
+    driver: bridge
+  proxy:
+    external: true # shared with Nginx Proxy Manager
