@@ -75,7 +75,7 @@ function SendBody({
                         href="/settings/company"
                         className="font-medium underline underline-offset-4"
                       >
-                        Add them in Settings &gt; Company
+                        Add them in Settings &gt; Company profile
                       </Link>
                       .
                     </>

@@ -49,7 +49,7 @@ export type NavItem = {
   label: string;
   href: string;
   icon: HugeIcon;
-  /** Labelled sidebar section. Settings tabs and ungrouped main items leave it out. */
+  /** Labelled sidebar section. Ungrouped main items leave it out. */
   group?: NavGroup;
   /** `"superAdmin"` shows the item only to a Super Admin. UX only. */
   requires: Requirement | "superAdmin" | null;
@@ -61,126 +61,228 @@ export function isNavItemActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-/** Sub-pages of Settings. Each later feature appends its own when its page ships. */
-export const SETTINGS_ITEMS: NavItem[] = [
+export type SettingsItem = Pick<
+  NavItem,
+  "label" | "href" | "icon" | "requires"
+> & {
+  /** One line on the overview card. */
+  description: string;
+};
+
+export type SettingsGroup = {
+  key: "company" | "sales" | "catalog" | "automation" | "data";
+  label: string;
+  items: SettingsItem[];
+};
+
+/**
+ * Settings pages, grouped as the `/settings` overview shows them. Each later feature adds its own
+ * card when its page ships; its header title comes from here too.
+ */
+export const SETTINGS_GROUPS: SettingsGroup[] = [
   {
-    label: "Users",
-    href: "/settings/users",
-    icon: UserMultiple02Icon,
-    requires: { module: "USERS", action: "view" },
+    key: "company",
+    label: "Company & people",
+    items: [
+      {
+        label: "Company profile",
+        description: "Your firm's details, logo, bank details and VAT rate.",
+        href: "/settings/company",
+        icon: Building06Icon,
+        requires: { module: "SETTINGS", action: "configure" },
+      },
+      {
+        label: "Users",
+        description: "The people who can sign in, with their roles and teams.",
+        href: "/settings/users",
+        icon: UserMultiple02Icon,
+        requires: { module: "USERS", action: "view" },
+      },
+      {
+        label: "Teams",
+        description: "Your teams, with their managers and members.",
+        href: "/settings/teams",
+        icon: UserGroupIcon,
+        requires: { module: "USERS", action: "view" },
+      },
+      {
+        label: "Roles & permissions",
+        description: "What each role can see and do.",
+        href: "/settings/roles",
+        icon: UserShield01Icon,
+        requires: "superAdmin",
+      },
+    ],
   },
   {
-    label: "Teams",
-    href: "/settings/teams",
-    icon: UserGroupIcon,
-    requires: { module: "USERS", action: "view" },
+    key: "sales",
+    label: "Sales",
+    items: [
+      {
+        label: "Lead sources",
+        description: "Where leads come from, in the order staff see them.",
+        href: "/settings/lead-sources",
+        icon: Megaphone01Icon,
+        requires: { module: "LEADS", action: "configure" },
+      },
+      {
+        label: "Tags",
+        description: "The labels staff can put on records.",
+        href: "/settings/tags",
+        icon: Tag01Icon,
+        requires: { module: "LEADS", action: "configure" },
+      },
+      {
+        label: "Deal stages",
+        description:
+          "The steps a deal goes through and the chance to win at each.",
+        href: "/settings/pipelines",
+        icon: KanbanIcon,
+        requires: { module: "DEALS", action: "configure" },
+      },
+      {
+        label: "Follow-ups",
+        description: "The follow-ups planned automatically for new leads.",
+        href: "/settings/follow-ups",
+        icon: RepeatIcon,
+        requires: { module: "SETTINGS", action: "configure" },
+      },
+    ],
   },
   {
-    label: "Lead sources",
-    href: "/settings/lead-sources",
-    icon: Megaphone01Icon,
-    requires: { module: "LEADS", action: "configure" },
+    key: "catalog",
+    label: "Catalog & billing",
+    items: [
+      {
+        label: "Services",
+        description: "The services you sell and their prices.",
+        href: "/settings/services",
+        icon: Briefcase01Icon,
+        requires: { module: "CATALOG", action: "view" },
+      },
+      {
+        label: "Packages",
+        description: "Services sold together, and their prices.",
+        href: "/settings/packages",
+        icon: PackageIcon,
+        requires: { module: "CATALOG", action: "view" },
+      },
+      {
+        label: "Currencies",
+        description: "The currencies you use, and the default one.",
+        href: "/settings/currencies",
+        icon: Coins01Icon,
+        requires: { module: "SETTINGS", action: "configure" },
+      },
+      {
+        label: "Quotations",
+        description: "Numbering, validity and the standard email.",
+        href: "/settings/quotations",
+        icon: Invoice03Icon,
+        requires: { module: "QUOTATIONS", action: "configure" },
+      },
+      {
+        label: "Quotation templates",
+        description: "The look and wording of your quotations.",
+        href: "/settings/quotation-templates",
+        icon: Layout01Icon,
+        requires: { module: "QUOTATIONS", action: "configure" },
+      },
+      {
+        label: "Proformas",
+        description:
+          "Numbering, time to pay, the standard email and later periods.",
+        href: "/settings/proformas",
+        icon: Invoice01Icon,
+        requires: { module: "PROFORMAS", action: "configure" },
+      },
+    ],
   },
   {
-    label: "Tags",
-    href: "/settings/tags",
-    icon: Tag01Icon,
-    requires: { module: "LEADS", action: "configure" },
+    key: "automation",
+    label: "Automation & integrations",
+    items: [
+      {
+        label: "Reminders",
+        description: "Who is reminded, about what, when and how.",
+        href: "/settings/reminders",
+        icon: Notification03Icon,
+        requires: { module: "REMINDERS", action: "view" },
+      },
+      {
+        label: "Integrations",
+        description:
+          "Connections to other services, such as Facebook lead ads.",
+        href: "/settings/integrations",
+        icon: PlugSocketIcon,
+        requires: { module: "INTEGRATIONS", action: "view" },
+      },
+    ],
   },
   {
-    label: "Deal stages",
-    href: "/settings/pipelines",
-    icon: KanbanIcon,
-    requires: { module: "DEALS", action: "configure" },
-  },
-  {
-    label: "Services",
-    href: "/settings/services",
-    icon: Briefcase01Icon,
-    requires: { module: "CATALOG", action: "view" },
-  },
-  {
-    label: "Packages",
-    href: "/settings/packages",
-    icon: PackageIcon,
-    requires: { module: "CATALOG", action: "view" },
-  },
-  {
-    label: "Quotations",
-    href: "/settings/quotations",
-    icon: Invoice03Icon,
-    requires: { module: "QUOTATIONS", action: "configure" },
-  },
-  {
-    label: "Quotation templates",
-    href: "/settings/quotation-templates",
-    icon: Layout01Icon,
-    requires: { module: "QUOTATIONS", action: "configure" },
-  },
-  {
-    label: "Proformas",
-    href: "/settings/proformas",
-    icon: Invoice01Icon,
-    requires: { module: "PROFORMAS", action: "configure" },
-  },
-  {
-    label: "Company",
-    href: "/settings/company",
-    icon: Building06Icon,
-    requires: { module: "SETTINGS", action: "configure" },
-  },
-  {
-    label: "Currencies",
-    href: "/settings/currencies",
-    icon: Coins01Icon,
-    requires: { module: "SETTINGS", action: "configure" },
-  },
-  {
-    label: "Follow-ups",
-    href: "/settings/follow-ups",
-    icon: RepeatIcon,
-    requires: { module: "SETTINGS", action: "configure" },
-  },
-  {
-    label: "Reminders",
-    href: "/settings/reminders",
-    icon: Notification03Icon,
-    requires: { module: "REMINDERS", action: "view" },
-  },
-  {
-    label: "Imports",
-    href: "/settings/imports",
-    icon: FileImportIcon,
-    requires: { module: "IMPORTS", action: "view" },
-  },
-  {
-    label: "Integrations",
-    href: "/settings/integrations",
-    icon: PlugSocketIcon,
-    requires: { module: "INTEGRATIONS", action: "view" },
-  },
-  {
-    label: "Audit log",
-    href: "/settings/audit-log",
-    icon: FileSearchIcon,
-    requires: { module: "AUDIT_LOG", action: "view" },
-  },
-  {
-    label: "Roles",
-    href: "/settings/roles",
-    icon: UserShield01Icon,
-    requires: "superAdmin",
+    key: "data",
+    label: "Data & security",
+    items: [
+      {
+        label: "Imports",
+        description:
+          "Files imported into leads, companies and contacts, and their results.",
+        href: "/settings/imports",
+        icon: FileImportIcon,
+        requires: { module: "IMPORTS", action: "view" },
+      },
+      {
+        label: "Audit log",
+        description: "Who changed what, and when.",
+        href: "/settings/audit-log",
+        icon: FileSearchIcon,
+        requires: { module: "AUDIT_LOG", action: "view" },
+      },
+    ],
   },
 ];
 
-function allowed(me: MeResponse | undefined, item: NavItem): boolean {
+function allowed(
+  me: MeResponse | undefined,
+  item: Pick<NavItem, "requires">,
+): boolean {
   if (item.requires === null) return true;
   if (item.requires === "superAdmin") return me?.isSuperAdmin === true;
   return can(me, item.requires.module, item.requires.action);
 }
 
-export function visibleSettingsItems(me: MeResponse | undefined): NavItem[] {
-  return SETTINGS_ITEMS.filter((item) => allowed(me, item));
+/** Groups with only the items this person may open; empty groups are left out. */
+export function visibleSettingsGroups(
+  me: MeResponse | undefined,
+): SettingsGroup[] {
+  return SETTINGS_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => allowed(me, item)),
+  })).filter((group) => group.items.length > 0);
+}
+
+/** Where a settings page's back link goes, or null for no link. */
+export function settingsBackTarget(
+  me: MeResponse | undefined,
+  pathname: string,
+): { href: string; label: string } | null {
+  const groups = visibleSettingsGroups(me);
+  const isSettingsPage = SETTINGS_GROUPS.some((group) =>
+    group.items.some((item) => item.href === pathname),
+  );
+  // Without a visible card the overview would only be a second "no access" page.
+  if (isSettingsPage) {
+    return groups.length > 0 ? { href: "/settings", label: "settings" } : null;
+  }
+  if (pathname === "/settings/integrations/meta") {
+    const canOpenIntegrations = groups.some((group) =>
+      group.items.some((item) => item.href === "/settings/integrations"),
+    );
+    return canOpenIntegrations
+      ? { href: "/settings/integrations", label: "integrations" }
+      : null;
+  }
+  return null;
 }
 
 /** Main navigation. The shell (feature 05) renders this. UX only. */
@@ -272,7 +374,7 @@ export const NAV_ITEMS: NavItem[] = [
     icon: Analytics01Icon,
     requires: { module: "REPORTS", action: "view" },
   },
-  // Visible when any settings sub-page is visible; see visibleNavItems.
+  // Visible when any settings card is visible; see visibleNavItems.
   {
     label: "Settings",
     href: "/settings",
@@ -284,7 +386,7 @@ export const NAV_ITEMS: NavItem[] = [
 export function visibleNavItems(me: MeResponse | undefined): NavItem[] {
   return NAV_ITEMS.filter((item) =>
     item.href === "/settings"
-      ? visibleSettingsItems(me).length > 0
+      ? visibleSettingsGroups(me).length > 0
       : allowed(me, item),
   );
 }
@@ -309,9 +411,13 @@ const PAGE_META: { href: string; meta: PageMeta }[] = [
   { href: "/reports", meta: { title: "Reports" } },
   { href: "/profile", meta: { title: "Profile" } },
   { href: "/settings", meta: { title: "Settings" } },
-  { href: "/settings/imports", meta: { title: "Imports" } },
-  { href: "/settings/audit-log", meta: { title: "Audit log" } },
-  { href: "/settings/integrations", meta: { title: "Integrations" } },
+  // One entry per settings card: the header names the page with the card's label.
+  ...SETTINGS_GROUPS.flatMap((group) =>
+    group.items.map((item) => ({
+      href: item.href,
+      meta: { title: item.label },
+    })),
+  ),
   {
     href: "/settings/integrations/meta",
     meta: { title: "Meta lead ads" },
@@ -319,12 +425,6 @@ const PAGE_META: { href: string; meta: PageMeta }[] = [
   {
     href: "/settings/integrations/meta/callback",
     meta: { title: "Connecting to Facebook" },
-  },
-  { href: "/settings/services", meta: { title: "Services" } },
-  { href: "/settings/packages", meta: { title: "Packages" } },
-  {
-    href: "/settings/quotation-templates",
-    meta: { title: "Quotation templates" },
   },
 ];
 

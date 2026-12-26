@@ -645,22 +645,56 @@ Last updated: 2026-12-14
 
 **Pattern notes:** The panel for page content. Use it once per page section. Never nest it inside another `ContentSurface`. Use `className` to change layout, not the surface itself.
 
-### SettingsTabs
+### SettingsOverview
 
-Files: `client/src/components/settings/SettingsTabs.tsx`
-Last updated: 2026-12-14
+Files: `client/src/components/settings/SettingsOverview.tsx` (rendered by `client/src/app/(protected)/settings/page.tsx`)
+Last updated: 2026-12-26
 
 | Property | Class / primitive |
 | --- | --- |
-| Background / border / radius | `nav` with `ul.-mb-px.flex.gap-1.overflow-x-auto`; tabs have a bottom border |
-| Primary text | Active tab `font-medium text-foreground` |
-| Secondary text | Inactive tab `text-muted-foreground` |
-| Spacing | Tab `flex items-center gap-2 border-b-2 px-4 py-3 text-sm` |
-| Interactive states | Active `border-primary`; inactive `border-transparent`; focus-visible ring |
-| Feedback | Active tab is the current URL |
-| Accent | `border-primary` on the active tab |
+| Background / border / radius | None. No `ContentSurface`; the page sits under the settings back link |
+| Primary text | Group heading `h2`, `text-base font-semibold` |
+| Secondary text | None here (card descriptions are in `SettingsCard`) |
+| Spacing | Page `flex flex-col gap-8`; each group `@container flex flex-col gap-3`; card list `grid gap-3 @xl:grid-cols-2 @4xl:grid-cols-3 @6xl:grid-cols-4` |
+| Interactive states | None here; the cards carry them |
+| Feedback | Renders nothing until `/auth/me` loads; `AccessDenied` when no card is visible |
+| Accent | None |
 
-**Pattern notes:** Top, URL-driven link tabs for `/settings/*`. `nav` has `aria-label="Settings sections"`. Replaces the old side `SettingsNav`. Add a tab in `SettingsTabs` and a `PAGE_META` entry in `lib/navigation.ts`. Tabs are links, not buttons, so each section keeps its own URL.
+**Pattern notes:** The `/settings` overview: five groups of cards, each group a `section` labelled by its `h2`. The groups, their order and each card's icon, label and description come from `SETTINGS_GROUPS` in `client/src/lib/navigation.ts`, filtered by `visibleSettingsGroups(me)`; empty groups are left out. A new settings page needs one entry in `SETTINGS_GROUPS`. That entry also gives its header title (`getPageMeta` reads the groups), so there is no separate `PAGE_META` entry. The overview is UX only; each page keeps its own permission gate.
+
+### SettingsCard
+
+Files: `client/src/components/settings/SettingsCard.tsx`
+Last updated: 2026-12-26
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Whole card is one Next `Link`, `block h-full rounded-2xl`; shadcn `Card` with `size="sm"`; hover ring `group-hover/settings-card:ring-foreground/25` |
+| Primary text | `CardTitle` (the card's label) |
+| Secondary text | `CardDescription` (one line from `SETTINGS_GROUPS`) |
+| Spacing | Content `flex items-start gap-3`; icon tile `flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted`; text column `flex min-w-0 flex-col gap-1 break-words` |
+| Interactive states | Focus `focus-visible:ring-3 focus-visible:ring-ring/50` on the link; hover ring as above; `aria-labelledby` and `aria-describedby` point at the title and description |
+| Feedback | None |
+| Accent | Hugeicons icon in the tile, `strokeWidth={2}`, `size-5`, `aria-hidden` |
+
+**Pattern notes:** One card per settings page, rendered as an `li` by `SettingsOverview`. The whole card is the link, so keep the description short. Icon, label and description come from `SETTINGS_GROUPS`; do not hard-code them here.
+
+### SettingsBackLink
+
+Files: `client/src/components/settings/SettingsBackLink.tsx` (rendered by `client/src/app/(protected)/settings/layout.tsx` above every settings page)
+Last updated: 2026-12-26
+
+| Property | Class / primitive |
+| --- | --- |
+| Background / border / radius | Through `BackButton`: `inline-flex w-fit rounded-full` pill |
+| Primary text | None |
+| Secondary text | `text-sm font-medium text-muted-foreground` (through `BackButton`) |
+| Spacing | Through `BackButton`: `gap-2` |
+| Interactive states | As `BackButton`; visible text "Back to settings" (`showBackTo`) |
+| Feedback | Renders nothing when `settingsBackTarget` returns null: no visible settings card for this person, or a path that is not a settings page |
+| Accent | None |
+
+**Pattern notes:** The one back link for `/settings/*`; do not add a back button to a settings page itself. The target comes from `settingsBackTarget(me, pathname)` in `client/src/lib/navigation.ts`: a settings card page goes to `/settings`; `/settings/integrations/meta` goes to `/settings/integrations`, and only when the person can open that card. It is a real link, so unsaved-changes guards see the click.
 
 ### Roles master-detail layout
 
@@ -1005,7 +1039,7 @@ Last updated: 2026-12-15
 ### BackButton and list return
 
 Files: `client/src/components/common/BackButton.tsx`, `client/src/lib/list-return.ts`
-Last updated: 2026-12-15
+Last updated: 2026-12-26
 
 | Property | Class / primitive |
 | --- | --- |
@@ -1017,7 +1051,7 @@ Last updated: 2026-12-15
 | Feedback | None |
 | Accent | None |
 
-**Pattern notes:** Sits above the title card on a detail page. `useListReturnUrl(basePath)` returns the last list URL (path and query) for that list, so Back restores the filters and page. The URL is remembered in sessionStorage (`vista:list-url:`) by `useUrlQuery`; only same-path URLs are accepted. `clearListReturnUrls()` must run on sign-out, because the stored search text belongs to the last user.
+**Pattern notes:** Sits above the title card on a detail page. `showBackTo` (feature 28f) makes the visible text "Back to <label>" instead of the label alone; the default is the label only. The `aria-label` is always "Back to <label>". `useListReturnUrl(basePath)` returns the last list URL (path and query) for that list, so Back restores the filters and page. The URL is remembered in sessionStorage (`vista:list-url:`) by `useUrlQuery`; only same-path URLs are accepted. `clearListReturnUrls()` must run on sign-out, because the stored search text belongs to the last user.
 
 ### AccountSelect
 
@@ -1228,7 +1262,7 @@ Last updated: 2026-12-16
 ### Settings list pages (Lead sources and Tags)
 
 Files: `client/src/app/(protected)/settings/lead-sources/page.tsx`, `client/src/app/(protected)/settings/tags/page.tsx`, `client/src/components/lead-sources/LeadSourcesManagement.tsx`, `client/src/components/tags/TagsManagement.tsx`
-Last updated: 2026-12-16
+Last updated: 2026-12-26
 
 | Property | Class / primitive |
 | --- | --- |
@@ -1240,7 +1274,7 @@ Last updated: 2026-12-16
 | Feedback | Loading: 8 `Skeleton h-11` with `aria-busy` and `aria-label`. Error with no data: destructive `Alert` ("... could not be loaded") with a secondary Retry. Error after data: see the "could not be refreshed" alert below |
 | Accent | None |
 
-**Pattern notes:** `SettingsTabs` sits above; each page renders only its component inside one `ContentSurface`. Do not wrap these in `ListPageLayout`, which cancels the shell padding under the tabs. Dialogs stay mounted and use `useExitableDialog`, and every dialog is hidden in an effect cleanup, so a page that stays mounted but hidden never shows an old dialog. `listTags` uses `refetchOnMountOrArgChange`, because counts change when records are tagged elsewhere. Lead sources have no search or pagination; the list is at most 50 rows and returned whole.
+**Pattern notes:** The settings layout's back link (`SettingsBackLink`) sits above; the settings overview replaced the tabs in feature 28f. Each page renders only its component inside one `ContentSurface`. Do not wrap these in `ListPageLayout`, which cancels the shell padding under the tabs. Dialogs stay mounted and use `useExitableDialog`, and every dialog is hidden in an effect cleanup, so a page that stays mounted but hidden never shows an old dialog. `listTags` uses `refetchOnMountOrArgChange`, because counts change when records are tagged elsewhere. Lead sources have no search or pagination; the list is at most 50 rows and returned whole.
 
 ### Could-not-be-refreshed alert
 

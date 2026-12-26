@@ -214,7 +214,7 @@ Implementation order: Database schema → Auth → Roles & permissions → Users
 ### 28 Meta Lead Ads Integration
 - Settings → Integrations: connect Facebook (Facebook Login for Business), choose Pages and lead forms, per-form source, assignee and field mapping; leadgen webhook with signature check; fetch missed leads; dedupe on the Meta lead id; tokens stored encrypted (developer decision, 2026-12-24)
 - Parts: A connect, Pages and forms, intake, public legal pages (built 2026-12-24); B fetch missed leads, 6-hourly health check, "From Facebook form" line on the lead (not started). Plan: `context/plans/28-meta-lead-ads.md`.
-- [~] In progress (2026-12-24): Part A is built, verified and reviewed, but not yet browser-tested by the developer and not tested with a real Meta app. Part B is not started. Records: `progress-tracker.md` (2026-12-24 Feature 28 Part A entry). Not verified: a real Facebook connect, real webhook deliveries, a browser pass, and the legal text approved by the firm.
+- [~] In progress (2026-12-24): Part A is built, verified and reviewed, and browser-tested by the developer (2026-12-26, "I tested, all work"; developer decision, 2026-12-26; no per-item results reported), but not tested with a real Meta app. Part B is not started. Records: `progress-tracker.md` (2026-12-24 Feature 28 Part A entry; 2026-12-26 sign-off). Not verified: a real Facebook connect, real webhook deliveries, and the legal text approved by the firm.
 
 ### 28d User profile
 - Profile page `/profile` with a picture, an email signature, read-only work details and the password. Admins with USERS edit change another person's picture and signature in Settings > Users. Pictures show across the app; the signature is added under the sender's own words in quotation, proforma, tax invoice and document emails.
@@ -223,12 +223,12 @@ Implementation order: Database schema → Auth → Roles & permissions → Users
 
 ### 28c Real-time notifications
 - Plan: `context/plans/28c-realtime-notifications.md`. The developer answered all section 9 questions "all recommended" (developer, 2026-12-25). Built after 28d and 28e, before 28 Part B and 28f. Deploy after 28c.
-- [~] In progress (2026-12-25): built, validated and reviewed, awaiting the developer's browser test. Records: `progress-tracker.md` (2026-12-25 Feature 28c entry). Not verified: the browser test (live bell, LEAD_ASSIGNED toast on reassign, push on `/profile#notifications`, sign-out removing push); NPM WebSockets support on the VPS API host; production VAPID keys.
+- [x] Done (2026-12-26): browser-tested by the developer ("I tested, all work"; developer decision, 2026-12-26; no per-item results reported). Built, validated and reviewed on 2026-12-25. Records: `progress-tracker.md` (2026-12-25 Feature 28c entry; 2026-12-26 sign-off). Not deployed: production does not yet run commit `a33713c` (on 2026-12-26 `/sw.js`, `/manifest.webmanifest` and `/socket.io` return 404 there). Not verified: NPM WebSockets support on the VPS API host; production VAPID keys.
 
 ### 28e Admin password reset
 - From Settings > Users, an admin sends a reset link or sets a password for a user, with a Generate button. Modelled on vistahr's EmployeeAccountActions: "Send reset link" and "Set password". Developer answers (2026-12-25): no forced change at next sign-in; only Super Admin and Admin by default, through a permission, never by role name in code.
 - Plan: `context/plans/28e-admin-password-reset.md`. The developer answered the seven open questions "all recommended" (2026-12-25). That confirms admins may now set passwords, which reverses the architecture rule "admins never type passwords".
-- [~] In progress (2026-12-25): built, validated and reviewed, but not yet browser-tested by the developer. Records: `progress-tracker.md` (2026-12-25 Feature 28e entry). Not verified: a browser pass, a real email send, plan 7.2 and 7.3 tests, `npm run test:db`.
+- [x] Done (2026-12-26): browser-tested by the developer ("I tested, all work"; developer decision, 2026-12-26; no per-item results reported). Built, validated and reviewed on 2026-12-25. Records: `progress-tracker.md` (2026-12-25 Feature 28e entry; 2026-12-26 sign-off). Not verified: a real email send (the reset and notice emails), plan 7.2 and 7.3 tests, `npm run test:db`, the reviewer's re-check of the fixes.
 
 ### 28f Grouped settings
 - The `/settings` overview shows grouped cards instead of tabs. Each card has an icon and a one-line description. A page opened from a card shows a "Back to settings" button. Five groups, chosen by the developer (2026-12-25):
@@ -237,8 +237,8 @@ Implementation order: Database schema → Auth → Roles & permissions → Users
   - Catalog & billing: Services, Packages, Currencies, Quotations, Quotation templates, Proformas
   - Automation & integrations: Reminders, Integrations
   - Data & security: Imports, Audit log
-- Requested 2026-12-25. Not planned, not started.
-- [ ] Done (requested 2026-12-25; not planned or started)
+- Requested 2026-12-25. Built next, before 28 Part B (developer decision, 2026-12-26). Plan: `context/plans/28f-grouped-settings.md`.
+- [x] Done (2026-12-26): browser-tested by the developer ("all works"; no per-item results reported). Built, validated and reviewed. Records: `progress-tracker.md` (2026-12-26 Feature 28f entry). Developer decision 2026-12-26: the `/settings/pipelines` card is "Deal stages". Not verified: per-item browser results (390 px, dark view, keyboard, the Meta connect round trip); the plan 5.2 role table against the seed.
 
 ### 29 WhatsApp Inbox (WATI-like, in parts)
 - Shared inbox linked to leads and contacts, assignment, delivery/read status; approved templates; broadcasts with opt-out; automation. Uses the firm's existing WhatsApp Business API number, moved from Frappe CRM to this app (developer decision, 2026-12-24)

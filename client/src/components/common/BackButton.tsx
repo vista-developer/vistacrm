@@ -6,8 +6,17 @@ import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
  * "Back to <list>" link for record pages: a round icon circle plus the label, as one click target.
  * Pass the list's remembered URL (see `useListReturnUrl`) so the list returns as the user left it.
  * A real link, not `router.back()`.
+ * `showBackTo` makes the visible text "Back to <label>" instead of the label alone.
  */
-export function BackButton({ href, label }: { href: string; label: string }) {
+export function BackButton({
+  href,
+  label,
+  showBackTo = false,
+}: {
+  href: string;
+  label: string;
+  showBackTo?: boolean;
+}) {
   return (
     <Link
       href={href}
@@ -22,7 +31,7 @@ export function BackButton({ href, label }: { href: string; label: string }) {
           className="size-4"
         />
       </span>
-      {label}
+      {showBackTo ? `Back to ${label}` : label}
     </Link>
   );
 }

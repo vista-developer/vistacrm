@@ -88,7 +88,8 @@ export function QuotationTemplateEditor({ id }: { id: string }) {
     <div className="flex flex-col gap-4">
       <BackButton
         href="/settings/quotation-templates"
-        label="Quotation templates"
+        label="quotation templates"
+        showBackTo
       />
       {isLoading ? (
         <ContentSurface>
@@ -523,7 +524,7 @@ function EditorBody({
                   ))}
                 </div>
                 <p className="text-sm text-muted-foreground">
-                  The logo comes from Settings &gt; Company
+                  The logo comes from Settings &gt; Company profile
                   <PermissionGate module="SETTINGS" action="configure">
                     {" "}
                     (

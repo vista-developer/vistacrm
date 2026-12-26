@@ -163,7 +163,7 @@ These are inconsistencies in `context/`. Until the docs are fixed, follow this t
 | ui-rules: a new notice shows one sonner toast with Open | Plan 28c: the same toast, which can be turned off per device ("Pop-up messages") (developer decision, 2026-12-25) |
 | project-overview `/profile` (password only) | Plan 28c: `/profile` gains a Notifications panel at the bottom (push on this device, devices, per-kind bell and push) (developer decision, 2026-12-25) |
 | build-plan order: one feature at a time; 28 Part B next | 28c real-time notifications built after 28d and 28e and before 28 Part B and 28f; 28 stays `[~]`; deploy after 28c (developer decision, 2026-12-25) |
-| ui-rules / layout: settings pages are tabs under `/settings` | Planned 28f: `/settings` becomes a grouped overview (Company & people; Sales; Catalog & billing; Automation & integrations; Data & security); each page opened from it has a "Back to settings" button (developer decision, 2026-12-25; plan to follow) |
+| ui-rules / layout: settings pages are tabs under `/settings` | Plan 28f: `/settings` is a grouped overview of cards (Company & people; Sales; Catalog & billing; Automation & integrations; Data & security); each page opened from it has a "Back to settings" button (developer decision, 2026-12-25); `/settings/pipelines` stays "Deal stages" (developer decision, 2026-12-26) |
 | Governing law of the public legal pages (not defined) | Plan 28: UAE federal law, courts of the Emirate of Ajman (firm in an Ajman free zone, not DIFC/ADGM); one constant in `client/src/lib/legal/legal-status.ts`; adviser confirms (developer decision, 2026-12-24) |
 
 ## Commands

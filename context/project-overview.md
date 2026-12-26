@@ -66,6 +66,7 @@ Built-in roles are seeded defaults. Roles & Permissions are managed by the Super
 /services                       → Service cycles board (VAT filing due this month, etc.), by assignee
 /follow-ups                     → Follow-ups
 /reports                        → Funnel, revenue, receivables ageing, service compliance
+/settings                       → Grouped cards linking to every settings page the person may open (feature 28f)
 /settings/pipelines             → Pipelines and stages
 /settings/services              → Service catalog and packages
 /settings/reminders             → Reminder rules (who, when, what channel); follow-ups only until features 19, 23, 25 add subjects
